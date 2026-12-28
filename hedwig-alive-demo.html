@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>写实海德薇 · 活体动作 3D 预览 (Vertex Shader Rig)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070e1c; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; color: #e8eef8; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; top: 18px; left: 20px; z-index: 10;
+      background: rgba(10, 15, 28, 0.80);
+      border: 1px solid rgba(232, 196, 122, 0.34);
+      border-radius: 12px; padding: 12px 16px;
+      backdrop-filter: blur(10px); max-width: 390px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    .hud h1 { font-size: 15px; font-weight: 600; color: #f6dca0; letter-spacing: 0.04em; margin-bottom: 5px; }
+    .hud p { font-size: 12px; color: rgba(224, 232, 246, 0.85); line-height: 1.55; }
+    .hud .status { margin-top: 6px; font-size: 11px; color: #f3c86a; }
+    .controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      background: rgba(10, 15, 28, 0.84);
+      border: 1px solid rgba(232, 196, 122, 0.34);
+      border-radius: 999px; padding: 8px 14px;
+      backdrop-filter: blur(10px);
+    }
+    .btn {
+      appearance: none; border: 1px solid rgba(232, 196, 122, 0.30);
+      background: rgba(255, 255, 255, 0.05); color: #f2e8cf;
+      font-size: 12px; padding: 6px 13px; border-radius: 999px;
+      cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(238, 194, 102, 0.22); border-color: rgba(246, 210, 126, 0.78); }
+    .btn.active { background: rgba(238, 194, 102, 0.28); border-color: rgba(248, 214, 128, 0.85); color: #fff8e4; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h1>✦ 写实海德薇 · 活体动作 3D 预览</h1>
+    <p>基于 CC0 写实雪鸮模型 + 顶点着色器柔性骨骼变形（零额外 Draw Call）：支持自然左右巡视转头、好奇歪头、胸腹轻柔呼吸，以及按 V 键时抬头追视漂浮旋转的霍格沃茨火漆信！</p>
+    <div class="status" id="status">正在加载写实雪鸮模型…</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn active" id="btnIdle">自然巡视与呼吸</button>
+    <button class="btn" id="btnCurious">好奇歪头张望</button>
+    <button class="btn" id="btnLeviosa">✦ 漂浮火漆信 · 海德薇追信 (模拟 V 键)</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from './vendor/three.module.min.js';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+    import { GLTFLoader } from './vendor/GLTFLoader.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x091120);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.05, 60);
+    camera.position.set(0.35, 0.76, 1.58);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0.08, 0.36, 0.02);
+    controls.enableDamping = true;
+    controls.minDistance = 0.55;
+    controls.maxDistance = 4.0;
+    controls.update();
+
+    // Owlery wooden perch rail
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.86 });
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.42), woodMat);
+    rail.position.set(0.15, -0.04, 0);
+    scene.add(rail);
+
+    scene.add(new THREE.AmbientLight(0x88a4d4, 0.9));
+    const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.5);
+    keyLight.position.set(2.5, 4.0, 3.5);
+    scene.add(keyLight);
+
+    // -------------------------------------------------------------------------
+    // 1. Hogwarts Acceptance Letter beside Hedwig
+    // -------------------------------------------------------------------------
+    function createHogwartsLetterTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 320;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 512, 320);
+      grad.addColorStop(0, '#f3e5c3');
+      grad.addColorStop(0.5, '#faf0d7');
+      grad.addColorStop(1, '#e6d3a5');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 320);
+      ctx.strokeStyle = 'rgba(130, 96, 52, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, 492, 300);
+      ctx.fillStyle = 'rgba(168, 136, 84, 0.24)';
+      ctx.beginPath(); ctx.moveTo(10, 10); ctx.lineTo(256, 174); ctx.lineTo(502, 10); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(124, 88, 44, 0.58)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(10, 10); ctx.lineTo(256, 174); ctx.lineTo(502, 10); ctx.stroke();
+      ctx.fillStyle = '#115830';
+      ctx.font = 'italic 600 24px Georgia, serif'; ctx.textAlign = 'center';
+      ctx.fillText('Mr. H. Potter', 256, 224);
+      ctx.font = 'italic 17px Georgia, serif';
+      ctx.fillText('The Cupboard under the Stairs', 256, 254);
+      ctx.fillText('4 Privet Drive, Little Whinging', 256, 280);
+      ctx.save(); ctx.translate(256, 168);
+      ctx.fillStyle = '#8e1418'; ctx.beginPath(); ctx.arc(0, 0, 29, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#c83436'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#f2c86b'; ctx.font = 'bold 24px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('H', 0, 1); ctx.restore();
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const letterUniforms = {
+      uMap: { value: createHogwartsLetterTexture() },
+      uBoost: { value: 0.0 },
+    };
+    const letterMat = new THREE.ShaderMaterial({
+      uniforms: letterUniforms,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uBoost;
+        varying vec2 vUv;
+        void main() {
+          vec3 base = texture2D(uMap, vUv).rgb;
+          float edge = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) * 2.0;
+          float rim = smoothstep(0.68, 1.0, edge) * uBoost;
+          vec3 col = base * (0.68 + 0.25 * uBoost) + vec3(0.95, 0.72, 0.26) * rim * 0.55;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.15), 1.0);
+        }
+      `,
+    });
+    const letterMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.18), letterMat);
+    letterMesh.position.set(0.34, 0.012, 0.08);
+    letterMesh.rotation.set(-Math.PI * 0.5, 0.24, 0);
+    scene.add(letterMesh);
+
+    // -------------------------------------------------------------------------
+    // 2. Load Realistic CC0 Snowy Owl + Inject Vertex-Shader Live Animation!
+    // -------------------------------------------------------------------------
+    const owlUniforms = {
+      uMap: { value: null },
+      uMoonDir: { value: new THREE.Vector3(-0.35, 0.65, 0.68).normalize() },
+      uHeadYaw: { value: 0.0 },
+      uHeadPitch: { value: 0.0 },
+      uHeadRoll: { value: 0.0 },
+      uBreath: { value: 0.0 },
+      uRuffle: { value: 0.0 },
+    };
+
+    const statusEl = document.getElementById('status');
+    const loader = new GLTFLoader();
+    loader.load('./assets/snowy_owl_light.glb', (gltf) => {
+      let mesh = null;
+      gltf.scene.traverse((child) => {
+        if (child.isMesh && !mesh) mesh = child;
+      });
+      if (!mesh) return;
+
+      const baseTex = mesh.material && mesh.material.map ? mesh.material.map : null;
+      owlUniforms.uMap.value = baseTex;
+
+      // Custom self-lit moonlit + warm-owlery shader with smooth vertex-rigged head turn, tilt, pitch & chest breathing!
+      const aliveMat = new THREE.ShaderMaterial({
+        uniforms: owlUniforms,
+        vertexShader: `
+          uniform float uHeadYaw;
+          uniform float uHeadPitch;
+          uniform float uHeadRoll;
+          uniform float uBreath;
+          uniform float uRuffle;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vW;
+
+          mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c,0.0,s, 0.0,1.0,0.0, -s,0.0,c); }
+          mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0,0.0,0.0, 0.0,c,-s, 0.0,s,c); }
+          mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c,-s,0.0, s,c,0.0, 0.0,0.0,1.0); }
+
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            vec3 n = normal;
+
+            // 1. Subtle natural chest breathing expansion (centered around mid-torso y = 0.28)
+            float wChest = exp(-pow((p.y - 0.28) / 0.13, 2.0)) * smoothstep(0.08, 0.18, p.y);
+            p.x *= (1.0 + uBreath * 0.018 * wChest);
+            p.z += uBreath * 0.008 * wChest * smoothstep(-0.05, 0.12, p.z);
+
+            // 2. Subtle occasional feather-ruffle shiver along shoulders & back
+            float wRuffle = smoothstep(0.18, 0.38, p.y) * smoothstep(0.52, 0.36, p.y);
+            p.x += sin(p.y * 42.0) * uRuffle * 0.004 * wRuffle;
+
+            // 3. Smooth cervical-spine owl head turn (yaw), curious tilt (roll) & look-up pitch!
+            //    Model height is 0.00 .. 0.60; neck blends smoothly from y = 0.38 to y = 0.48
+            float wHead = smoothstep(0.37, 0.475, p.y);
+            // Slightly soften rotation on the rear wingtips/back if any reach y=0.39
+            wHead *= smoothstep(-0.14, 0.02, p.z + (p.y - 0.37) * 0.9);
+            if (wHead > 0.001) {
+              vec3 pivot = vec3(0.0, 0.435, 0.035);
+              mat3 R = rotY(uHeadYaw * wHead) * rotX(uHeadPitch * wHead) * rotZ(uHeadRoll * wHead);
+              p = pivot + R * (p - pivot);
+              n = normalize(R * n);
+            }
+
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * n);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uMap;
+          uniform vec3 uMoonDir;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vW;
+          void main() {
+            vec3 texCol = texture2D(uMap, vUv).rgb;
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float hemi = N.y * 0.5 + 0.5;
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.4);
+
+            // Moonlit Owlery night lighting + soft warm candlelight bounce from below (Bloom-safe!)
+            vec3 lit = texCol * (0.48 + 0.48 * ndl + 0.20 * hemi)
+                     + vec3(0.42, 0.58, 0.85) * rim * 0.22
+                     + vec3(0.85, 0.62, 0.32) * max(0.0, -N.y) * 0.14 * texCol;
+            lit = 1.0 - exp(-lit * 1.15);
+            gl_FragColor = vec4(lit, 1.0);
+          }
+        `,
+      });
+
+      const hedwigMesh = new THREE.Mesh(mesh.geometry, aliveMat);
+      // Scale to realistic perched snowy owl (~0.72m tall) standing right on y=0 wooden rail
+      hedwigMesh.scale.setScalar(1.22);
+      hedwigMesh.rotation.y = 0.28; // slight 3/4 natural stance facing visitor
+      scene.add(hedwigMesh);
+
+      statusEl.textContent = '✓ 已加载！可自由 360° 拖拽查看颈部转头与歪头是否自然，或点击下方「漂浮火漆信」体验追信互动。';
+    });
+
+    // Subtle warm-gold stardust particles when Leviosa triggers
+    const DUST_N = 45;
+    const dPos = new Float32Array(DUST_N * 3);
+    const dSeed = new Float32Array(DUST_N * 3);
+    for (let i = 0; i < DUST_N; i++) {
+      dSeed[i * 3] = Math.random() * Math.PI * 2;
+      dSeed[i * 3 + 1] = 0.18 + Math.random() * 0.32;
+      dSeed[i * 3 + 2] = Math.random();
+    }
+    const dGeo = new THREE.BufferGeometry();
+    const dAttr = new THREE.BufferAttribute(dPos, 3);
+    dGeo.setAttribute('position', dAttr);
+    const dUniforms = { uBoost: { value: 0.0 } };
+    const dMat = new THREE.ShaderMaterial({
+      uniforms: dUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `uniform float uBoost; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vA = uBoost * 0.72; gl_Position = projectionMatrix * mv; gl_PointSize = clamp(24.0 / max(0.5, -mv.z), 2.0, 7.0); }`,
+      fragmentShader: `varying float vA; void main(){ float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 18.0); if(m < 0.02 || vA < 0.01) discard; gl_FragColor = vec4(vec3(1.0, 0.78, 0.34), m * vA); }`,
+    });
+    const dustPts = new THREE.Points(dGeo, dMat);
+    dustPts.frustumCulled = false;
+    scene.add(dustPts);
+
+    let mode = 'idle'; // 'idle' | 'curious'
+    let leviosaEnd = -1;
+    let leviosaBoost = 0;
+    const btnIdle = document.getElementById('btnIdle');
+    const btnCurious = document.getElementById('btnCurious');
+    const btnLeviosa = document.getElementById('btnLeviosa');
+
+    btnIdle.onclick = () => { mode = 'idle'; btnIdle.classList.add('active'); btnCurious.classList.remove('active'); };
+    btnCurious.onclick = () => { mode = 'curious'; btnCurious.classList.add('active'); btnIdle.classList.remove('active'); };
+    btnLeviosa.onclick = () => { leviosaEnd = clockTime + 6.5; };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let clockTime = 0;
+    let last = performance.now();
+    let curYaw = 0, curPitch = 0, curRoll = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (document.hidden) { last = now; return; }
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      clockTime += dt;
+
+      const levTarget = clockTime < leviosaEnd ? 1.0 : 0.0;
+      leviosaBoost += (levTarget - leviosaBoost) * Math.min(1.0, dt * (levTarget > leviosaBoost ? 3.5 : 1.8));
+      btnLeviosa.classList.toggle('active', leviosaBoost > 0.15);
+      letterUniforms.uBoost.value = leviosaBoost;
+      dUniforms.uBoost.value = leviosaBoost;
+
+      // Natural organic owl head motion: intermittent glance-and-hold rather than robotic sine wave!
+      let targetYaw = 0, targetPitch = 0, targetRoll = 0;
+      if (leviosaBoost > 0.1) {
+        // Track the levitating Hogwarts letter floating up and to the right!
+        const orb = clockTime * 1.4;
+        targetYaw = -0.42 + Math.sin(orb) * 0.18;
+        targetPitch = -0.24 - Math.sin(orb * 1.3) * 0.06;
+        targetRoll = -0.16 + Math.cos(orb) * 0.08;
+      } else if (mode === 'curious') {
+        // Expressive curious snowy-owl head-tilt & 55-degree alert scan
+        const step = Math.floor(clockTime / 2.2);
+        const h1 = Math.sin(step * 12.9898) * 43758.5453;
+        const r1 = (h1 - Math.floor(h1)) * 2.0 - 1.0;
+        const h2 = Math.sin(step * 78.233 + 1.5) * 43758.5453;
+        const r2 = (h2 - Math.floor(h2)) * 2.0 - 1.0;
+        targetYaw = r1 * 0.78;
+        targetRoll = r2 * 0.28;
+        targetPitch = -0.06 + Math.abs(r2) * 0.10;
+      } else {
+        // Calm idle Owlery patrol: smooth gaze shifts every ~3.2s with subtle hold
+        const step = Math.floor(clockTime / 3.2);
+        const h1 = Math.sin(step * 19.19) * 43758.5453;
+        const r1 = (h1 - Math.floor(h1)) * 2.0 - 1.0;
+        targetYaw = r1 * 0.48 + Math.sin(clockTime * 0.45) * 0.08;
+        targetRoll = r1 * 0.14;
+        targetPitch = Math.sin(clockTime * 0.65) * 0.05;
+      }
+
+      // Snappy yet organic owl neck turn damping
+      const damp = Math.min(1.0, dt * (mode === 'curious' ? 5.2 : 3.2));
+      curYaw += (targetYaw - curYaw) * damp;
+      curPitch += (targetPitch - curPitch) * damp;
+      curRoll += (targetRoll - curRoll) * damp;
+
+      owlUniforms.uHeadYaw.value = curYaw;
+      owlUniforms.uHeadPitch.value = curPitch;
+      owlUniforms.uHeadRoll.value = curRoll;
+      owlUniforms.uBreath.value = Math.sin(clockTime * 2.1) * 0.5 + 0.5;
+      // Occasional subtle feather-ruffle every ~9 seconds
+      const rfPhase = clockTime % 9.0;
+      owlUniforms.uRuffle.value = rfPhase < 0.65 ? Math.sin(rfPhase * 26.0) * Math.sin((rfPhase / 0.65) * Math.PI) : 0.0;
+
+      // Levitating letter glides cleanly away from Hedwig's body (zero clipping!)
+      const lx = 0.34 + leviosaBoost * (0.14 + Math.sin(clockTime * 1.4) * 0.07);
+      const ly = 0.012 + leviosaBoost * (0.58 + Math.sin(clockTime * 3.2) * 0.05);
+      const lz = 0.08 + leviosaBoost * (0.16 + Math.cos(clockTime * 1.4) * 0.06);
+      letterMesh.position.set(lx, ly, lz);
+      letterMesh.rotation.set(
+        -Math.PI * 0.5 * (1.0 - leviosaBoost) + Math.sin(clockTime * 2.4) * 0.22 * leviosaBoost,
+        0.24 + leviosaBoost * clockTime * 1.8,
+        Math.cos(clockTime * 2.1) * 0.18 * leviosaBoost
+      );
+
+      // Update golden stardust around levitating letter
+      for (let i = 0; i < DUST_N; i++) {
+        const a = dSeed[i * 3] + clockTime * 1.6;
+        const r = dSeed[i * 3 + 1];
+        dPos[i * 3] = lx + Math.cos(a) * r;
+        dPos[i * 3 + 1] = ly + ((clockTime * 0.45 + dSeed[i * 3 + 2]) % 0.65) - 0.25;
+        dPos[i * 3 + 2] = lz + Math.sin(a) * r;
+      }
+      dAttr.needsUpdate = true;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

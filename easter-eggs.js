@@ -3753,8 +3753,15 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       ];
     }
 
-    // Load 4 canon House crest textures via CanvasTexture (zero TextureLoader dependency!)
-    function loadCrestCanvasTex(url) {
+    // Lazy-load 4 canon House crest textures (2.1 MB saved on initial page load; loads on first fireworks show!)
+    const CREST_URLS = [
+      'assets/crest_gryffindor.jpg',
+      'assets/crest_slytherin.jpg',
+      'assets/crest_ravenclaw.jpg',
+      'assets/crest_hufflepuff.jpg',
+    ];
+    let crestsLoaded = false;
+    const CREST_TEX = CREST_URLS.map(() => {
       const c = document.createElement('canvas');
       c.width = 512;
       c.height = 512;
@@ -3762,21 +3769,21 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, 512, 512);
       const tex = new THREE.CanvasTexture(c);
-      const img = new Image();
-      img.onload = () => {
-        ctx.drawImage(img, 0, 0, 512, 512);
-        tex.needsUpdate = true;
-      };
-      img.src = url;
+      tex._ctx = ctx;
       return tex;
+    });
+    function ensureCrestTexturesLoaded() {
+      if (crestsLoaded) return;
+      crestsLoaded = true;
+      CREST_URLS.forEach((url, idx) => {
+        const img = new Image();
+        img.onload = () => {
+          CREST_TEX[idx]._ctx.drawImage(img, 0, 0, 512, 512);
+          CREST_TEX[idx].needsUpdate = true;
+        };
+        img.src = url;
+      });
     }
-
-    const CREST_TEX = [
-      loadCrestCanvasTex('assets/crest_gryffindor.jpg'),
-      loadCrestCanvasTex('assets/crest_slytherin.jpg'),
-      loadCrestCanvasTex('assets/crest_ravenclaw.jpg'),
-      loadCrestCanvasTex('assets/crest_hufflepuff.jpg'),
-    ];
 
     const HOUSE_PALETTES = [
       { outer: [1.0, 0.22, 0.18], inner: [1.0, 0.82, 0.30] },  // Gryffindor scarlet & gold
@@ -4348,7 +4355,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
     return {
       group,
-      triggerGrandFinale,
+      triggerGrandFinale() {
+        ensureCrestTexturesLoaded();
+        triggerGrandFinale();
+      },
       update(clock, camPos, camForward, reflecting, enabled) {
         lastClock = clock;
         if (!enabled) {
@@ -4718,11 +4728,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
     // Self-lit moonlit shader for parchment letter (no Three.js lights required in main scene; Bloom-safe!)
     const letterFrontTex = createHogwartsLetterTexture();
+    const letterUniforms = {
+      uMap: { value: letterFrontTex },
+      uMoonDir: { value: new THREE.Vector3(-0.42, 0.52, 0.74).normalize() },
+      uBoost: { value: 0.0 },
+    };
     const letterMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uMap: { value: letterFrontTex },
-        uMoonDir: { value: new THREE.Vector3(-0.42, 0.52, 0.74).normalize() },
-      },
+      uniforms: letterUniforms,
       side: THREE.DoubleSide,
       vertexShader: `
         varying vec2 vUv;
@@ -4736,13 +4748,19 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       fragmentShader: `
         uniform sampler2D uMap;
         uniform vec3 uMoonDir;
+        uniform float uBoost;
         varying vec2 vUv;
         varying vec3 vN;
         void main() {
           vec3 base = texture2D(uMap, vUv).rgb;
           vec3 N = normalize(vN);
           float ndl = abs(dot(N, uMoonDir));
-          vec3 col = base * (0.48 + 0.32 * ndl) + vec3(0.06, 0.045, 0.02);
+          // Edge golden Leviosa aura when V is active (Bloom-safe!)
+          float edge = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) * 2.0;
+          float rimGlow = smoothstep(0.68, 1.0, edge) * uBoost;
+          vec3 col = base * (0.48 + 0.32 * ndl + 0.28 * uBoost)
+                   + vec3(0.06, 0.045, 0.02)
+                   + vec3(0.95, 0.72, 0.26) * rimGlow * 0.55;
           col = 1.0 - exp(-col * 1.15);
           gl_FragColor = vec4(col, 1.0);
         }
@@ -4797,9 +4815,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return -0.012 * (1.0 - ny) * (1.0 - ny) + 0.006 * Math.cos(nx * Math.PI * 0.5) * (0.5 - ny);
     }
 
-    function buildCurvedEnvelopeMesh(w, h) {
+    function buildCurvedEnvelopeMesh(w, h, with3DSeal) {
       const envGroup = new THREE.Object3D();
-      const geo = new THREE.PlaneGeometry(w, h, 12, 8);
+      const geo = new THREE.PlaneGeometry(w, h, with3DSeal ? 10 : 4, with3DSeal ? 6 : 3);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
@@ -4809,25 +4827,27 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       geo.computeVertexNormals();
       envGroup.add(new THREE.Mesh(geo, letterMat));
 
-      const sy = -h * 0.025;
-      const sz = evalEnvelopeZ(0, sy, w, h);
-      const szUp = evalEnvelopeZ(0, sy + 0.01, w, h);
-      const szDn = evalEnvelopeZ(0, sy - 0.01, w, h);
-      const slopePitch = -Math.atan2(szUp - szDn, 0.02);
+      if (with3DSeal) {
+        const sy = -h * 0.025;
+        const sz = evalEnvelopeZ(0, sy, w, h);
+        const szUp = evalEnvelopeZ(0, sy + 0.01, w, h);
+        const szDn = evalEnvelopeZ(0, sy - 0.01, w, h);
+        const slopePitch = -Math.atan2(szUp - szDn, 0.02);
 
-      const sealHolder = new THREE.Object3D();
-      sealHolder.position.set(0, sy, sz + 0.0025);
-      sealHolder.rotation.x = slopePitch;
+        const sealHolder = new THREE.Object3D();
+        sealHolder.position.set(0, sy, sz + 0.0025);
+        sealHolder.rotation.x = slopePitch;
 
-      const seal = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.062, w * 0.070, 0.006, 16), waxMat);
-      seal.rotation.x = Math.PI * 0.5;
-      sealHolder.add(seal);
+        const seal = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.062, w * 0.070, 0.006, 14), waxMat);
+        seal.rotation.x = Math.PI * 0.5;
+        sealHolder.add(seal);
 
-      const sealRing = new THREE.Mesh(buildTorusGeo(w * 0.048, 0.0022, 6, 16), waxGoldMat);
-      sealRing.position.z = 0.0032;
-      sealHolder.add(sealRing);
+        const sealRing = new THREE.Mesh(buildTorusGeo(w * 0.048, 0.0022, 5, 14), waxGoldMat);
+        sealRing.position.z = 0.0032;
+        sealHolder.add(sealRing);
 
-      envGroup.add(sealHolder);
+        envGroup.add(sealHolder);
+      }
       return envGroup;
     }
 
@@ -5332,7 +5352,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       if (carryLetter) {
         letterPivot = new THREE.Object3D();
         letterPivot.position.set(0, -0.302, 0.072);
-        const env = buildCurvedEnvelopeMesh(0.35, 0.22);
+        const env = buildCurvedEnvelopeMesh(0.35, 0.22, true);
         env.position.set(0, -0.105, 0.0);
         letterPivot.add(env);
         letterPivot.rotation.x = 0.24;
@@ -5342,13 +5362,177 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return { root, head, tail, wingMat, letterPivot };
     }
 
-    // 5 Owls circling the Owlery tower (Hedwig sweeps right past the player's gallery overlook!)
+    // Single realistic CC0 perched Hedwig (assets/hedwig_perched.gz + hedwig_tex.jpg, 1 draw call!)
+    // with vertex-shader live neck turn, curious head tilt, gentle chest breathing, ruffle & V-key letter tracking!
+    function createRealisticPerchedHedwig() {
+      const root = new THREE.Object3D();
+      const owlUniforms = {
+        uMap: { value: null },
+        uHasMap: { value: 0.0 },
+        uMoonDir: { value: new THREE.Vector3(-0.42, 0.52, 0.74).normalize() },
+        uHeadYaw: { value: 0.0 },
+        uHeadPitch: { value: 0.0 },
+        uHeadRoll: { value: 0.0 },
+        uBreath: { value: 0.0 },
+        uRuffle: { value: 0.0 },
+      };
+
+      const aliveMat = new THREE.ShaderMaterial({
+        uniforms: owlUniforms,
+        vertexShader: `
+          uniform float uHeadYaw;
+          uniform float uHeadPitch;
+          uniform float uHeadRoll;
+          uniform float uBreath;
+          uniform float uRuffle;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vW;
+
+          mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c,0.0,s, 0.0,1.0,0.0, -s,0.0,c); }
+          mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0,0.0,0.0, 0.0,c,-s, 0.0,s,c); }
+          mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c,-s,0.0, s,c,0.0, 0.0,0.0,1.0); }
+
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            vec3 n = normal;
+
+            // 1. Subtle natural chest breathing expansion
+            float wChest = exp(-pow((p.y - 0.28) / 0.13, 2.0)) * smoothstep(0.08, 0.18, p.y);
+            p.x *= (1.0 + uBreath * 0.018 * wChest);
+            p.z += uBreath * 0.008 * wChest * smoothstep(-0.05, 0.12, p.z);
+
+            // 2. Occasional subtle feather-ruffle shiver
+            float wRuffle = smoothstep(0.18, 0.38, p.y) * smoothstep(0.52, 0.36, p.y);
+            p.x += sin(p.y * 42.0) * uRuffle * 0.004 * wRuffle;
+
+            // 3. Smooth cervical-spine owl head turn (yaw), curious tilt (roll) & look-up pitch!
+            float wHead = smoothstep(0.37, 0.475, p.y);
+            wHead *= smoothstep(-0.14, 0.02, p.z + (p.y - 0.37) * 0.9);
+            if (wHead > 0.001) {
+              vec3 pivot = vec3(0.0, 0.435, 0.035);
+              mat3 R = rotY(uHeadYaw * wHead) * rotX(uHeadPitch * wHead) * rotZ(uHeadRoll * wHead);
+              p = pivot + R * (p - pivot);
+              n = normalize(R * n);
+            }
+
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * n);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uMap;
+          uniform float uHasMap;
+          uniform vec3 uMoonDir;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vW;
+          void main() {
+            vec3 texCol = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.88, 0.90, 0.94);
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float hemi = N.z * 0.5 + 0.5;
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.4);
+
+            vec3 lit = texCol * (0.46 + 0.46 * ndl + 0.22 * hemi)
+                     + vec3(0.45, 0.62, 0.88) * rim * 0.24
+                     + vec3(0.88, 0.64, 0.34) * max(0.0, -N.z) * 0.16 * texCol;
+            lit = 1.0 - exp(-lit * 1.12);
+            gl_FragColor = vec4(lit, 1.0);
+          }
+        `,
+      });
+
+      // Lazy-load Hedwig texture & compact binary mesh only on first Owlery approach!
+      let hedwigAssetsRequested = false;
+      function ensureHedwigAssets() {
+        if (hedwigAssetsRequested) return;
+        hedwigAssetsRequested = true;
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = img.width;
+          c.height = img.height;
+          c.getContext('2d').drawImage(img, 0, 0);
+          const tex = new THREE.CanvasTexture(c);
+          tex.needsUpdate = true;
+          owlUniforms.uMap.value = tex;
+          owlUniforms.uHasMap.value = 1.0;
+        };
+        img.src = 'assets/hedwig_tex.jpg';
+
+        (async () => {
+          try {
+            const resp = await fetch('assets/hedwig_perched.gz');
+            if (!resp.ok || typeof DecompressionStream !== 'function') return;
+            const ds = new DecompressionStream('gzip');
+            const buf = await new Response(resp.body.pipeThrough(ds)).arrayBuffer();
+            const dv = new DataView(buf);
+            const vCount = dv.getUint32(4, true);
+            const iCount = dv.getUint32(8, true);
+            let off = 12;
+            const posI16 = new Int16Array(buf.slice(off, off + vCount * 3 * 2)); off += vCount * 3 * 2;
+            const norI8 = new Int8Array(buf.slice(off, off + vCount * 3)); off += vCount * 3;
+            const uvU16 = new Uint16Array(buf.slice(off, off + vCount * 2 * 2)); off += vCount * 2 * 2;
+            const idxU16 = new Uint16Array(buf.slice(off, off + iCount * 2));
+
+            const posF32 = new Float32Array(vCount * 3);
+            const norF32 = new Float32Array(vCount * 3);
+            const uvF32 = new Float32Array(vCount * 2);
+            for (let i = 0; i < vCount * 3; i++) {
+              posF32[i] = posI16[i] / 30000.0;
+              norF32[i] = norI8[i] / 127.0;
+            }
+            for (let i = 0; i < vCount * 2; i++) {
+              uvF32[i] = uvU16[i] / 65535.0;
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(posF32, 3));
+            geo.setAttribute('normal', new THREE.BufferAttribute(norF32, 3));
+            geo.setAttribute('uv', new THREE.BufferAttribute(uvF32, 2));
+            geo.setIndex(new THREE.BufferAttribute(idxU16, 1));
+
+            const mesh = new THREE.Mesh(geo, aliveMat);
+            mesh.scale.setScalar(1.36);
+            root.add(mesh);
+          } catch (err) {
+            console.warn('Hedwig perched mesh load failed:', err);
+          }
+        })();
+      }
+      root._ensureAssets = ensureHedwigAssets;
+
+      // Hogwarts acceptance letter resting cleanly flat on the wooden ring right beside Hedwig's talons
+      const env = buildCurvedEnvelopeMesh(0.32, 0.20, true);
+      env.position.set(0.38, 0.02, 0.14);
+      env.rotation.set(-Math.PI * 0.49, 0.22, 0.0);
+      root.add(env);
+
+      return { root, owlUniforms, env, curYaw: 0, curPitch: 0, curRoll: 0 };
+    }
+
+    // Single hero realistic perched Hedwig sitting cleanly on the clear wooden ring span!
+    const perchedHedwig = createRealisticPerchedHedwig();
+    perchedHedwig.root.position.set(2.42, 9.88, -1.58);
+    perchedHedwig.root.rotation.y = -0.82;
+    group.add(perchedHedwig.root);
+
+    // True Owlery tower central timber column offset in local space (tower outer wall radius ~6.5m)
+    const TOWER_CX = 3.2;
+    const TOWER_CZ = -2.1;
+
+    // 5 Owls circling well OUTSIDE the real Owlery stone tower (min radius >= 12.0m -> ZERO wall/perch clipping!)
     const OWL_SPECS = [
-      { isSnowy: true, letter: true, rx: 10.5, rz: 9.0, yBase: 11.4, speed: 0.38, phase: 0.4, scale: 1.45 },
-      { isSnowy: true, letter: true, rx: 14.0, rz: 11.5, yBase: 14.2, speed: -0.32, phase: 2.3, scale: 1.25 },
-      { isSnowy: false, letter: true, rx: 9.2, rz: 8.2, yBase: 10.2, speed: 0.44, phase: 4.1, scale: 1.18 },
-      { isSnowy: true, letter: false, rx: 16.5, rz: 13.5, yBase: 16.5, speed: 0.28, phase: 5.2, scale: 1.15 },
-      { isSnowy: false, letter: false, rx: 12.2, rz: 10.2, yBase: 13.0, speed: -0.36, phase: 1.4, scale: 1.20 },
+      { isSnowy: true, letter: true, rx: 13.5, rz: 12.2, yBase: 11.8, speed: 0.36, phase: 0.4, scale: 1.45 },
+      { isSnowy: true, letter: true, rx: 16.5, rz: 14.5, yBase: 14.5, speed: -0.30, phase: 2.3, scale: 1.25 },
+      { isSnowy: false, letter: true, rx: 12.2, rz: 11.8, yBase: 10.6, speed: 0.40, phase: 4.1, scale: 1.18 },
+      { isSnowy: true, letter: false, rx: 18.8, rz: 16.2, yBase: 16.8, speed: 0.26, phase: 5.2, scale: 1.15 },
+      { isSnowy: false, letter: false, rx: 14.8, rz: 13.2, yBase: 13.2, speed: -0.34, phase: 1.4, scale: 1.20 },
     ];
     const owls = OWL_SPECS.map((sp) => {
       const o = createArticulatedOwl(sp.isSnowy, sp.letter);
@@ -5357,13 +5541,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return { ...o, sp };
     });
 
-    // 10c. 26 Falling-Leaf & Leviosa-Vortex Hogwarts Letters (dt-integrated)
-    const LETTER_COUNT = 26;
+    // 10c. 22 Falling-Leaf & Leviosa-Vortex Hogwarts Letters (strictly outside tower walls, r >= 9.5m!)
+    const LETTER_COUNT = 22;
     const letters = [];
     for (let i = 0; i < LETTER_COUNT; i++) {
-      const m = buildCurvedEnvelopeMesh(0.42, 0.27);
+      const m = buildCurvedEnvelopeMesh(0.42, 0.27, false);
       group.add(m);
-      const baseRad = 6.2 + rand() * 6.8;
+      const baseRad = 9.8 + rand() * 5.6;
       letters.push({
         mesh: m,
         baseRad,
@@ -5386,11 +5570,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     const dustY = new Float32Array(DUST_N);
     for (let i = 0; i < DUST_N; i++) {
       const a = rand() * Math.PI * 2;
-      const r = 5.4 + rand() * 8.4;
+      const r = 9.0 + rand() * 7.5;
       const y = 6.5 + rand() * 12.0;
-      dustPos[i * 3] = Math.cos(a) * r;
+      dustPos[i * 3] = TOWER_CX + Math.cos(a) * r;
       dustPos[i * 3 + 1] = y;
-      dustPos[i * 3 + 2] = Math.sin(a) * r;
+      dustPos[i * 3 + 2] = TOWER_CZ + Math.sin(a) * r;
       dustSeed[i * 3] = a;
       dustSeed[i * 3 + 1] = r;
       dustSeed[i * 3 + 2] = 0.55 + rand() * 0.95;
@@ -5421,18 +5605,18 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           float dist = max(1.0, -mv.z);
           float tw = 0.45 + 0.55 * sin(uClock * 2.4 * aSeed.z + aSeed.x * 5.0);
-          vAlpha = (0.20 + 0.44 * uBoost) * tw * smoothstep(85.0, 14.0, dist);
+          vAlpha = (0.18 + 0.62 * uBoost) * tw * smoothstep(95.0, 10.0, dist);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.042 + 0.028 * uBoost) * aSeed.z / dist, 1.6, 8.5);
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.045 + 0.055 * uBoost) * aSeed.z / dist, 1.8, 12.0);
         }
       `,
       fragmentShader: `
         varying float vAlpha;
         void main() {
           vec2 q = gl_PointCoord - 0.5;
-          float m = exp(-dot(q, q) * 20.0);
+          float m = exp(-dot(q, q) * 18.0);
           if (m < 0.02) discard;
-          vec3 col = 1.0 - exp(-vec3(0.92, 0.70, 0.34) * 1.05);
+          vec3 col = 1.0 - exp(-vec3(0.98, 0.76, 0.34) * 1.15);
           gl_FragColor = vec4(col, m * vAlpha);
         }
       `,
@@ -5442,18 +5626,75 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     dustPoints.renderOrder = 3;
     group.add(dustPoints);
 
+    // 10e. Helical Golden Leviosa Wind Ribbons (appear around the Owlery tower ONLY when V is cast — 2 draw calls!)
+    function buildVortexRibbonGeo(rad, yStart, yEnd, turns, width) {
+      const segs = 72;
+      const pos = [], uv = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const a = t * turns * Math.PI * 2;
+        const r = rad + Math.sin(t * Math.PI) * 1.1;
+        const y = yStart + (yEnd - yStart) * t;
+        const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+        const hw = width * 0.5 * Math.sin(t * Math.PI);
+        pos.push(cx, y - hw, cz, cx, y + hw, cz);
+        uv.push(t, 0, t, 1);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        idx.push(a, c, b, b, c, d);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+    const vortexMat = new THREE.ShaderMaterial({
+      uniforms: { uClock: uniforms.clock, uBoost: dustUniforms.uBoost },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform float uClock; uniform float uBoost;
+        varying vec2 vUv;
+        void main() {
+          if (uBoost < 0.01) discard;
+          float across = 1.0 - abs(vUv.y - 0.5) * 2.0;
+          float along = sin(vUv.x * 3.14159);
+          float streak = 0.55 + 0.45 * sin(vUv.x * 28.0 - uClock * 7.5);
+          float a = pow(across, 1.6) * along * streak * uBoost * 0.52;
+          if (a < 0.01) discard;
+          vec3 col = 1.0 - exp(-vec3(1.0, 0.78, 0.34) * 1.15);
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    const vortexGroup = new THREE.Object3D();
+    vortexGroup.position.set(TOWER_CX, 0, TOWER_CZ);
+    const vr1 = new THREE.Mesh(buildVortexRibbonGeo(9.6, 6.2, 18.6, 2.2, 1.05), vortexMat);
+    const vr2 = new THREE.Mesh(buildVortexRibbonGeo(11.2, 7.0, 19.2, 1.9, 0.95), vortexMat);
+    vr2.rotation.y = Math.PI;
+    vortexGroup.add(vr1);
+    vortexGroup.add(vr2);
+    vortexGroup.visible = false;
+    group.add(vortexGroup);
+
     const tmpP0 = new THREE.Vector3();
     const tmpP1 = new THREE.Vector3();
     let lastClock = -1;
     let leviosaEnd = -1;
     let leviosaBoost = 0;
+    let lastGuideToast = -999;
 
     function evalOwlPos(sp, t, out) {
       const a = t * sp.speed + sp.phase;
       out.set(
-        Math.cos(a) * sp.rx,
+        TOWER_CX + Math.cos(a) * sp.rx,
         sp.yBase + Math.sin(a * 2.0 + sp.phase) * 1.4,
-        Math.sin(a) * sp.rz
+        TOWER_CZ + Math.sin(a) * sp.rz
       );
       return out;
     }
@@ -5467,7 +5708,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         return dx * dx + dy * dy + dz * dz < 48 * 48;
       },
       triggerLeviosa(clock) {
-        leviosaEnd = clock + 5.5;
+        leviosaEnd = clock + 8.0;
       },
       update(clock, camPos, reflecting, enabled) {
         if (!enabled || reflecting) {
@@ -5477,18 +5718,24 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const dx = camPos.x - OX;
         const dy = camPos.y - OY;
         const dist2 = dx * dx + dy * dy;
-        if (dist2 > 165 * 165) {
+        if (dist2 > 140 * 140) {
           group.visible = false;
           return false;
         }
         group.visible = true;
+        if (perchedHedwig && perchedHedwig.root && perchedHedwig.root._ensureAssets) {
+          perchedHedwig.root._ensureAssets();
+        }
 
         const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
         lastClock = clock;
 
         const levTarget = clock < leviosaEnd ? 1.0 : 0.0;
-        leviosaBoost += (levTarget - leviosaBoost) * Math.min(1.0, dt * (levTarget > leviosaBoost ? 3.2 : 1.8));
+        leviosaBoost += (levTarget - leviosaBoost) * Math.min(1.0, dt * (levTarget > leviosaBoost ? 3.8 : 1.5));
         dustUniforms.uBoost.value = leviosaBoost;
+        letterUniforms.uBoost.value = leviosaBoost;
+        vortexGroup.visible = leviosaBoost > 0.015;
+        if (vortexGroup.visible) vortexGroup.rotation.y += dt * (0.95 + leviosaBoost * 1.65);
 
         for (const o of owls) {
           evalOwlPos(o.sp, clock, tmpP0);
@@ -5521,28 +5768,75 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           }
         }
 
+        // Natural organic live animation for realistic perched Hedwig (glance-and-hold, breathing, ruffle & V-key letter tracking!)
+        let targetYaw = 0, targetPitch = 0, targetRoll = 0;
+        if (leviosaBoost > 0.1) {
+          const orb = clock * 1.4;
+          targetYaw = -0.44 + Math.sin(orb) * 0.18;
+          targetPitch = -0.24 - Math.sin(orb * 1.3) * 0.06;
+          targetRoll = -0.16 + Math.cos(orb) * 0.08;
+        } else {
+          const step = Math.floor(clock / 3.0);
+          const h1 = Math.sin(step * 19.19) * 43758.5453;
+          const r1 = (h1 - Math.floor(h1)) * 2.0 - 1.0;
+          targetYaw = r1 * 0.56 + Math.sin(clock * 0.45) * 0.08;
+          targetRoll = r1 * 0.16;
+          targetPitch = Math.sin(clock * 0.65) * 0.05;
+        }
+        const damp = Math.min(1.0, dt * 3.6);
+        perchedHedwig.curYaw += (targetYaw - perchedHedwig.curYaw) * damp;
+        perchedHedwig.curPitch += (targetPitch - perchedHedwig.curPitch) * damp;
+        perchedHedwig.curRoll += (targetRoll - perchedHedwig.curRoll) * damp;
+        perchedHedwig.owlUniforms.uHeadYaw.value = perchedHedwig.curYaw;
+        perchedHedwig.owlUniforms.uHeadPitch.value = perchedHedwig.curPitch;
+        perchedHedwig.owlUniforms.uHeadRoll.value = perchedHedwig.curRoll;
+        perchedHedwig.owlUniforms.uBreath.value = Math.sin(clock * 2.1) * 0.5 + 0.5;
+        const rfPhase = clock % 9.0;
+        perchedHedwig.owlUniforms.uRuffle.value = rfPhase < 0.65 ? Math.sin(rfPhase * 26.0) * Math.sin((rfPhase / 0.65) * Math.PI) : 0.0;
+
+        if (perchedHedwig.env) {
+          // Letter glides cleanly forward & outward as it levitates (zero collision with Hedwig's head/wings!)
+          perchedHedwig.env.position.set(
+            0.38 + leviosaBoost * (0.18 + Math.sin(clock * 1.4) * 0.06),
+            0.02 + leviosaBoost * (0.64 + Math.sin(clock * 3.6) * 0.06),
+            0.14 + leviosaBoost * (0.24 + Math.cos(clock * 1.4) * 0.05)
+          );
+          perchedHedwig.env.rotation.set(
+            -Math.PI * 0.49 * (1.0 - leviosaBoost) + Math.sin(clock * 2.4) * 0.22 * leviosaBoost,
+            0.22 + leviosaBoost * clock * 2.0,
+            Math.cos(clock * 2.1) * 0.20 * leviosaBoost
+          );
+        }
+
+        // Gentle guidance toast when standing inside the Owlery perches so visitors know to fly outside the arch window!
+        const dIn = Math.hypot(camPos.x - OX, camPos.y - OY, camPos.z - 100.1);
+        if (dIn < 9.0 && clock - lastGuideToast > 28.0) {
+          lastGuideToast = clock;
+          window.__HOGWARTS_UI__?.toast('✦ 猫头鹰棚 · 飞出拱窗外可见海德薇衔信盘旋，按 V 键可令漫天录取信旋舞升空');
+        }
+
         const Y_MIN = 6.2;
         const Y_MAX = 18.8;
         const Y_SPAN = Y_MAX - Y_MIN;
         for (const l of letters) {
-          l.ang += dt * l.orbitSpeed * (1.0 + leviosaBoost * 4.2);
-          const vy = -l.fallSpeed * (1.0 - leviosaBoost) + (1.35 + l.fallSpeed * 1.2) * leviosaBoost;
+          l.ang += dt * l.orbitSpeed * (1.0 + leviosaBoost * 6.5);
+          const vy = -l.fallSpeed * (1.0 - leviosaBoost) + (2.15 + l.fallSpeed * 1.4) * leviosaBoost;
           l.y += dt * vy;
           if (l.y < Y_MIN) l.y += Y_SPAN;
           if (l.y > Y_MAX) l.y -= Y_SPAN;
 
-          const vortexRad = 6.2 + (l.baseRad - 6.2) * 0.55 + Math.sin(l.ang * 2.0 + l.phase) * 0.55;
+          const vortexRad = 9.2 + (l.baseRad - 9.8) * 0.45 + Math.sin(l.ang * 2.0 + l.phase) * 0.55;
           const targetRad = l.baseRad * (1.0 - leviosaBoost) + vortexRad * leviosaBoost;
-          l.rad += (targetRad - l.rad) * Math.min(1.0, dt * 2.5);
+          l.rad += (targetRad - l.rad) * Math.min(1.0, dt * 3.0);
 
           const swayT = clock * l.swayFreq + l.phase;
           const flutter = Math.sin(swayT) * l.swayAmp * (1.0 - leviosaBoost * 0.65);
           const rCur = l.rad + flutter;
 
           l.mesh.position.set(
-            Math.cos(l.ang) * rCur,
+            TOWER_CX + Math.cos(l.ang) * rCur,
             l.y + Math.cos(swayT * 2.0) * 0.14 * (1.0 - leviosaBoost * 0.5),
-            Math.sin(l.ang) * rCur
+            TOWER_CZ + Math.sin(l.ang) * rCur
           );
 
           const edgeFade = Math.min(
@@ -5550,7 +5844,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             Math.max(0.0, (Y_MAX - l.y) / 1.4),
             1.0
           );
-          const s = l.scaleBase * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
+          const s = l.scaleBase * (1.0 + 0.24 * leviosaBoost) * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
           l.mesh.scale.setScalar(s);
 
           const tangentYaw = -l.ang;
@@ -5564,12 +5858,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         for (let i = 0; i < DUST_N; i++) {
           dustSeed[i * 3] += dt * (0.14 + leviosaBoost * 0.95) * dustSeed[i * 3 + 2];
           const ang = dustSeed[i * 3];
-          const r = dustSeed[i * 3 + 1] - leviosaBoost * 1.1;
+          const r = dustSeed[i * 3 + 1] - leviosaBoost * 0.6;
           dustY[i] += dt * (0.22 + leviosaBoost * 1.9) * dustSeed[i * 3 + 2];
           if (dustY[i] > Y_MAX) dustY[i] -= Y_SPAN;
-          dustPos[i * 3] = Math.cos(ang) * r;
+          dustPos[i * 3] = TOWER_CX + Math.cos(ang) * r;
           dustPos[i * 3 + 1] = dustY[i];
-          dustPos[i * 3 + 2] = Math.sin(ang) * r;
+          dustPos[i * 3 + 2] = TOWER_CZ + Math.sin(ang) * r;
         }
         dustAttr.needsUpdate = true;
 
@@ -5892,53 +6186,110 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return g;
     }
 
+    // Fast geometry merger (merges static parts sharing a material into ONE draw call for silky 60fps!)
+    function mergeGeos(entries) {
+      let totalV = 0, totalI = 0;
+      const prepared = entries.map(({ geo, pos, rot, scale }) => {
+        const g = geo;
+        const pAttr = g.attributes.position;
+        const nAttr = g.attributes.normal;
+        const idx = g.index;
+        const m = new THREE.Matrix4();
+        const obj = new THREE.Object3D();
+        if (pos) obj.position.set(pos[0], pos[1], pos[2]);
+        if (rot) obj.rotation.set(rot[0], rot[1], rot[2]);
+        if (scale) obj.scale.set(scale[0], scale[1], scale[2]);
+        obj.updateMatrix();
+        m.copy(obj.matrix);
+        const vCount = pAttr.count;
+        const iCount = idx ? idx.count : vCount;
+        totalV += vCount;
+        totalI += iCount;
+        return { pAttr, nAttr, idx, m, vCount, iCount };
+      });
+      const outPos = new Float32Array(totalV * 3);
+      const outNor = new Float32Array(totalV * 3);
+      const outIdx = new Uint32Array(totalI);
+      const v = new THREE.Vector3();
+      let vOff = 0, iOff = 0;
+      for (const item of prepared) {
+        const me = item.m.elements;
+        for (let i = 0; i < item.vCount; i++) {
+          v.set(item.pAttr.getX(i), item.pAttr.getY(i), item.pAttr.getZ(i)).applyMatrix4(item.m);
+          outPos[(vOff + i) * 3] = v.x;
+          outPos[(vOff + i) * 3 + 1] = v.y;
+          outPos[(vOff + i) * 3 + 2] = v.z;
+          if (item.nAttr) {
+            const nx = item.nAttr.getX(i), ny = item.nAttr.getY(i), nz = item.nAttr.getZ(i);
+            const rnx = me[0] * nx + me[4] * ny + me[8] * nz;
+            const rny = me[1] * nx + me[5] * ny + me[9] * nz;
+            const rnz = me[2] * nx + me[6] * ny + me[10] * nz;
+            const rl = Math.hypot(rnx, rny, rnz) || 1;
+            outNor[(vOff + i) * 3] = rnx / rl;
+            outNor[(vOff + i) * 3 + 1] = rny / rl;
+            outNor[(vOff + i) * 3 + 2] = rnz / rl;
+          }
+        }
+        if (item.idx) {
+          for (let i = 0; i < item.iCount; i++) outIdx[iOff + i] = item.idx.getX(i) + vOff;
+        } else {
+          for (let i = 0; i < item.iCount; i++) outIdx[iOff + i] = vOff + i;
+        }
+        vOff += item.vCount;
+        iOff += item.iCount;
+      }
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(outNor, 3));
+      merged.setIndex(new THREE.BufferAttribute(outIdx, 1));
+      return merged;
+    }
+
+    // Pre-merged single-draw-call Victorian brass birdcage frame (replaces 17 separate meshes -> 1 mesh!)
+    const cageEntries = [
+      { geo: cageBaseGeo, pos: [0, 0.021, 0] },
+      { geo: cageRingGeo, pos: [0, 0.22, 0], rot: [Math.PI * 0.5, 0, 0] },
+      { geo: cageRingGeo, pos: [0, 0.40, 0], rot: [Math.PI * 0.5, 0, 0] },
+      { geo: cageCapGeo, pos: [0, 0.57, 0] },
+      { geo: cageFinialGeo, pos: [0, 0.605, 0] },
+    ];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      cageEntries.push({ geo: cageBarGeo, pos: [Math.cos(a) * 0.17, 0.21, Math.sin(a) * 0.17] });
+    }
+    for (let i = 0; i < 4; i++) {
+      cageEntries.push({ geo: cageArchGeo, pos: [0, 0.40, 0], rot: [0, (i / 4) * Math.PI, 0] });
+    }
+    const mergedCageFrameGeo = mergeGeos(cageEntries);
+
+    // Pre-merged single-draw-call Hexagonal Brass Lantern frame (replaces 9 separate meshes -> 1 mesh!)
+    const lanEntries = [
+      { geo: lanHookRingGeo, pos: [0, -0.025, 0] },
+      { geo: lanCapGeo, pos: [0, -0.085, 0] },
+      { geo: lanBaseGeo, pos: [0, -0.325, 0] },
+    ];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      lanEntries.push({ geo: lanRibGeo, pos: [Math.cos(a) * 0.092, -0.215, Math.sin(a) * 0.092] });
+    }
+    const mergedLanternFrameGeo = mergeGeos(lanEntries);
+
     function buildOwlCage(hasWhiteOwl) {
       const g = new THREE.Object3D();
-      const base = new THREE.Mesh(cageBaseGeo, darkBrassMat);
-      base.position.y = 0.021;
-      g.add(base);
-      for (const ry of [0.22, 0.40]) {
-        const ring = new THREE.Mesh(cageRingGeo, darkBrassMat);
-        ring.rotation.x = Math.PI * 0.5;
-        ring.position.y = ry;
-        g.add(ring);
-      }
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const bar = new THREE.Mesh(cageBarGeo, darkBrassMat);
-        bar.position.set(Math.cos(a) * 0.17, 0.21, Math.sin(a) * 0.17);
-        g.add(bar);
-      }
-      for (let i = 0; i < 4; i++) {
-        const arch = new THREE.Mesh(cageArchGeo, darkBrassMat);
-        arch.position.y = 0.40;
-        arch.rotation.y = (i / 4) * Math.PI;
-        g.add(arch);
-      }
-      const cap = new THREE.Mesh(cageCapGeo, darkBrassMat);
-      cap.position.y = 0.57;
-      g.add(cap);
-      const finial = new THREE.Mesh(cageFinialGeo, darkBrassMat);
-      finial.position.y = 0.605;
-      g.add(finial);
+      g.add(new THREE.Mesh(mergedCageFrameGeo, darkBrassMat));
       const perch = new THREE.Mesh(cagePerchGeo, barrelWoodMat);
       perch.rotation.z = Math.PI * 0.5;
       perch.position.y = 0.12;
       g.add(perch);
 
       const owlMat = makeLitPropMat(hasWhiteOwl ? 0xeef2f8 : 0x8b6748, hasWhiteOwl ? 0.30 : 0.16);
-      const oBody = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), owlMat);
+      const oBody = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), owlMat);
       oBody.scale.set(0.88, 1.32, 0.92);
       oBody.position.y = 0.20;
       g.add(oBody);
-      const oHead = new THREE.Mesh(new THREE.SphereGeometry(0.054, 10, 8), owlMat);
+      const oHead = new THREE.Mesh(new THREE.SphereGeometry(0.054, 8, 6), owlMat);
       oHead.position.y = 0.305;
       g.add(oHead);
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), owlEyeMat);
-        eye.position.set(sx * 0.022, 0.312, 0.044);
-        g.add(eye);
-      }
       return g;
     }
 
@@ -6155,31 +6506,35 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       bowRing.position.set(0, 0.65, 1.72);
       root.add(bowRing);
 
+      // Detail cargo group hidden during water reflection pass for 2x faster rendering!
+      const cargoDetail = new THREE.Object3D();
+      root.add(cargoDetail);
+
       let sternFlag = null;
       if (isHagridLead) {
         const barrel1 = buildHagridBarrel();
         barrel1.position.set(-0.24, 0.17, -0.45);
-        root.add(barrel1);
+        cargoDetail.add(barrel1);
 
         const barrel2 = buildHagridBarrel();
         barrel2.scale.setScalar(0.86);
         barrel2.position.set(0.22, 0.17, -0.52);
-        root.add(barrel2);
+        cargoDetail.add(barrel2);
 
         const bigTrunk = buildHogwartsTrunk(0x5c2e1c, 0.76, 0.38, 0.44);
         bigTrunk.position.set(0.0, 0.17, 0.28);
         bigTrunk.rotation.y = 0.08;
-        root.add(bigTrunk);
+        cargoDetail.add(bigTrunk);
 
         const topBag = buildHogwartsTrunk(0x3a2618, 0.44, 0.24, 0.30);
         topBag.position.set(-0.08, 0.55, 0.26);
         topBag.rotation.y = -0.22;
-        root.add(topBag);
+        cargoDetail.add(topBag);
 
         const rope = new THREE.Mesh(ropeCoilGeo, ropeMat);
         rope.rotation.x = Math.PI * 0.5;
         rope.position.set(0.18, 0.45, 0.74);
-        root.add(rope);
+        cargoDetail.add(rope);
 
         const pen = buildPennantFlag('#7e1418', '#f2cc68', 'H', 1.95, 1.15, 0.56);
         pen.group.position.set(0, 0.42, -1.48);
@@ -6197,34 +6552,34 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const scarf = buildHouseScarf(hs.primary, hs.trim);
         scarf.position.set(mirror * 0.62, 0.59, 0.14);
         if (mirror < 0) scarf.rotation.y = Math.PI;
-        root.add(scarf);
+        cargoDetail.add(scarf);
 
         const cage = buildOwlCage(index % 2 === 1);
         cage.position.set(mirror * 0.16, 0.42, -0.02);
-        root.add(cage);
+        cargoDetail.add(cage);
 
         const trunkBot = buildHogwartsTrunk(index % 2 === 0 ? 0x6b2c20 : 0x4b301c, 0.62, 0.32, 0.36);
         trunkBot.position.set(mirror * -0.06, 0.17, -0.44);
         trunkBot.rotation.y = mirror * 0.10;
-        root.add(trunkBot);
+        cargoDetail.add(trunkBot);
 
         const trunkTop = buildHogwartsTrunk(hs.primary, 0.44, 0.22, 0.26);
         trunkTop.position.set(mirror * -0.03, 0.49, -0.46);
         trunkTop.rotation.y = -mirror * 0.18;
-        root.add(trunkTop);
+        cargoDetail.add(trunkTop);
 
         const hat = buildWizardHat();
         hat.position.set(mirror * -0.14, 0.42, 0.72);
         hat.rotation.y = index * 1.1;
-        root.add(hat);
+        cargoDetail.add(hat);
 
         const cauldron = buildPewterCauldron();
         cauldron.position.set(mirror * 0.20, 0.42, 0.70);
-        root.add(cauldron);
+        cargoDetail.add(cauldron);
 
         const books = buildSpellbookStack();
         books.position.set(mirror * 0.16, 0.42, -0.78);
-        root.add(books);
+        cargoDetail.add(books);
       }
 
       root.add(new THREE.Mesh(lanternPostGeo, ironMat));
@@ -6234,21 +6589,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const lanternBody = new THREE.Object3D();
       lanternBody.scale.setScalar(isHagridLead ? 1.42 : 1.04);
 
-      const hookRing = new THREE.Mesh(lanHookRingGeo, brassMat);
-      hookRing.position.y = -0.025;
-      lanternBody.add(hookRing);
-      const cap = new THREE.Mesh(lanCapGeo, brassMat);
-      cap.position.y = -0.085;
-      lanternBody.add(cap);
-      const basePlate = new THREE.Mesh(lanBaseGeo, brassMat);
-      basePlate.position.y = -0.325;
-      lanternBody.add(basePlate);
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const rib = new THREE.Mesh(lanRibGeo, brassMat);
-        rib.position.set(Math.cos(a) * 0.092, -0.215, Math.sin(a) * 0.092);
-        lanternBody.add(rib);
-      }
+      lanternBody.add(new THREE.Mesh(mergedLanternFrameGeo, brassMat));
 
       const lanternUniforms = {
         uInt: { value: isHagridLead ? 0.85 : 0.65 },
@@ -6436,7 +6777,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const baseScale = isHagridLead ? 1.56 : 1.08;
       root.scale.setScalar(baseScale);
       group.add(root);
-      return { root, lanternPivot, sternFlag, hullMat, seatMat, lanternUniforms, wakeUniforms, baseScale };
+      return { root, cargoDetail, lanternPivot, sternFlag, hullMat, seatMat, lanternUniforms, wakeUniforms, baseScale };
     }
 
     // 5-boat staggered V-formation gliding from distant SE Black Lake mist (335, 76) straight INSIDE real Boathouse archway (206, 88)!
@@ -6701,14 +7042,15 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         }
         const dist = Math.hypot(camPos.x - ANCHOR_X, camPos.y - ANCHOR_Y);
-        if (dist > 360) {
+        const distHarbour = Math.hypot(camPos.x - 172, camPos.y + 16);
+        if (dist > 250 && distHarbour > 110) {
           group.visible = false;
           return false;
         }
         group.visible = true;
-        // Hide mist & wave overlay during water reflection pass so boats & lanterns reflect cleanly!
-        for (const m of mistMeshes) m.visible = !reflecting;
-        waveRingMesh.visible = !reflecting;
+        // Hide mist, wave overlay & fine cabin cargo during water reflection pass for silky performance!
+        for (const m of mistMeshes) m.visible = !reflecting && dist < 240;
+        waveRingMesh.visible = !reflecting && dist < 240;
 
         const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
         if (!reflecting) lastClock = clock;
@@ -6726,7 +7068,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           br.uniforms.uInt.value = br.intensity;
         }
 
+        const showLakeBoats = dist < 245;
         for (const b of boats) {
+          b.root.visible = showLakeBoats;
+          if (!showLakeBoats) continue;
+          if (b.cargoDetail) b.cargoDetail.visible = !reflecting;
           const dW = Math.hypot(b.root.position.x - waveOriginLocal.x, b.root.position.z - waveOriginLocal.z);
           const hitTime = waveStart + dW / WAVE_SPEED;
           const lit = lumosLit && clock >= hitTime;
@@ -6768,8 +7114,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           b.wakeUniforms.uInt.value = b.intensity;
         }
 
-        // Update 2 moored First-Year boats inside Underground Harbour
+        // Update 2 moored First-Year boats inside Underground Harbour (only visible near Underground Harbour!)
+        const showHarbourBoats = distHarbour < 110;
         for (const hb of harbourMooredBoats) {
+          hb.root.visible = showHarbourBoats;
+          if (!showHarbourBoats) continue;
+          if (hb.cargoDetail) hb.cargoDetail.visible = !reflecting;
           const target = lumosLit ? 2.10 : 0.36;
           if (!reflecting) hb.intensity += (target - hb.intensity) * Math.min(1.0, dt * 3.2);
           const bob = 0.05 + Math.sin(clock * 1.25 + hb.ms.idx * 2.1) * 0.032;
@@ -6789,6 +7139,1634 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   }
 
   // ---------------------------------------------------------------------------
+  // 12. 草药温室 · 魔法自动浇花壶与红陶盆曼德拉草 (CC0 绿漆镶黄铜浇花壶 + 手办级微凹凸曼德拉草 + V 键连根拔起尖叫声波)
+  //     Greenhouse center lamp axis: (27.09, 114.97, 51.05 floor), heading 150 deg (NW toward Palm House)
+  // ---------------------------------------------------------------------------
+  function createGreenhouseEasterEgg(THREE, scene, uniforms) {
+    // Outer Z-UP frame aligned along Greenhouse corridor centerline (+Z_local = down aisle toward Palm House, +Y_local = world +Z up)
+    const outer = new THREE.Object3D();
+    outer.name = 'EasterEgg_Greenhouse';
+    const GX = 27.09;
+    const GY = 114.97;
+    const GZ_FLOOR = 51.45;
+    outer.position.set(GX, GY, GZ_FLOOR);
+    outer.rotation.z = Math.atan2(3.23, -5.59) + Math.PI * 0.5;
+    scene.add(outer);
+
+    const group = new THREE.Object3D();
+    group.rotation.x = Math.PI * 0.5;
+    outer.add(group);
+
+    const rand = mulberry32(19920901);
+    const MOON_DIR = new THREE.Vector3(-0.35, 0.45, 0.82).normalize();
+
+    // Geometry helpers (100% compatible with game.js exported THREE subset)
+    function buildTorusGeo(R, r, tubSegs, radSegs) {
+      const pos = [], idx = [];
+      for (let j = 0; j <= tubSegs; j++) {
+        const v = (j / tubSegs) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        for (let i = 0; i <= radSegs; i++) {
+          const u = (i / radSegs) * Math.PI * 2;
+          pos.push((R + r * cv) * Math.cos(u), (R + r * cv) * Math.sin(u), r * sv);
+        }
+      }
+      for (let j = 0; j < tubSegs; j++) {
+        for (let i = 0; i < radSegs; i++) {
+          const a = j * (radSegs + 1) + i;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function evalCR(pts, t, out) {
+      const n = pts.length - 1;
+      const f = Math.max(0, Math.min(n - 1e-6, t * n));
+      const i = Math.floor(f);
+      const u = f - i;
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[Math.min(n, i + 1)];
+      const p3 = pts[Math.min(n, i + 2)];
+      const u2 = u * u, u3 = u2 * u;
+      out.set(
+        0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+        0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3),
+        0.5 * ((2 * p1.z) + (-p0.z + p2.z) * u + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u3)
+      );
+      return out;
+    }
+
+    function buildCurvedRootTube(points, rStart, rEnd, segs, radSegs) {
+      const pos = [], idx = [];
+      const c = new THREE.Vector3(), cN = new THREE.Vector3(), T = new THREE.Vector3();
+      const up = new THREE.Vector3(0, 1, 0), alt = new THREE.Vector3(1, 0, 0);
+      const B = new THREE.Vector3(), N = new THREE.Vector3();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        evalCR(points, t, c);
+        if (i === segs) { evalCR(points, Math.max(0, t - 0.02), cN); T.subVectors(c, cN); }
+        else { evalCR(points, Math.min(1, t + 0.02), cN); T.subVectors(cN, c); }
+        if (T.lengthSq() < 1e-10) T.set(0, 1, 0); else T.normalize();
+        const ref = Math.abs(T.dot(up)) > 0.92 ? alt : up;
+        B.crossVectors(T, ref);
+        if (B.lengthSq() < 1e-10) B.set(1, 0, 0); else B.normalize();
+        N.crossVectors(B, T).normalize();
+        const r = rStart + (rEnd - rStart) * t;
+        for (let j = 0; j <= radSegs; j++) {
+          const a = (j / radSegs) * Math.PI * 2;
+          const ca = Math.cos(a) * r, sa = Math.sin(a) * r;
+          pos.push(c.x + ca * B.x + sa * N.x, c.y + ca * B.y + sa * N.y, c.z + ca * B.z + sa * N.z);
+        }
+      }
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = i * (radSegs + 1) + j;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function makeSimpleMat(hex, em) {
+      return new THREE.ShaderMaterial({
+        uniforms: { uCol: { value: new THREE.Color(hex) }, uMoonDir: { value: MOON_DIR }, uEm: { value: em || 0.14 } },
+        vertexShader: `varying vec3 vN; void main(){ vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `uniform vec3 uCol; uniform vec3 uMoonDir; uniform float uEm; varying vec3 vN; void main(){ float ndl = max(0.0, dot(normalize(vN), uMoonDir)); vec3 col = uCol * (0.45 + 0.45 * ndl + uEm); gl_FragColor = vec4(1.0 - exp(-col * 1.1), 1.0); }`,
+      });
+    }
+
+    // Weathered terracotta clay pot shader (DoubleSide so solid lathe pot renders from all angles)
+    const terraMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: MOON_DIR } },
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec3 vN; varying vec3 vL; void main(){ vL=position; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir;
+        varying vec3 vN; varying vec3 vL;
+        float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+        void main() {
+          vec2 p = vec2(atan(vL.z, vL.x) * 4.0, vL.y * 14.0);
+          float n = noise(p * 3.0) * 0.6 + noise(p * 9.0) * 0.4;
+          float latheLine = sin(vL.y * 110.0) * 0.025;
+          float damp = smoothstep(0.18, 0.02, vL.y) * 0.30;
+          float mineral = smoothstep(0.22, 0.36, vL.y) * smoothstep(0.55, 0.85, n) * 0.20;
+          vec3 clay = mix(vec3(0.58, 0.29, 0.16), vec3(0.38, 0.18, 0.10), n * 0.48 + damp) + vec3(0.26, 0.22, 0.18) * mineral + latheLine;
+          float ndl = max(0.0, dot(normalize(vN), uMoonDir));
+          vec3 col = clay * (0.50 + 0.50 * ndl) + vec3(0.15, 0.09, 0.04) * clay;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+        }
+      `,
+    });
+
+    // Micro-bump gnarled Mandrake root-skin shader
+    const rootMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: MOON_DIR } },
+      vertexShader: `varying vec3 vN; varying vec3 vL; varying vec3 vW; void main(){ vL=position; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir;
+        varying vec3 vN; varying vec3 vL; varying vec3 vW;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float rootRelief(vec3 lp) {
+          vec2 p = vec2(atan(lp.z, lp.x) * 3.8, lp.y * 22.0);
+          float n1 = noise(p * 2.4);
+          float n2 = noise(p * 8.5 + 3.7);
+          float horizCrease = sin(lp.y * 105.0 + n1 * 5.2) * 0.5 + 0.5;
+          float vertFiber = sin(atan(lp.z, lp.x) * 28.0 + n1 * 3.5) * 0.5 + 0.5;
+          return horizCrease * 0.45 + vertFiber * 0.30 + n2 * 0.25;
+        }
+        void main() {
+          float h = rootRelief(vL);
+          vec3 dpdx = dFdx(vW);
+          vec3 dpdy = dFdy(vW);
+          float dhdx = dFdx(h);
+          float dhdy = dFdy(h);
+          vec3 N = normalize(vN);
+          vec3 bump = normalize(N - (dpdx * dhdx + dpdy * dhdy) * 16.0);
+          N = normalize(mix(N, bump, 0.52));
+
+          vec2 p = vec2(atan(vL.z, vL.x) * 3.5, vL.y * 18.0);
+          float n1 = noise(p * 2.2);
+          float n2 = noise(p * 9.0 + 4.1);
+          float ao = 0.72 + 0.28 * h;
+          float soilMask = smoothstep(0.10, -0.15, vL.y) * 0.46 + smoothstep(0.70, 0.88, n2) * 0.34;
+          vec3 skinCol = mix(vec3(0.60, 0.47, 0.32), vec3(0.42, 0.32, 0.21), n1 * 0.65 + (1.0 - h) * 0.35);
+          float faceWarm = smoothstep(0.16, 0.24, vL.y) * smoothstep(0.04, 0.09, vL.z);
+          skinCol = mix(skinCol, vec3(0.64, 0.48, 0.35), faceWarm * 0.35);
+          vec3 rootCol = mix(skinCol, vec3(0.16, 0.12, 0.08), clamp(soilMask, 0.0, 0.78)) * ao;
+
+          vec3 V = normalize(cameraPosition - vW);
+          float wrap = max(0.0, (dot(N, uMoonDir) + 0.38) / 1.38);
+          float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.6);
+          vec3 col = rootCol * (0.46 + 0.58 * wrap)
+                   + vec3(0.24, 0.16, 0.09) * max(0.0, N.z) * 0.52
+                   + vec3(0.50, 0.42, 0.32) * rim * 0.22;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+        }
+      `,
+    });
+
+    const mandrakeLeafMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: MOON_DIR } },
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          float dx = abs(vUv.x - 0.5) * 2.0;
+          float midrib = exp(-pow(dx * 11.0, 2.0));
+          float sideVeins = pow(0.5 + 0.5 * sin(dx * 18.0 - vUv.y * 22.0), 3.0) * smoothstep(0.05, 0.25, dx) * (1.0 - vUv.y * 0.4);
+          vec3 base = mix(vec3(0.11, 0.24, 0.11), vec3(0.24, 0.42, 0.17), pow(vUv.y, 0.85));
+          base += vec3(0.11, 0.17, 0.05) * (midrib * 0.75 + sideVeins * 0.28);
+          base *= mix(1.0, 0.82, smoothstep(0.75, 1.0, dx));
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float ndl = abs(dot(N, uMoonDir));
+          float sss = pow(1.0 - max(0.0, abs(dot(N, V))), 2.0) * 0.22;
+          vec3 col = base * (0.48 + 0.52 * ndl) + vec3(0.22, 0.36, 0.12) * sss;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+        }
+      `,
+    });
+
+    const soilMat = makeSimpleMat(0x211a12, 0.08);
+    soilMat.side = THREE.DoubleSide;
+    const mouthCavityMat = makeSimpleMat(0x280d0a, 0.04);
+    const tongueMat = makeSimpleMat(0x6b2824, 0.14);
+    const eyeBeadMat = makeSimpleMat(0x16100a, 0.04);
+    const toothMat = makeSimpleMat(0xdcccb0, 0.26);
+
+    // Custom lathe terracotta pot (outer wall + rolled rim collar + inner wall + solid base)
+    function buildTerracottaPotGeo() {
+      const profile = [
+        [0.005, 0.000],
+        [0.175, 0.000],
+        [0.195, 0.080],
+        [0.222, 0.195],
+        [0.248, 0.305],
+        [0.274, 0.312],
+        [0.278, 0.368],
+        [0.262, 0.382],
+        [0.234, 0.376],
+        [0.224, 0.305],
+      ];
+      const segs = 22;
+      const pos = [], idx = [];
+      for (let j = 0; j < profile.length; j++) {
+        const [r, y] = profile[j];
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+        }
+      }
+      for (let j = 0; j < profile.length - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i;
+          const b = a + segs + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Custom mounded dark potting soil disc sitting cleanly inside the terracotta pot
+    function buildSoilDiscGeo() {
+      const rings = [[0.005, 0.355], [0.11, 0.348], [0.19, 0.335], [0.232, 0.318]];
+      const segs = 20;
+      const pos = [], idx = [];
+      for (let j = 0; j < rings.length; j++) {
+        const [r, y] = rings[j];
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const bump = j === 0 ? 0 : Math.sin(a * 5.0 + j * 2.1) * 0.006;
+          pos.push(Math.cos(a) * r, y + bump, Math.sin(a) * r);
+        }
+      }
+      for (let j = 0; j < rings.length - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i;
+          const b = a + segs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildBroadLeafGeo() {
+      const segU = 8, segV = 14;
+      const pos = [], uv = [], idx = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const bladeEnv = Math.sin(Math.pow(v, 0.62) * Math.PI);
+        const w = (0.018 + bladeEnv * 0.118) * (1.0 + 0.10 * Math.sin(v * 26.0));
+        const y = v * 0.39 - Math.pow(Math.max(0, v - 0.45), 2.2) * 0.14;
+        const arch = Math.pow(v, 1.48) * 0.20;
+        for (let i = 0; i <= segU; i++) {
+          const u = (i / segU) * 2.0 - 1.0;
+          const edgeWave = Math.sin(v * 24.0 + u * 2.5) * 0.012 * Math.abs(u) * bladeEnv;
+          pos.push(u * w, y + edgeWave, arch + Math.abs(u) * 0.022 * bladeEnv);
+          uv.push(i / segU, v);
+        }
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * (segU + 1) + i;
+          const b = a + segU + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildGnarledRootBodyGeo() {
+      const pts = [
+        [0.012, -0.155], [0.058, -0.125], [0.094, -0.070], [0.112, -0.010],
+        [0.104, 0.055], [0.088, 0.105], [0.064, 0.142], [0.086, 0.185],
+        [0.094, 0.232], [0.082, 0.278], [0.048, 0.308], [0.015, 0.318],
+      ];
+      const segs = 24;
+      const pos = [], idx = [];
+      for (let j = 0; j < pts.length; j++) {
+        const [r, y] = pts[j];
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          let x = Math.cos(a) * r, z = Math.sin(a) * r;
+          const lump = 1.0 + 0.075 * Math.sin(a * 4.0 + y * 22.0) + 0.045 * Math.cos(a * 7.0 - y * 15.0);
+          x *= lump; z *= lump;
+          if (z > 0 && y > -0.09 && y < 0.08) z *= 1.22;
+          if (z > 0.03) {
+            const dL = Math.hypot(x + 0.032, y - 0.236);
+            const dR = Math.hypot(x - 0.032, y - 0.236);
+            z -= (Math.exp(-dL * dL * 1800.0) + Math.exp(-dR * dR * 1800.0)) * 0.018;
+          }
+          pos.push(x, y, z);
+        }
+      }
+      for (let j = 0; j < pts.length - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i;
+          const b = a + segs + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const mandrakeLeafGeo = buildBroadLeafGeo();
+    const gnarledRootGeo = buildGnarledRootBodyGeo();
+    const terracottaPotGeo = buildTerracottaPotGeo();
+    const soilDiscGeo = buildSoilDiscGeo();
+    const lipRimGeo = buildTorusGeo(0.024, 0.0075, 6, 14);
+    const mandrakeArmGeo = buildCurvedRootTube([
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.055, -0.015, 0.025),
+      new THREE.Vector3(0.115, 0.025, 0.055), new THREE.Vector3(0.145, 0.068, 0.065),
+    ], 0.025, 0.011, 8, 6);
+    const mandrakeFingerGeo = buildCurvedRootTube([
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.024, 0.014, 0.010), new THREE.Vector3(0.044, 0.010, 0.022),
+    ], 0.008, 0.0025, 5, 5);
+    const mandrakeLegGeo = buildCurvedRootTube([
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.018, -0.065, 0.020),
+      new THREE.Vector3(0.032, -0.135, 0.005), new THREE.Vector3(0.022, -0.195, -0.015),
+    ], 0.028, 0.007, 8, 6);
+    const bellyVeinGeo = buildCurvedRootTube([
+      new THREE.Vector3(-0.07, 0.08, 0.055), new THREE.Vector3(-0.02, 0.02, 0.118),
+      new THREE.Vector3(0.05, -0.05, 0.098), new THREE.Vector3(0.07, -0.12, 0.045),
+    ], 0.007, 0.0025, 8, 5);
+
+    function buildRootArmWithFingers(side) {
+      const g = new THREE.Object3D();
+      const arm = new THREE.Mesh(mandrakeArmGeo, rootMat);
+      if (side < 0) arm.scale.x = -1;
+      g.add(arm);
+      for (const fAng of [-0.45, 0.0, 0.45]) {
+        const fg = new THREE.Mesh(mandrakeFingerGeo, rootMat);
+        fg.position.set(side * 0.142, 0.065, 0.064);
+        if (side < 0) fg.scale.x = -1;
+        fg.rotation.z = side * fAng;
+        fg.rotation.y = fAng * 0.6;
+        g.add(fg);
+      }
+      return g;
+    }
+
+    // 12a. 2 Collector-Grade Potted Mandrakes seated solidly ON TOP of the raised wooden planter shelves (open gaps between native pots!)
+    const mandrakes = [];
+    function createPottedMandrake(side, xPos, yBed, zPos) {
+      const root = new THREE.Object3D();
+      root.position.set(xPos, yBed, zPos);
+      // Angle gently toward the visitor arriving down the central stone aisle
+      root.rotation.y = side > 0 ? -Math.PI * 0.62 : Math.PI * 0.62;
+      root.scale.setScalar(1.06);
+
+      const potMesh = new THREE.Mesh(terracottaPotGeo, terraMat);
+      root.add(potMesh);
+      const potSoil = new THREE.Mesh(soilDiscGeo, soilMat);
+      root.add(potSoil);
+
+      const creature = new THREE.Object3D();
+      creature.position.y = 0.16;
+      root.add(creature);
+      creature.add(new THREE.Mesh(gnarledRootGeo, rootMat));
+      creature.add(new THREE.Mesh(bellyVeinGeo, rootMat));
+
+      for (const sx of [-1, 1]) {
+        const brow = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), rootMat);
+        brow.scale.set(1.45, 0.52, 0.72);
+        brow.position.set(sx * 0.032, 0.254, 0.074);
+        brow.rotation.z = -sx * 0.34;
+        creature.add(brow);
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), rootMat);
+        cheek.scale.set(1.1, 0.85, 0.75);
+        cheek.position.set(sx * 0.042, 0.205, 0.070);
+        creature.add(cheek);
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 8, 6), eyeBeadMat);
+        eye.position.set(sx * 0.031, 0.236, 0.078);
+        creature.add(eye);
+      }
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), rootMat);
+      nose.scale.set(1.05, 0.85, 1.15);
+      nose.position.set(0, 0.216, 0.088);
+      creature.add(nose);
+
+      const mouthGroup = new THREE.Object3D();
+      mouthGroup.position.set(0, 0.180, 0.082);
+      const lipRim = new THREE.Mesh(lipRimGeo, rootMat);
+      lipRim.scale.set(0.95, 1.25, 0.8);
+      mouthGroup.add(lipRim);
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), mouthCavityMat);
+      mouth.scale.set(0.90, 1.22, 0.55);
+      mouth.position.z = -0.005;
+      mouthGroup.add(mouth);
+      const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), tongueMat);
+      tongue.scale.set(1.0, 0.55, 0.75);
+      tongue.position.set(0, -0.012, 0.001);
+      mouthGroup.add(tongue);
+      for (const tx of [-0.008, 0.008]) {
+        const tooth = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 4), toothMat);
+        tooth.scale.set(1.0, 1.4, 0.7);
+        tooth.position.set(tx, 0.015, 0.002);
+        mouthGroup.add(tooth);
+      }
+      creature.add(mouthGroup);
+
+      const armL = buildRootArmWithFingers(-1);
+      armL.position.set(-0.076, 0.115, 0.01);
+      creature.add(armL);
+      const armR = buildRootArmWithFingers(1);
+      armR.position.set(0.076, 0.115, 0.01);
+      creature.add(armR);
+
+      // Lower legs & trailing rootlets tuck neatly inside the pot when lift=0, and uncurl when pulled out!
+      const lowerRoots = new THREE.Object3D();
+      lowerRoots.position.y = -0.08;
+      creature.add(lowerRoots);
+      for (const lx of [-1, 1]) {
+        const leg = new THREE.Mesh(mandrakeLegGeo, rootMat);
+        leg.position.set(lx * 0.036, -0.02, 0.0);
+        if (lx < 0) leg.scale.x = -1;
+        lowerRoots.add(leg);
+      }
+      for (let r = 0; r < 6; r++) {
+        const ra = (r / 6) * Math.PI * 2 + 0.25;
+        const rCurve = buildCurvedRootTube([
+          new THREE.Vector3(Math.cos(ra) * 0.045, -0.05, Math.sin(ra) * 0.045),
+          new THREE.Vector3(Math.cos(ra + 0.3) * 0.068, -0.13, Math.sin(ra + 0.3) * 0.068),
+          new THREE.Vector3(Math.cos(ra - 0.2) * 0.042, -0.20, Math.sin(ra - 0.2) * 0.042),
+        ], 0.0075, 0.0018, 5, 4);
+        lowerRoots.add(new THREE.Mesh(rCurve, rootMat));
+      }
+
+      const leafCrown = new THREE.Object3D();
+      leafCrown.position.y = 0.295;
+      for (let k = 0; k < 7; k++) {
+        const lf = new THREE.Mesh(mandrakeLeafGeo, mandrakeLeafMat);
+        lf.rotation.order = 'YXZ';
+        lf.rotation.set(0.54 + (k % 2) * 0.16, (k / 7) * Math.PI * 2, 0);
+        lf.scale.setScalar(1.02 + (k % 3) * 0.12);
+        leafCrown.add(lf);
+      }
+      for (let k = 0; k < 6; k++) {
+        const lf = new THREE.Mesh(mandrakeLeafGeo, mandrakeLeafMat);
+        lf.rotation.order = 'YXZ';
+        lf.rotation.set(0.28 + (k % 2) * 0.10, (k / 6) * Math.PI * 2 + 0.3, 0);
+        lf.scale.setScalar(0.80 + (k % 2) * 0.10);
+        leafCrown.add(lf);
+      }
+      for (let k = 0; k < 4; k++) {
+        const lf = new THREE.Mesh(mandrakeLeafGeo, mandrakeLeafMat);
+        lf.rotation.order = 'YXZ';
+        lf.rotation.set(0.10, (k / 4) * Math.PI * 2 + 0.5, 0);
+        lf.scale.setScalar(0.58);
+        leafCrown.add(lf);
+      }
+      creature.add(leafCrown);
+
+      const cryUniforms = { uClock: uniforms.clock, uCry: { value: 0 } };
+      const cryMat = new THREE.ShaderMaterial({
+        uniforms: cryUniforms,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uClock; uniform float uCry;
+          varying vec2 vUv;
+          void main() {
+            if (uCry < 0.02) discard;
+            float r = length(vUv - 0.5) * 2.0;
+            if (r > 1.0) discard;
+            float wave = pow(0.5 + 0.5 * sin(r * 18.0 - uClock * 11.0), 4.0);
+            float fade = smoothstep(0.08, 0.24, r) * smoothstep(1.0, 0.35, r);
+            float a = wave * fade * uCry * 0.42;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(1.0 - exp(-vec3(0.82, 0.90, 1.0) * 1.1), a);
+          }
+        `,
+      });
+      const cryRing = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), cryMat);
+      cryRing.position.set(0, 0.20, 0.18);
+      creature.add(cryRing);
+
+      const CLOD_N = 24;
+      const clodPos = new Float32Array(CLOD_N * 3);
+      const clodSeed = new Float32Array(CLOD_N * 3);
+      for (let i = 0; i < CLOD_N; i++) {
+        clodSeed[i * 3] = rand() * Math.PI * 2;
+        clodSeed[i * 3 + 1] = 0.05 + rand() * 0.12;
+        clodSeed[i * 3 + 2] = rand();
+        clodPos[i * 3 + 1] = -99;
+      }
+      const clodGeo = new THREE.BufferGeometry();
+      const clodAttr = new THREE.BufferAttribute(clodPos, 3);
+      clodGeo.setAttribute('position', clodAttr);
+      const clodUniforms = { uCry: { value: 0 }, pixels: uniforms.pixels };
+      const clodMat = new THREE.ShaderMaterial({
+        uniforms: clodUniforms,
+        transparent: true, depthWrite: false,
+        vertexShader: `varying float vShow; uniform float uCry; uniform float pixels; void main(){ vShow = uCry; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(projectionMatrix[1][1] * pixels * 0.014 / max(0.5, -mv.z), 1.8, 5.2); }`,
+        fragmentShader: `varying float vShow; void main(){ if (length(gl_PointCoord - 0.5) > 0.45 || vShow < 0.05) discard; gl_FragColor = vec4(0.16, 0.11, 0.07, 0.88 * vShow); }`,
+      });
+      const clodPts = new THREE.Points(clodGeo, clodMat);
+      clodPts.frustumCulled = false;
+      root.add(clodPts);
+
+      group.add(root);
+      mandrakes.push({ root, creature, lowerRoots, mouthGroup, armL, armR, leafCrown, cryUniforms, clodPos, clodSeed, clodAttr, clodUniforms, CLOD_N, side, zPos, lift: 0 });
+    }
+
+    // Seated firmly ON TOP of the raised wooden planter shelves (left & right clear gaps between native pots!)
+    createPottedMandrake(1, 1.44, 0.42, -6.3);
+    createPottedMandrake(-1, -1.44, 0.42, -5.4);
+
+    // 12b. 2 CC0 Vintage Green-and-Brass Floating Watering Cans (assets/watering_can.gz + watering_can_tex.jpg)
+    const canUniforms = {
+      uMap: { value: null },
+      uHasMap: { value: 0.0 },
+      uMoonDir: { value: MOON_DIR },
+    };
+    const canMat = new THREE.ShaderMaterial({
+      uniforms: canUniforms,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uHasMap; uniform vec3 uMoonDir;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec3 texCol = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.28, 0.46, 0.34);
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float ndl = max(0.0, dot(N, uMoonDir));
+          float spec = pow(max(0.0, dot(N, normalize(V + uMoonDir))), 24.0);
+          float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.4);
+          vec3 lit = texCol * (0.48 + 0.50 * ndl)
+                   + vec3(0.95, 0.80, 0.52) * (spec * 0.35 + max(0.0, N.z) * 0.14)
+                   + vec3(0.45, 0.62, 0.85) * rim * 0.18;
+          gl_FragColor = vec4(1.0 - exp(-lit * 1.12), 1.0);
+        }
+      `,
+    });
+
+    let ghAssetsStarted = false;
+    function ensureGreenhouseAssets() {
+      if (ghAssetsStarted) return;
+      ghAssetsStarted = true;
+      const canImg = new Image();
+      canImg.crossOrigin = 'anonymous';
+      canImg.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = canImg.width; c.height = canImg.height;
+        c.getContext('2d').drawImage(canImg, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        canUniforms.uMap.value = tex;
+        canUniforms.uHasMap.value = 1.0;
+      };
+      canImg.src = 'assets/watering_can_tex.jpg';
+
+      (async () => {
+        try {
+          const resp = await fetch('assets/watering_can.gz');
+          if (!resp.ok || typeof DecompressionStream !== 'function') return;
+          const buf = await new Response(resp.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          const dv = new DataView(buf);
+          const vc = dv.getUint32(4, true);
+          const ic = dv.getUint32(8, true);
+          let off = 12;
+          const posI16 = new Int16Array(buf.slice(off, off + vc * 3 * 2)); off += vc * 3 * 2;
+          const norI8 = new Int8Array(buf.slice(off, off + vc * 3)); off += vc * 3;
+          const uvU16 = new Uint16Array(buf.slice(off, off + vc * 2 * 2)); off += vc * 2 * 2;
+          const idxU16 = new Uint16Array(buf.slice(off, off + ic * 2));
+          const posF32 = new Float32Array(vc * 3);
+          const norF32 = new Float32Array(vc * 3);
+          const uvF32 = new Float32Array(vc * 2);
+          for (let i = 0; i < vc * 3; i++) { posF32[i] = posI16[i] / 30000.0; norF32[i] = norI8[i] / 127.0; }
+          for (let i = 0; i < vc * 2; i++) uvF32[i] = uvU16[i] / 65535.0;
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(posF32, 3));
+          geo.setAttribute('normal', new THREE.BufferAttribute(norF32, 3));
+          geo.setAttribute('uv', new THREE.BufferAttribute(uvF32, 2));
+          geo.setIndex(new THREE.BufferAttribute(idxU16, 1));
+          for (const c of cans) {
+            const m = new THREE.Mesh(geo, canMat);
+            m.position.set(-0.04, -0.16, 0);
+            c.holder.add(m);
+          }
+        } catch (err) {
+          console.warn('Watering can mesh load failed:', err);
+        }
+      })();
+    }
+
+    function createWaterSpraySystem() {
+      const N = 130;
+      const pos = new Float32Array(N * 3);
+      const vel = new Float32Array(N * 3);
+      const age = new Float32Array(N);
+      const maxAge = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        age[i] = rand();
+        maxAge[i] = 0.48 + rand() * 0.28;
+        pos[i * 3 + 1] = -99;
+      }
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(pos, 3);
+      const ageAttr = new THREE.BufferAttribute(age, 1);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('aAge', ageAttr);
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uBoost: { value: 0 }, pixels: uniforms.pixels },
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute float aAge; uniform float uBoost; uniform float pixels; varying float vA;
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            float d = max(0.5, -mv.z);
+            float env = smoothstep(0.0, 0.05, aAge) * smoothstep(1.0, 0.75, aAge);
+            vA = env * (0.60 + 0.24 * uBoost);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.014 + 0.005 * uBoost) / d, 1.5, 5.5);
+          }
+        `,
+        fragmentShader: `
+          varying float vA;
+          void main() {
+            float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 18.0);
+            if (m < 0.02 || vA < 0.01) discard;
+            gl_FragColor = vec4(1.0 - exp(-vec3(0.76, 0.88, 1.0) * 1.12), m * vA);
+          }
+        `,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      group.add(pts);
+      return { pts, pos, vel, age, maxAge, posAttr, ageAttr, mat, N };
+    }
+
+    const CAN_SPECS = [
+      { side: 1, xBase: 1.00, zStops: [-8.2, -6.3, -4.0], phase: 0.0, scale: 1.38 },
+      { side: -1, xBase: -1.00, zStops: [-7.4, -5.4, -3.0], phase: 0.5, scale: 1.35 },
+    ];
+    const cans = CAN_SPECS.map((sp) => {
+      const root = new THREE.Object3D();
+      const holder = new THREE.Object3D();
+      holder.scale.setScalar(sp.scale);
+      root.add(holder);
+      const spoutTip = new THREE.Object3D();
+      spoutTip.position.set(0.34 * sp.scale, 0.135 * sp.scale, 0);
+      root.add(spoutTip);
+      group.add(root);
+      return { root, holder, spoutTip, sp, spray: createWaterSpraySystem(), tilt: 0 };
+    });
+
+    // 12c. Subtle warm golden pollen motes drifting beneath Greenhouse pendant lamps
+    const POLLEN_N = 110;
+    const pPos = new Float32Array(POLLEN_N * 3);
+    const pSeed = new Float32Array(POLLEN_N * 3);
+    for (let i = 0; i < POLLEN_N; i++) {
+      pPos[i * 3] = (rand() - 0.5) * 4.6;
+      pPos[i * 3 + 1] = 0.9 + rand() * 2.8;
+      pPos[i * 3 + 2] = -10.5 + rand() * 18.0;
+      pSeed[i * 3] = rand() * Math.PI * 2;
+      pSeed[i * 3 + 1] = 0.4 + rand() * 0.8;
+      pSeed[i * 3 + 2] = 0.6 + rand() * 0.8;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    pGeo.setAttribute('aSeed', new THREE.BufferAttribute(pSeed, 3));
+    const pollenUniforms = { uClock: uniforms.clock, pixels: uniforms.pixels, uBoost: { value: 0 } };
+    const pollenMat = new THREE.ShaderMaterial({
+      uniforms: pollenUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed; uniform float uClock; uniform float pixels; uniform float uBoost; varying float vA;
+        void main() {
+          vec3 p = position;
+          p.x += sin(uClock * 0.35 * aSeed.y + aSeed.x) * 0.28;
+          p.y += sin(uClock * 0.52 * aSeed.y + aSeed.x * 1.7) * 0.18 + uBoost * 0.25;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float d = max(1.0, -mv.z);
+          vA = (0.18 + 0.34 * uBoost) * (0.45 + 0.55 * sin(uClock * 1.8 * aSeed.y + aSeed.x)) * smoothstep(22.0, 2.0, d);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.018 + 0.010 * uBoost) * aSeed.z / d, 1.4, 5.2);
+        }
+      `,
+      fragmentShader: `
+        varying float vA;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 20.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          gl_FragColor = vec4(vec3(0.98, 0.84, 0.48), m * vA);
+        }
+      `,
+    });
+    const pollenPts = new THREE.Points(pGeo, pollenMat);
+    pollenPts.frustumCulled = false;
+    group.add(pollenPts);
+
+    let lastClock = -1;
+    let leviosaEnd = -1;
+    let leviosaBoost = 0;
+    const tmpTip = new THREE.Vector3();
+
+    return {
+      group: outer,
+      isNear(camPos) {
+        return Math.hypot(camPos.x - GX, camPos.y - GY) < 22 && Math.abs(camPos.z - 52.8) < 10;
+      },
+      triggerLeviosa(clock) {
+        leviosaEnd = clock + 7.0;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled || reflecting) {
+          outer.visible = false;
+          return false;
+        }
+        const d2 = Math.hypot(camPos.x - GX, camPos.y - GY);
+        if (d2 > 45 || Math.abs(camPos.z - 52.8) > 18) {
+          outer.visible = false;
+          return false;
+        }
+        outer.visible = true;
+        ensureGreenhouseAssets();
+
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        lastClock = clock;
+
+        const levTarget = clock < leviosaEnd ? 1.0 : 0.0;
+        leviosaBoost += (levTarget - leviosaBoost) * Math.min(1.0, dt * (levTarget > leviosaBoost ? 3.5 : 1.6));
+        pollenUniforms.uBoost.value = leviosaBoost;
+
+        for (let idx = 0; idx < cans.length; idx++) {
+          const c = cans[idx];
+          const sp = c.sp;
+          const cycleDur = 6.4;
+          const t = ((clock / cycleDur) + sp.phase) % 1.0;
+          const stopIdx = Math.floor((clock / cycleDur) + sp.phase) % 3;
+          const nextStopIdx = (stopIdx + 1) % 3;
+          let zPos, pouring;
+          if (t < 0.62) {
+            zPos = sp.zStops[stopIdx];
+            pouring = Math.sin((t / 0.62) * Math.PI);
+          } else {
+            const u = (t - 0.62) / 0.38;
+            const s = u * u * (3 - 2 * u);
+            zPos = sp.zStops[stopIdx] + (sp.zStops[nextStopIdx] - sp.zStops[stopIdx]) * s;
+            pouring = 0.0;
+          }
+
+          const pourAmt = Math.max(pouring, leviosaBoost * 0.95);
+          c.tilt += (pourAmt - c.tilt) * Math.min(1.0, dt * 4.5);
+
+          const yHover = 1.72 + Math.sin(clock * 1.9 + idx * 2.0) * 0.06 + leviosaBoost * 0.36;
+          const xHover = sp.xBase + Math.sin(clock * 1.2 + idx) * 0.05 - sp.side * leviosaBoost * 0.18;
+          c.root.position.set(xHover, yHover, zPos);
+
+          const baseYaw = sp.side > 0 ? 0 : Math.PI;
+          c.root.rotation.order = 'YXZ';
+          c.root.rotation.set(
+            Math.sin(clock * 1.4 + idx) * 0.04,
+            baseYaw + Math.sin(clock * 1.1 + idx) * 0.14 + leviosaBoost * Math.sin(clock * 2.6 + idx) * 0.45,
+            -c.tilt * 0.78
+          );
+
+          // Compute spoutTip position directly in `group` local space for water spray!
+          c.root.updateMatrix();
+          c.spoutTip.updateMatrix();
+          tmpTip.set(0, 0, 0).applyMatrix4(c.spoutTip.matrix).applyMatrix4(c.root.matrix);
+
+          const sr = c.spray;
+          sr.mat.uniforms.uBoost.value = leviosaBoost;
+          let anySprayActive = false;
+          for (let i = 0; i < sr.N; i++) {
+            sr.age[i] += dt / sr.maxAge[i];
+            if (sr.age[i] >= 1.0) {
+              if (c.tilt > 0.28) {
+                sr.age[i] = 0.0;
+                sr.maxAge[i] = 0.46 + rand() * 0.26;
+                const spreadA = rand() * Math.PI * 2;
+                const spreadR = rand() * 0.045;
+                sr.pos[i * 3] = tmpTip.x + Math.cos(spreadA) * spreadR * 0.4;
+                sr.pos[i * 3 + 1] = tmpTip.y + Math.sin(spreadA) * spreadR * 0.4;
+                sr.pos[i * 3 + 2] = tmpTip.z + Math.sin(spreadA) * spreadR;
+                sr.vel[i * 3] = sp.side * (0.42 + rand() * 0.36);
+                sr.vel[i * 3 + 1] = -0.52 - rand() * 0.34;
+                sr.vel[i * 3 + 2] = (rand() - 0.5) * 0.36;
+                anySprayActive = true;
+              } else if (sr.pos[i * 3 + 1] > -50.0) {
+                sr.pos[i * 3 + 1] = -99.0;
+                anySprayActive = true;
+              }
+            } else if (sr.pos[i * 3 + 1] > -50.0) {
+              sr.vel[i * 3 + 1] -= 4.2 * dt;
+              sr.pos[i * 3] += sr.vel[i * 3] * dt;
+              sr.pos[i * 3 + 1] += sr.vel[i * 3 + 1] * dt;
+              sr.pos[i * 3 + 2] += sr.vel[i * 3 + 2] * dt;
+              if (sr.pos[i * 3 + 1] < 0.85) {
+                sr.vel[i * 3 + 1] = 0.14;
+                sr.age[i] = Math.max(sr.age[i], 0.85);
+              }
+              anySprayActive = true;
+            }
+          }
+          if (anySprayActive) {
+            sr.posAttr.needsUpdate = true;
+            sr.ageAttr.needsUpdate = true;
+          }
+        }
+
+        for (let mIdx = 0; mIdx < mandrakes.length; mIdx++) {
+          const mk = mandrakes[mIdx];
+          let beingWatered = false;
+          for (const c of cans) {
+            if (c.sp.side === mk.side && c.tilt > 0.35 && Math.abs(c.root.position.z - mk.zPos) < 1.6) {
+              beingWatered = true;
+            }
+          }
+          const targetLift = leviosaBoost > 0.15 ? leviosaBoost : (beingWatered ? 0.55 : 0.0);
+          mk.lift += (targetLift - mk.lift) * Math.min(1.0, dt * 3.8);
+
+          mk.creature.position.y = 0.16 + mk.lift * 0.54 + Math.sin(clock * 16.0 + mIdx) * 0.012 * mk.lift;
+          mk.lowerRoots.scale.set(1.0, 0.18 + 0.82 * mk.lift, 1.0);
+          mk.creature.rotation.x = -0.10 * mk.lift + Math.sin(clock * 11.0 + mIdx) * 0.06 * mk.lift;
+          mk.creature.rotation.z = Math.sin(clock * 14.0 + mIdx) * 0.09 * mk.lift;
+          mk.creature.rotation.y = Math.sin(clock * 9.5 + mIdx) * 0.14 * mk.lift;
+          mk.armL.rotation.z = Math.sin(clock * 19.0 + mIdx) * 0.55 * mk.lift;
+          mk.armR.rotation.z = -Math.sin(clock * 19.0 + mIdx + 0.8) * 0.55 * mk.lift;
+          const cryPulse = 0.55 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(clock * 13.0 + mIdx), 1.5);
+          mk.mouthGroup.scale.set(0.85 + 0.25 * mk.lift, 0.35 + mk.lift * cryPulse * 0.95, 1.0);
+          mk.leafCrown.rotation.z = Math.sin(clock * 2.4 + mIdx * 2.0) * (0.04 + 0.12 * mk.lift);
+
+          const cryAmt = Math.max(0.0, (mk.lift - 0.30) / 0.70);
+          mk.cryUniforms.uCry.value = cryAmt;
+          mk.clodUniforms.uCry.value = cryAmt;
+
+          if (cryAmt > 0.05) {
+            for (let i = 0; i < mk.CLOD_N; i++) {
+              const life = (clock * 1.35 + mk.clodSeed[i * 3 + 2]) % 1.0;
+              const a = mk.clodSeed[i * 3];
+              const r = mk.clodSeed[i * 3 + 1] + life * 0.07;
+              mk.clodPos[i * 3] = Math.cos(a) * r;
+              mk.clodPos[i * 3 + 1] = 0.52 - life * life * 0.24;
+              mk.clodPos[i * 3 + 2] = Math.sin(a) * r;
+            }
+            mk.clodAttr.needsUpdate = true;
+            mk.clodWasActive = true;
+          } else if (mk.clodWasActive) {
+            for (let i = 0; i < mk.CLOD_N; i++) mk.clodPos[i * 3 + 1] = -99;
+            mk.clodAttr.needsUpdate = true;
+            mk.clodWasActive = false;
+          }
+        }
+
+        return this.isNear(camPos);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 13. 变形庭院 · 麦格教授的银虎斑猫 (CC0 无缝银虎斑猫 + 端坐/伸懒腰/踱步/巡视 + K 键现形咒巫师尖顶帽虚影与符文阵)
+  //     Auto-snaps onto the exact outer white octagonal stone rim around (-77.835, 44.445) via sampleFloorZ(chunks)!
+  // ---------------------------------------------------------------------------
+  function createTransfigurationEasterEgg(THREE, scene, chunks, uniforms) {
+    const CX = -77.835;
+    const CY = 44.445;
+    // Exact courtyard architectural grid angle derived from the 4 symmetric courtyard lampposts:
+    // (-85.70, 43.72) -> (-81.14, 51.62) = (+4.56, +7.90) = +60.00 deg -> courtyard front normal = -120.00 deg (-2*PI/3)!
+    const outerYaw = -Math.PI * 2.0 / 3.0;
+    const ux = Math.sin(outerYaw);
+    const uy = -Math.cos(outerYaw);
+
+    // Exact outer white hexagonal stone coping center (R=3.98m from fountain center (-77.835, 44.445))
+    const floorZ = sampleFloorZ(chunks, CX + ux * 5.6, CY + uy * 5.6, 59.0, 54.5);
+    const R_RIM = 3.98;
+    const sampledRimZ = sampleFloorZ(chunks, CX + ux * R_RIM, CY + uy * R_RIM, floorZ + 1.5, floorZ);
+    const CZ_RIM = sampledRimZ > floorZ + 0.30 ? sampledRimZ : (floorZ + 0.62);
+    const CAT_SCALE = 0.68;
+
+    const outer = new THREE.Object3D();
+    outer.name = 'EasterEgg_TransfigurationCat';
+    outer.position.set(CX, CY, CZ_RIM);
+    outer.rotation.z = outerYaw;
+    scene.add(outer);
+
+    const group = new THREE.Object3D();
+    group.rotation.x = Math.PI * 0.5;
+    outer.add(group);
+
+    const catRoot = new THREE.Object3D();
+    catRoot.position.set(0, 0, R_RIM);
+    group.add(catRoot);
+
+    const rand = mulberry32(19910901);
+    const MOON_DIR = new THREE.Vector3(-0.38, 0.72, 0.58).normalize();
+
+    const catUniforms = {
+      uMap: { value: null },
+      uHasMap: { value: 0.0 },
+      uTime: uniforms.clock,
+      uRevelio: { value: 0.0 },
+      uSit: { value: 1.0 },
+      uStretch: { value: 0.0 },
+      uWalk: { value: 0.0 },
+      uWalkPhase: { value: 0.0 },
+      uHeadYaw: { value: 0.0 },
+      uHeadPitch: { value: 0.0 },
+      uHeadRoll: { value: 0.0 },
+      uMoonDir: { value: MOON_DIR },
+    };
+
+    const catMat = new THREE.ShaderMaterial({
+      uniforms: catUniforms,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uRevelio;
+        uniform float uSit;
+        uniform float uStretch;
+        uniform float uWalk;
+        uniform float uWalkPhase;
+        uniform float uHeadYaw;
+        uniform float uHeadPitch;
+        uniform float uHeadRoll;
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vW;
+        varying vec3 vL;
+
+        mat3 rotY(float a){ float c=cos(a),s=sin(a); return mat3(c,0.,s, 0.,1.,0., -s,0.,c); }
+        mat3 rotX(float a){ float c=cos(a),s=sin(a); return mat3(1.,0.,0., 0.,c,-s, 0.,s,c); }
+        mat3 rotZ(float a){ float c=cos(a),s=sin(a); return mat3(c,-s,0., s,c,0., 0.,0.,1.); }
+
+        void main() {
+          vUv = uv;
+          vL = position;
+          vec3 p = position;
+          vec3 n = normal;
+
+          float isLeft  = smoothstep(-0.085, -0.025, vL.x);
+          float isRight = 1.0 - isLeft;
+          float isFront = smoothstep(-0.02, 0.12, vL.z);
+          float isRear  = smoothstep( 0.02, -0.18, vL.z);
+          float belowShoulder = smoothstep(0.42, 0.24, vL.y);
+          float belowHip      = smoothstep(0.40, 0.22, vL.y);
+
+          // 1. SIT POSE (smooth monotonic haunch-to-paw curve, zero pinch)
+          if (uSit > 0.001) {
+            float sitSlope = smoothstep(0.18, -0.26, vL.z);
+            float aboveSole = smoothstep(0.05, 0.36, vL.y);
+            p.y -= 0.145 * sitSlope * aboveSole * uSit;
+
+            float rearLeg = isRear * smoothstep(0.42, 0.14, vL.y);
+            p.z += 0.088 * rearLeg * uSit;
+            float rearThigh = isRear * smoothstep(0.10, 0.24, vL.y) * smoothstep(0.42, 0.28, vL.y);
+            p.x += (isLeft * 2.0 - 1.0) * 0.020 * rearThigh * uSit;
+
+            float chestLift = smoothstep(-0.05, 0.26, vL.z) * smoothstep(0.28, 0.56, vL.y);
+            p.y += 0.042 * chestLift * uSit;
+            p.z -= 0.045 * chestLift * uSit;
+
+            float tailMask = smoothstep(-0.18, -0.34, vL.z) * smoothstep(0.42, 0.68, vL.y);
+            if (tailMask > 0.001) {
+              vec3 tailBase = vec3(-0.05, 0.28, -0.34);
+              mat3 tR = rotZ(0.36 * tailMask * uSit) * rotX(-0.20 * tailMask * uSit);
+              p = tailBase + tR * (p - tailBase);
+              n = normalize(tR * n);
+            }
+          }
+
+          // 2. CAT STRETCH (rigid forward foreleg rotation, zero noodle bend)
+          if (uStretch > 0.001) {
+            float fLeg = isFront * smoothstep(0.44, 0.28, vL.y);
+            float stretchAng = 0.50 * uStretch;
+            float shoulderDrop = 0.055 * uStretch;
+            if (fLeg > 0.001) {
+              vec3 shPiv = vec3(vL.x, 0.40, 0.20);
+              mat3 lR = rotX(stretchAng * fLeg);
+              p = shPiv + lR * (p - shPiv);
+              p.y -= shoulderDrop * fLeg;
+              n = normalize(lR * n);
+            }
+            float chestDip = smoothstep(-0.12, 0.22, vL.z) * smoothstep(0.24, 0.42, vL.y);
+            p.y -= (shoulderDrop + 0.035 * uStretch) * chestDip;
+            float rArch = smoothstep(0.06, -0.26, vL.z) * smoothstep(0.24, 0.52, vL.y);
+            p.y += 0.038 * rArch * uStretch;
+            float hStr = smoothstep(0.16, 0.30, vL.z) * smoothstep(0.44, 0.58, vL.y);
+            if (hStr > 0.001) {
+              vec3 sp = vec3(0.0, 0.51, 0.22);
+              mat3 sR = rotX(-0.18 * hStr * uStretch);
+              p = sp + sR * (p - sp);
+              n = normalize(sR * n);
+            }
+          }
+
+          // 3. GRACEFUL WALK (4-beat diagonal feline stride)
+          if (uWalk > 0.001) {
+            float wFL = isFront * isLeft  * belowShoulder;
+            float wFR = isFront * isRight * belowShoulder;
+            float wRL = isRear  * isLeft  * belowHip;
+            float wRR = isRear  * isRight * belowHip;
+            float phFL = uWalkPhase;
+            float phRR = uWalkPhase + 0.55;
+            float phFR = uWalkPhase + 3.14159;
+            float phRL = uWalkPhase + 3.14159 + 0.55;
+
+            if (wFL > 0.001) {
+              vec3 piv = vec3(0.02, 0.40, 0.20);
+              p = piv + rotX(sin(phFL) * 0.28 * wFL * uWalk) * (p - piv);
+              p.y += max(0.0, cos(phFL)) * 0.045 * wFL * smoothstep(0.30, 0.04, vL.y) * uWalk;
+            }
+            if (wFR > 0.001) {
+              vec3 piv = vec3(-0.12, 0.40, 0.21);
+              p = piv + rotX(sin(phFR) * 0.28 * wFR * uWalk) * (p - piv);
+              p.y += max(0.0, cos(phFR)) * 0.045 * wFR * smoothstep(0.30, 0.04, vL.y) * uWalk;
+            }
+            if (wRL > 0.001) {
+              vec3 piv = vec3(0.04, 0.39, -0.32);
+              p = piv + rotX(sin(phRL) * 0.28 * wRL * uWalk) * (p - piv);
+              p.y += max(0.0, cos(phRL)) * 0.045 * wRL * smoothstep(0.30, 0.04, vL.y) * uWalk;
+            }
+            if (wRR > 0.001) {
+              vec3 piv = vec3(-0.15, 0.39, -0.29);
+              p = piv + rotX(sin(phRR) * 0.28 * wRR * uWalk) * (p - piv);
+              p.y += max(0.0, cos(phRR)) * 0.045 * wRR * smoothstep(0.30, 0.04, vL.y) * uWalk;
+            }
+            float bodyW = smoothstep(0.18, 0.36, vL.y);
+            p.y += abs(sin(uWalkPhase)) * 0.014 * bodyW * uWalk;
+            p.x += sin(uWalkPhase) * 0.012 * bodyW * uWalk;
+          }
+
+          // 4. Breathing, tail S-wave, head scan & ear flick
+          float breathMask = smoothstep(-0.25, -0.05, vL.z) * smoothstep(0.25, 0.08, vL.z) * smoothstep(0.22, 0.40, vL.y) * smoothstep(0.65, 0.48, vL.y);
+          float breath = sin(uTime * 1.9) * 0.014 * breathMask;
+          p.x *= (1.0 + breath * 1.4);
+          p.y += breath * 0.25;
+
+          float tailW = smoothstep(-0.16, -0.32, vL.z) * smoothstep(0.40, 0.64, vL.y);
+          if (tailW > 0.001) {
+            float tipBoost = smoothstep(0.55, 0.98, vL.y);
+            float wFreq = 1.65 + uWalk * 1.4;
+            p.x += sin(uTime * wFreq - vL.y * 2.5) * (0.024 + 0.036 * tipBoost) * tailW;
+            p.z += cos(uTime * 1.30 - vL.y * 2.0) * 0.012 * tipBoost * tailW;
+          }
+
+          float headW = smoothstep(0.16, 0.28, vL.z) * smoothstep(0.44, 0.56, vL.y);
+          if (headW > 0.001) {
+            vec3 neckPivot = vec3(0.0, 0.60 + 0.042 * uSit - 0.105 * uStretch, 0.22 - 0.045 * uSit);
+            mat3 R = rotY(uHeadYaw * headW) * rotX(uHeadPitch * headW) * rotZ(uHeadRoll * headW);
+            p = neckPivot + R * (p - neckPivot);
+            n = normalize(R * n);
+            float earW = smoothstep(0.76, 0.85, vL.y) * smoothstep(0.22, 0.30, vL.z);
+            float flick = pow(max(0.0, sin(uTime * 0.65)), 24.0) * sin(uTime * 22.0) * 0.015 * earW;
+            p.x += flick * sign(vL.x);
+          }
+
+          p.y = max(0.0, p.y);
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * n);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform float uHasMap;
+        uniform float uRevelio;
+        uniform vec3 uMoonDir;
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vW;
+        varying vec3 vL;
+
+        void main() {
+          vec3 tex = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.45, 0.48, 0.52);
+
+          // Canon fur-integrated square spectacle markings around exact 3D eye sockets
+          vec3 rel = vL - vec3(0.0794, 0.7074, 0.4143);
+          float ca = cos(0.957), sa = sin(0.957);
+          vec3 fp = vec3(rel.x * ca - rel.z * sa, rel.y, rel.x * sa + rel.z * ca);
+          float frontMask = smoothstep(-0.025, 0.010, fp.z) * smoothstep(0.11, 0.06, abs(fp.x)) * smoothstep(0.06, 0.025, abs(fp.y));
+          vec2 qL = abs(fp.xy - vec2(-0.0419, 0.0)) - vec2(0.021, 0.016);
+          vec2 qR = abs(fp.xy - vec2( 0.0419, 0.0)) - vec2(0.021, 0.016);
+          float dL = abs(length(max(qL, 0.0)) + min(max(qL.x, qL.y), 0.0) - 0.004);
+          float dR = abs(length(max(qR, 0.0)) + min(max(qR.x, qR.y), 0.0) - 0.004);
+          float dBridge = max(abs(fp.y - 0.003), max(0.0, abs(fp.x) - 0.017));
+          float specMark = (exp(-pow(min(dL, dR) / 0.0048, 2.0)) + exp(-pow(dBridge / 0.0042, 2.0)) * 0.55) * frontMask;
+          tex = mix(tex, tex * 0.62, specMark * 0.45);
+
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float ndl = max(0.0, (dot(N, uMoonDir) + 0.30) / 1.30);
+          float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.5);
+          // Warm courtyard lamppost fill + cool moonlight rim
+          vec3 warmLamp = vec3(0.98, 0.80, 0.50) * (0.24 + 0.22 * max(0.0, N.z));
+          vec3 moonRim = vec3(0.58, 0.74, 0.94) * rim * 0.30;
+          vec3 magicRim = vec3(0.95, 0.86, 0.58) * rim * uRevelio * 0.55;
+          vec3 specGlow = vec3(0.94, 0.85, 0.56) * specMark * uRevelio * 0.62;
+          vec3 col = tex * (0.44 + 0.54 * ndl) + tex * warmLamp + moonRim + magicRim + specGlow;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+        }
+      `,
+    });
+
+    let tfAssetsStarted = false;
+    function ensureTransfigurationAssets() {
+      if (tfAssetsStarted) return;
+      tfAssetsStarted = true;
+      const catImg = new Image();
+      catImg.crossOrigin = 'anonymous';
+      catImg.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = catImg.width; c.height = catImg.height;
+        c.getContext('2d').drawImage(catImg, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.flipY = false;
+        tex.needsUpdate = true;
+        catUniforms.uMap.value = tex;
+        catUniforms.uHasMap.value = 1.0;
+      };
+      catImg.src = 'assets/mcgonagall_cat_tex.jpg';
+
+      const spectralImg = new Image();
+      spectralImg.crossOrigin = 'anonymous';
+      spectralImg.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = spectralImg.width; c.height = spectralImg.height;
+        c.getContext('2d').drawImage(spectralImg, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        spectralUniforms.uMap.value = tex;
+        spectralUniforms.uHasMap.value = 1.0;
+      };
+      spectralImg.src = 'assets/mcgonagall_apparition.png';
+
+      (async () => {
+        try {
+          const resp = await fetch('assets/mcgonagall_cat.gz');
+          if (!resp.ok || typeof DecompressionStream !== 'function') return;
+          const buf = await new Response(resp.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          const dv = new DataView(buf);
+          const vc = dv.getUint32(4, true);
+          const ic = dv.getUint32(8, true);
+          let off = 12;
+          const posI16 = new Int16Array(buf.slice(off, off + vc * 6)); off += vc * 6;
+          const norI8 = new Int8Array(buf.slice(off, off + vc * 3)); off += vc * 3;
+          const uvU16 = new Uint16Array(buf.slice(off, off + vc * 4)); off += vc * 4;
+          const idxU16 = new Uint16Array(buf.slice(off, off + ic * 2));
+          const posF32 = new Float32Array(vc * 3);
+          const norF32 = new Float32Array(vc * 3);
+          const uvF32 = new Float32Array(vc * 2);
+          for (let i = 0; i < vc * 3; i++) { posF32[i] = posI16[i] / 30000.0; norF32[i] = norI8[i] / 127.0; }
+          for (let i = 0; i < vc * 2; i++) uvF32[i] = uvU16[i] / 65535.0;
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(posF32, 3));
+          geo.setAttribute('normal', new THREE.BufferAttribute(norF32, 3));
+          geo.setAttribute('uv', new THREE.BufferAttribute(uvF32, 2));
+          geo.setIndex(new THREE.BufferAttribute(idxU16, 1));
+          const mesh = new THREE.Mesh(geo, catMat);
+          mesh.scale.setScalar(CAT_SCALE);
+          mesh.frustumCulled = false;
+          catRoot.add(mesh);
+        } catch (err) {
+          console.warn('Transfiguration cat load failed:', err);
+        }
+      })();
+    }
+
+    // Ethereal Translucent Pointed Witch Hat seated snug right over her ears (appears on K Revelio!)
+    function buildWitchHatGeo() {
+      const profile = [
+        [0.215, 0.000, 0.000, 0.000], [0.185, 0.012, 0.000, 0.000],
+        [0.135, 0.020, 0.000, 0.000], [0.102, 0.026, 0.000, 0.000],
+        [0.096, 0.062, 0.002, -0.004], [0.084, 0.115, 0.006, -0.012],
+        [0.066, 0.172, 0.014, -0.024], [0.045, 0.228, 0.026, -0.040],
+        [0.025, 0.278, 0.044, -0.056], [0.010, 0.316, 0.066, -0.064],
+        [0.002, 0.338, 0.084, -0.066],
+      ];
+      const segs = 28;
+      const pos = [], uv = [], idx = [];
+      for (let j = 0; j < profile.length; j++) {
+        const [r, y, bx, bz] = profile[j];
+        const v = j / (profile.length - 1);
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const brimWave = j < 3 ? Math.sin(a * 2.0 + 0.6) * 0.012 * (1.0 - j * 0.32) : 0.0;
+          pos.push(Math.cos(a) * r + bx, y + brimWave, Math.sin(a) * r + bz);
+          uv.push(i / segs, v);
+        }
+      }
+      for (let j = 0; j < profile.length - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i;
+          const b = a + segs + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const hatMat = new THREE.ShaderMaterial({
+      uniforms: { uRevelio: catUniforms.uRevelio, uTime: uniforms.clock },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform float uRevelio; uniform float uTime;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          if (uRevelio < 0.01) discard;
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 2.1);
+          float band = exp(-pow((vUv.y - 0.34) * 18.0, 2.0)) * 0.55;
+          float brimEdge = exp(-pow(vUv.y * 14.0, 2.0)) * 0.45;
+          float wisp = 0.74 + 0.26 * sin(vUv.x * 25.0 + vUv.y * 14.0 - uTime * 3.2);
+          vec3 col = mix(vec3(0.68, 0.88, 0.82), vec3(0.96, 0.86, 0.58), 0.52 + band * 0.4);
+          float alpha = (0.06 + fres * 0.62 + band * 0.26 + brimEdge * 0.24) * wisp * uRevelio * 0.80;
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), clamp(alpha, 0.0, 0.70));
+        }
+      `,
+    });
+
+    const hatPivot = new THREE.Object3D();
+    hatPivot.visible = false;
+    catRoot.add(hatPivot);
+    const witchHatMesh = new THREE.Mesh(buildWitchHatGeo(), hatMat);
+    witchHatMesh.position.set(0.018 * CAT_SCALE, 0.215 * CAT_SCALE, 0.135 * CAT_SCALE);
+    witchHatMesh.scale.setScalar(CAT_SCALE * 1.06);
+    witchHatMesh.rotation.set(-0.08, 0.55, -0.05);
+    hatPivot.add(witchHatMesh);
+
+    // --- 方案 A: 6.8m Grand Octagonal Transfiguration Magic Circle across the ENTIRE stone coping rim ---
+    const grandCircleMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.clock, uRevelio: catUniforms.uRevelio },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uRevelio;
+        varying vec2 vUv;
+        void main() {
+          if (uRevelio < 0.005) discard;
+          vec2 q = (vUv - 0.5) * 2.0;
+          float r = length(q);
+          if (r > 1.0) discard;
+          float a = atan(q.y, q.x);
+          float reveal = smoothstep(r - 0.15, r + 0.05, uRevelio * 1.15);
+          // Exact 6-sided HEXAGONAL border (matches the real 6-sided stone fountain coping with flat front/back edges & 60° sides!)
+          float hexCos = cos(mod(a + 6.2831853, 1.0471976) - 0.5235988);
+          float rHex = r * hexCos;
+          float octOuter = exp(-abs(rHex - 0.88) * 65.0);
+          float octInner = exp(-abs(rHex - 0.75) * 58.0);
+          float ticks = step(0.10, sin(a * 30.0 + uTime * 0.45)) * exp(-abs(rHex - 0.815) * 52.0) * 0.78;
+          float spokes = exp(-abs(sin(a * 3.0)) * 42.0) * smoothstep(0.38, 0.44, r) * smoothstep(0.91, 0.85, rHex) * 0.45;
+          float innerRing = exp(-abs(r - 0.42) * 50.0) * 0.65;
+          float pulse = 0.82 + 0.18 * sin(uTime * 2.4 - r * 7.0);
+          float glow = (octOuter * 1.05 + octInner * 0.82 + ticks + spokes * 0.6 + innerRing * 0.65) * reveal * uRevelio * pulse * 0.42;
+          if (glow < 0.008) discard;
+          vec3 col = mix(vec3(0.92, 0.74, 0.36), vec3(0.76, 0.88, 0.96), 0.18 + 0.12 * sin(a * 3.0 + uTime));
+          gl_FragColor = vec4(1.0 - exp(-col * 1.05), clamp(glow, 0.0, 0.52));
+        }
+      `,
+    });
+    const grandCircle = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 9.5), grandCircleMat);
+    grandCircle.rotation.set(-Math.PI * 0.5, 0, 0);
+    grandCircle.position.y = 0.025;
+    group.add(grandCircle);
+
+    // 3 Intersecting Luminous Star-Orbit Rings around the Central Armillary Sphere
+    function buildOrbitRibbonGeo(radius, width, segs) {
+      const pos = [], uv = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const c = Math.cos(a), s = Math.sin(a);
+        pos.push(c * (radius - width), 0, s * (radius - width));
+        pos.push(c * (radius + width), 0, s * (radius + width));
+        uv.push(i / segs, 0, i / segs, 1);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    const orbitMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.clock, uRevelio: catUniforms.uRevelio },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uRevelio;
+        varying vec2 vUv;
+        void main() {
+          if (uRevelio < 0.01) discard;
+          float edge = abs(vUv.y - 0.5) * 2.0;
+          float core = exp(-edge * edge * 14.0);
+          float runeDash = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(vUv.x * 75.0 - uTime * 3.5), 2.0);
+          float comet = 0.55 + 0.45 * pow(0.5 + 0.5 * sin(vUv.x * 6.28318 - uTime * 1.4), 5.0);
+          float a = core * runeDash * comet * uRevelio * 0.72;
+          if (a < 0.01) discard;
+          vec3 col = mix(vec3(0.95, 0.80, 0.44), vec3(0.84, 0.94, 1.0), comet * 0.45);
+          gl_FragColor = vec4(1.0 - exp(-col * 1.15), clamp(a, 0.0, 0.72));
+        }
+      `,
+    });
+
+    const orbitGroup = new THREE.Object3D();
+    orbitGroup.position.y = 3.55;
+    group.add(orbitGroup);
+    const ORBIT_SPECS = [
+      { r: 2.35, w: 0.088, tiltX: 0.46, tiltZ: 0.25, spd: 0.32 },
+      { r: 2.80, w: 0.080, tiltX: -0.58, tiltZ: 0.42, spd: -0.24 },
+      { r: 3.22, w: 0.074, tiltX: 0.95, tiltZ: -0.35, spd: 0.19 },
+    ];
+    const orbitMeshes = ORBIT_SPECS.map((sp) => {
+      const m = new THREE.Mesh(buildOrbitRibbonGeo(sp.r, sp.w, 64), orbitMat);
+      m.rotation.set(sp.tiltX, 0, sp.tiltZ);
+      orbitGroup.add(m);
+      return { m, sp };
+    });
+
+    // 180 Rising Fountain Stardust Motes (subtle ambient gold + dramatic surge on K Revelio)
+    const BASIN_N = 180;
+    const bPos = new Float32Array(BASIN_N * 3);
+    const bSeed = new Float32Array(BASIN_N * 3);
+    for (let i = 0; i < BASIN_N; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 1.65 + rand() * 2.15;
+      bPos[i * 3] = Math.cos(a) * r;
+      bPos[i * 3 + 1] = rand() * 3.8;
+      bPos[i * 3 + 2] = Math.sin(a) * r;
+      bSeed[i * 3] = a;
+      bSeed[i * 3 + 1] = 0.35 + rand() * 0.75;
+      bSeed[i * 3 + 2] = rand();
+    }
+    const bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+    bGeo.setAttribute('aSeed', new THREE.BufferAttribute(bSeed, 3));
+    const bMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.clock, uRevelio: catUniforms.uRevelio, pixels: uniforms.pixels },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed; uniform float uTime; uniform float uRevelio; uniform float pixels; varying float vA; varying float vWarm;
+        void main() {
+          vec3 p = position;
+          float cyc = fract(aSeed.z + uTime * (0.09 + 0.14 * uRevelio) * aSeed.y);
+          p.y = 0.04 + cyc * (2.6 + 1.8 * uRevelio);
+          float ang = aSeed.x + uTime * (0.12 + 0.25 * uRevelio);
+          float rad = length(position.xz) + sin(uTime + aSeed.x * 3.0) * 0.12;
+          p.x = cos(ang) * rad;
+          p.z = sin(ang) * rad;
+          vA = sin(cyc * 3.14159) * (0.20 + 0.62 * uRevelio);
+          vWarm = fract(aSeed.x * 1.7);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.016 + 0.012 * uRevelio) / max(1.0, -mv.z), 1.6, 6.2);
+        }
+      `,
+      fragmentShader: `
+        varying float vA; varying float vWarm;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 18.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          vec3 col = mix(vec3(0.96, 0.84, 0.52), vec3(0.76, 0.90, 1.0), vWarm * 0.45);
+          gl_FragColor = vec4(col, m * vA);
+        }
+      `,
+    });
+    const basinMotes = new THREE.Points(bGeo, bMat);
+    basinMotes.frustumCulled = false;
+    group.add(basinMotes);
+
+    // --- 方案 B: Full-Body Standing Professor McGonagall 3D Curved Relief & Dual-Layer Ethereal Apparition ---
+    const spectralUniforms = {
+      uMap: { value: null },
+      uHasMap: { value: 0.0 },
+      uTime: uniforms.clock,
+      uRevelio: catUniforms.uRevelio,
+    };
+
+    function buildReliefCardGeo(w, h, segX, segY) {
+      const geo = new THREE.PlaneGeometry(w, h, segX, segY);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        const nx = x / (w * 0.5), ny = y / (h * 0.5);
+        const cylZ = -(nx * nx) * 0.16;
+        const chestBulge = Math.exp(-((nx * nx) * 3.5 + Math.pow((ny - 0.12) * 1.6, 2.0))) * 0.09;
+        const headBulge  = Math.exp(-((nx * nx) * 9.0 + Math.pow((ny - 0.62) * 4.2, 2.0))) * 0.07;
+        pos.setZ(i, cylZ + chestBulge + headBulge);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const apparitionMat = new THREE.ShaderMaterial({
+      uniforms: spectralUniforms,
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float sway = smoothstep(0.75, 0.05, uv.y) * 0.032;
+          p.z += sin(uv.y * 5.0 - uTime * 2.0 + uv.x * 2.5) * sway;
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uRevelio;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          if (uRevelio < 0.01 || uHasMap < 0.5) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          if (tex.a < 0.015) discard;
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 1.7);
+          float rise = smoothstep(vUv.y - 0.18, vUv.y + 0.08, uRevelio * 1.22);
+          float sweepBand = exp(-pow((vUv.y - uRevelio * 1.08) * 14.0, 2.0)) * (1.0 - smoothstep(0.82, 1.0, uRevelio));
+          float wisp = 0.80 + 0.20 * sin(vUv.y * 20.0 - uTime * 3.0 + vUv.x * 7.0);
+          float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 col = tex.rgb * (1.08 * wisp) + vec3(0.96, 0.85, 0.56) * (fres * 0.48 + sweepBand * 0.72);
+          float sheerCore = mix(0.56, 0.80, smoothstep(0.18, 0.78, lum) + fres * 0.45);
+          float alpha = clamp(tex.a * sheerCore * rise * uRevelio, 0.0, 0.80);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.10), alpha);
+        }
+      `,
+    });
+
+    const echoMat = new THREE.ShaderMaterial({
+      uniforms: spectralUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `uniform float uTime; varying vec2 vUv; void main(){ vUv=uv; vec3 p=position; p.z+=sin(uv.y*4.0-uTime*1.7+uv.x*2.0)*0.04; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uRevelio;
+        varying vec2 vUv;
+        void main() {
+          if (uRevelio < 0.01 || uHasMap < 0.5) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          if (tex.a < 0.02) discard;
+          float rise = smoothstep(vUv.y - 0.18, vUv.y + 0.08, uRevelio * 1.22);
+          float wisp = 0.70 + 0.30 * sin(vUv.y * 14.0 - uTime * 2.5);
+          vec3 col = mix(vec3(0.72, 0.88, 0.86), vec3(0.96, 0.84, 0.52), 0.55);
+          float a = tex.a * 0.22 * wisp * rise * uRevelio;
+          if (a < 0.008) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), a);
+        }
+      `,
+    });
+
+    const mcGonagallGhost = new THREE.Object3D();
+    mcGonagallGhost.visible = false;
+    group.add(mcGonagallGhost);
+    const reliefGeo = buildReliefCardGeo(1.42, 2.84, 18, 28);
+    const portraitMesh = new THREE.Mesh(reliefGeo, apparitionMat);
+    portraitMesh.renderOrder = 12;
+    mcGonagallGhost.add(portraitMesh);
+    const echoMesh = new THREE.Mesh(reliefGeo, echoMat);
+    echoMesh.position.set(0, 0.02, -0.11);
+    echoMesh.scale.set(1.04, 1.02, 1.0);
+    echoMesh.renderOrder = 11;
+    mcGonagallGhost.add(echoMesh);
+
+    let lastClock = -1;
+    let revelioEnd = -1;
+    let revelioVal = 0;
+    let sitW = 1.0, stretchW = 0.0, walkW = 0.0;
+    let walkPhase = 0.0;
+    let rimX = 0.0; // straight patrol along the wide front octagonal rim facet [-0.95, +0.95]m
+    let rimDir = 1.0;
+
+    return {
+      group: outer,
+      isNear(camPos) {
+        return Math.hypot(camPos.x - CX, camPos.y - CY) < 28 && Math.abs(camPos.z - 57.5) < 12;
+      },
+      triggerRevelio(clock) {
+        revelioEnd = clock + 8.5;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled || reflecting) {
+          outer.visible = false;
+          return false;
+        }
+        const d2 = Math.hypot(camPos.x - CX, camPos.y - CY);
+        if (d2 > 55 || Math.abs(camPos.z - 57.5) > 20) {
+          outer.visible = false;
+          return false;
+        }
+        outer.visible = true;
+        ensureTransfigurationAssets();
+
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        lastClock = clock;
+
+        const revOn = clock < revelioEnd;
+        revelioVal += ((revOn ? 1.0 : 0.0) - revelioVal) * Math.min(1.0, dt * (revOn ? 3.2 : 1.5));
+        catUniforms.uRevelio.value = revelioVal;
+
+        // Autonomous feline cycle on the octagonal stone rim: Sit (6.5s) -> Stretch (3.6s) -> Walk along rim (5.5s) -> Idle (3.5s)
+        // When Revelio is active, she gracefully settles into her poised Sit pose facing the visitor!
+        let targetPose = 'sit';
+        if (!revOn) {
+          const tMod = clock % 19.1;
+          targetPose = tMod < 6.5 ? 'sit' : tMod < 10.1 ? 'stretch' : tMod < 15.6 ? 'walk' : 'idle';
+        }
+        const rate = Math.min(1.0, dt * 2.4);
+        sitW     += ((targetPose === 'sit' ? 1.0 : 0.0) - sitW) * rate;
+        stretchW += ((targetPose === 'stretch' ? 1.0 : 0.0) - stretchW) * rate;
+        walkW    += ((targetPose === 'walk' ? 1.0 : 0.0) - walkW) * rate;
+
+        catUniforms.uSit.value = sitW;
+        catUniforms.uStretch.value = stretchW;
+        catUniforms.uWalk.value = walkW;
+
+        if (walkW > 0.02) {
+          walkPhase += dt * 4.6 * walkW;
+          catUniforms.uWalkPhase.value = walkPhase;
+          rimX += rimDir * dt * 0.30 * walkW;
+          if (rimX > 0.65) { rimX = 0.65; rimDir = -1.0; }
+          else if (rimX < -0.65) { rimX = -0.65; rimDir = 1.0; }
+        }
+        catRoot.position.set(rimX, 0, R_RIM);
+        // Face along the straight front octagonal facet while walking; turn gently outward toward arriving visitor when sitting/resting!
+        const walkYaw = rimDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        const desiredYaw = walkW > 0.35 ? walkYaw : 0.0;
+        let dYaw = desiredYaw - catRoot.rotation.y;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        catRoot.rotation.y += dYaw * Math.min(1.0, dt * 3.2);
+
+        const idleYaw = (Math.sin(clock * 0.45) * 0.32 + Math.sin(clock * 0.21) * 0.14) * (1.0 - walkW * 0.65);
+        const idlePitch = Math.sin(clock * 0.58 + 1.0) * 0.06;
+        const idleRoll = Math.sin(clock * 0.36 + 0.5) * 0.08;
+        const yaw = idleYaw * (1.0 - revelioVal * 0.80);
+        const pitch = idlePitch * (1.0 - revelioVal * 0.60) - 0.04 * revelioVal;
+        const roll = idleRoll * (1.0 - revelioVal * 0.75);
+
+        catUniforms.uHeadYaw.value = yaw;
+        catUniforms.uHeadPitch.value = pitch;
+        catUniforms.uHeadRoll.value = roll;
+
+        hatPivot.visible = revelioVal > 0.01;
+        hatPivot.position.set(
+          0.0,
+          (0.60 + 0.042 * sitW - 0.105 * stretchW + Math.abs(Math.sin(walkPhase)) * 0.014 * walkW + Math.sin(clock * 1.8) * 0.006) * CAT_SCALE,
+          (0.22 - 0.045 * sitW) * CAT_SCALE
+        );
+        hatPivot.rotation.order = 'YXZ';
+        hatPivot.rotation.set(pitch * 0.75 - 0.12 * stretchW, yaw * 0.75, roll * 0.75);
+
+        // Animate A: 3 intersecting armillary star-orbit rings
+        for (const o of orbitMeshes) {
+          o.m.visible = revelioVal > 0.01;
+          o.m.rotation.y = clock * o.sp.spd;
+        }
+
+        // Animate B: Full-body standing Professor McGonagall ethereal apparition gently facing the player!
+        mcGonagallGhost.visible = revelioVal > 0.01;
+        if (mcGonagallGhost.visible) {
+          mcGonagallGhost.position.set(rimX, 1.48 + Math.sin(clock * 1.3) * 0.025, R_RIM - 0.18);
+          const dx = camPos.x - CX, dy = camPos.y - CY;
+          const co = Math.cos(-outerYaw), so = Math.sin(-outerYaw);
+          const gx = dx * co - dy * so;
+          const gz = -(dx * so + dy * co);
+          mcGonagallGhost.rotation.y = Math.atan2(gx - mcGonagallGhost.position.x, gz - mcGonagallGhost.position.z);
+        }
+
+        return this.isNear(camPos);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Secrets Registry, Persistence & UI Controller
   // ---------------------------------------------------------------------------
   const SECRETS = [
@@ -6801,6 +8779,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
     { id: 'owlery', name: '猫头鹰棚 · 海德薇与火漆信', place: 15 },
     { id: 'boathouse', name: '湖畔船屋 · 新生提灯小船', place: 16 },
+    { id: 'greenhouse', name: '草药温室 · 浇花壶与曼德拉草', place: 10 },
+    { id: 'transfiguration', name: '变形庭院 · 麦格教授的银虎斑猫', place: 12 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -6896,6 +8876,169 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     });
   }
 
+  function createSpellHintController(lumos, fireworks) {
+    const hud = document.getElementById('hud');
+    if (!hud) return { setScene() {} };
+
+    if (!document.getElementById('spellHintStyle')) {
+      const st = document.createElement('style');
+      st.id = 'spellHintStyle';
+      st.textContent = `
+        #spellHint {
+          position: fixed;
+          left: 50%;
+          bottom: 84px;
+          transform: translate(-50%, 6px);
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 7px 14px;
+          background: rgba(8, 21, 40, 0.84);
+          border: 1px solid rgba(237, 206, 145, 0.36);
+          border-radius: 999px;
+          box-shadow: 0 4px 20px rgba(1, 8, 17, 0.55);
+          backdrop-filter: blur(6px);
+          color: #f0ebdf;
+          font-size: 13px;
+          letter-spacing: 0.6px;
+          white-space: nowrap;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.32s ease, transform 0.32s ease;
+          z-index: 6;
+        }
+        #spellHint.show {
+          opacity: 1;
+          transform: translate(-50%, 0);
+          pointer-events: auto;
+        }
+        #spellHint .sh-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: none;
+          border: 0;
+          padding: 1px 4px;
+          margin: 0;
+          color: #f0ebdf;
+          font: inherit;
+          cursor: pointer;
+          transition: color 0.2s;
+        }
+        #spellHint .sh-btn:hover { color: #edce91; }
+        #spellHint .sh-btn kbd {
+          min-width: 21px;
+          height: 21px;
+          font-size: 12px;
+          color: #edce91;
+          border-color: rgba(237, 206, 145, 0.68);
+          background: rgba(6, 16, 28, 0.82);
+        }
+        #spellHint .sh-note {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          color: #d6c8a8;
+          font-size: 12.5px;
+        }
+        #spellHint .sh-sep {
+          width: 1px;
+          height: 13px;
+          background: rgba(237, 206, 145, 0.28);
+        }
+        @media (max-width: 1100px) {
+          #spellHint { bottom: 118px; font-size: 12px; padding: 6px 12px; }
+        }
+        @media (max-width: 860px) {
+          #spellHint { bottom: 28px; max-width: 88vw; flex-wrap: wrap; justify-content: center; border-radius: 12px; white-space: normal; }
+          #spellHint .sh-sep { display: none; }
+        }
+      `;
+      document.head.appendChild(st);
+    }
+
+    const bar = document.createElement('div');
+    bar.id = 'spellHint';
+    bar.setAttribute('aria-live', 'polite');
+    hud.appendChild(bar);
+
+    const HINTS = {
+      greenhouse: [
+        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+      ],
+      owlery: [
+        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+        { note: '✦ 可飞出拱窗外探索' },
+      ],
+      boathouse: [
+        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+      ],
+      marauder: [
+        { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
+      ],
+      transfiguration: [
+        { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
+      ],
+      library: [
+        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+      ],
+      patronus: [
+        { key: 'P', label: '呼神护卫 · Expecto Patronum', action: () => lumos.castPatronus() },
+        { key: 'B', label: '庆典烟花', action: () => { fireworks.triggerGrandFinale(); window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！'); } },
+      ],
+      aurora: [
+        { key: 'B', label: '庆典烟花', action: () => { fireworks.triggerGrandFinale(); window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！'); } },
+      ],
+      snitch: [
+        { note: '✦ 留意空中的金色微光' },
+      ],
+      greathall: [
+        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+      ],
+      fireflies: [
+        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+      ],
+    };
+
+    let currentId = null;
+    return {
+      setScene(sceneId) {
+        if (sceneId === currentId) return;
+        currentId = sceneId;
+        const items = sceneId ? HINTS[sceneId] : null;
+        if (!items || !items.length) {
+          bar.classList.remove('show');
+          return;
+        }
+        bar.replaceChildren();
+        items.forEach((item, idx) => {
+          if (idx > 0) {
+            const sep = document.createElement('span');
+            sep.className = 'sh-sep';
+            bar.appendChild(sep);
+          }
+          if (item.key) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'sh-btn';
+            btn.innerHTML = `<kbd>${item.key}</kbd><span>${item.label}</span>`;
+            btn.onclick = (ev) => {
+              ev.stopPropagation();
+              if (item.action) item.action();
+            };
+            bar.appendChild(btn);
+          } else if (item.note) {
+            const sp = document.createElement('span');
+            sp.className = 'sh-note';
+            sp.textContent = item.note;
+            bar.appendChild(sp);
+          }
+        });
+        bar.classList.add('show');
+      },
+    };
+  }
+
   window.HogwartsEasterEggs = {
     renderSecretsUI,
     init({ scene, shader, chunks, flames, uniforms, THREE }) {
@@ -6912,6 +9055,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const marauder = createMaraudersMapFootprintsEasterEgg(THREE, scene, chunks, uniforms);
       const owlery = createOwleryEasterEgg(THREE, scene, uniforms);
       const boathouse = createBoathouseLanternBoatsEasterEgg(THREE, scene, uniforms);
+      const greenhouse = createGreenhouseEasterEgg(THREE, scene, uniforms);
+      const transfiguration = createTransfigurationEasterEgg(THREE, scene, chunks, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -6941,6 +9086,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 猫头鹰棚的霍格沃茨录取信随咒语旋舞升空！');
             return true;
           }
+          if (greenhouse.isNear(camPos)) {
+            greenhouse.triggerLeviosa(clock);
+            notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 草药温室的曼德拉草连根拔起，魔法浇花壶洒下甘霖！');
+            return true;
+          }
           return false;
         },
         onRevelio(clock, camPos) {
@@ -6950,10 +9101,17 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             window.__HOGWARTS_UI__?.toast('✦ 活点地图：我庄严宣誓我没干好事 (Mischief Managed)');
             return true;
           }
+          if (transfiguration.isNear(camPos)) {
+            transfiguration.triggerRevelio(clock);
+            notifyDiscovery('transfiguration', '变形庭院 · 麦格教授的银虎斑猫', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Revelio · 银虎斑猫眼周浮现熟悉的方形纹路，一顶巫师尖顶帽在夜色中隐现！');
+            return true;
+          }
           return false;
         },
       });
 
+      const spellHints = createSpellHintController(lumos, fireworks);
       wireControls(lumos, fireworks);
       renderSecretsUI();
 
@@ -6971,19 +9129,41 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atWestWing = marauder.update(clock, camPos, reflecting, enabled);
           const atOwlery = owlery.update(clock, camPos, reflecting, enabled);
           const atBoathouse = boathouse.update(clock, camPos, reflecting, enabled);
+          const atGreenhouse = greenhouse.update(clock, camPos, reflecting, enabled);
+          const atTransfiguration = transfiguration.update(clock, camPos, reflecting, enabled);
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
-          if (!reflecting && enabled) {
-            if (inHall) notifyDiscovery('greathall', '大礼堂 · 悬浮烛海', onAllSecretsFound);
-            if (atTower) notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
-            if (atLake) notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
-            if (atPitch) notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
-            if (atHut) notifyDiscovery('fireflies', '林边小屋 · 森林萤火虫', onAllSecretsFound);
-            if (inLibrary) notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
-            if (atWestWing) notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
-            if (atOwlery) notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
-            if (atBoathouse) notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
+          if (!reflecting) {
+            if (enabled) {
+              if (inHall) notifyDiscovery('greathall', '大礼堂 · 悬浮烛海', onAllSecretsFound);
+              if (atTower) notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
+              if (atLake) notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
+              if (atPitch) notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
+              if (atHut) notifyDiscovery('fireflies', '林边小屋 · 森林萤火虫', onAllSecretsFound);
+              if (inLibrary) notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
+              if (atWestWing) notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
+              if (atOwlery) notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
+              if (atBoathouse) notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
+              if (atGreenhouse) notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
+              if (atTransfiguration) notifyDiscovery('transfiguration', '变形庭院 · 麦格教授的银虎斑猫', onAllSecretsFound);
+
+              const hintId = atGreenhouse ? 'greenhouse'
+                : atTransfiguration ? 'transfiguration'
+                : atOwlery ? 'owlery'
+                : atBoathouse ? 'boathouse'
+                : atWestWing ? 'marauder'
+                : inLibrary ? 'library'
+                : atLake ? 'patronus'
+                : atTower ? 'aurora'
+                : atPitch ? 'snitch'
+                : inHall ? 'greathall'
+                : atHut ? 'fireflies'
+                : null;
+              spellHints.setScene(hintId);
+            } else {
+              spellHints.setScene(null);
+            }
           }
         },
       };

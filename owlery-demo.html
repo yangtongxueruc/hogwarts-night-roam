@@ -1060,6 +1060,7 @@
 
     function animate(now) {
       requestAnimationFrame(animate);
+      if (document.hidden) { last = now; return; }
       const dt = Math.min(0.05, (now - last) * 0.001);
       last = now;
       clockTime += dt;

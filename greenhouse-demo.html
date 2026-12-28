@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>草药温室 · 魔法自动浇花壶与暖灯微尘 3D 预览 (古典写实版)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #09121d; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; color: #e8eef8; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; top: 18px; left: 20px; z-index: 10;
+      background: rgba(12, 17, 26, 0.80);
+      border: 1px solid rgba(232, 196, 122, 0.34);
+      border-radius: 12px; padding: 12px 16px;
+      backdrop-filter: blur(10px); max-width: 395px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    .hud h1 { font-size: 15px; font-weight: 600; color: #f6dca0; letter-spacing: 0.04em; margin-bottom: 5px; }
+    .hud p { font-size: 12px; color: rgba(230, 234, 240, 0.86); line-height: 1.55; }
+    .hud .status { margin-top: 6px; font-size: 11px; color: #e8c474; }
+    .controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      background: rgba(12, 17, 26, 0.84);
+      border: 1px solid rgba(232, 196, 122, 0.34);
+      border-radius: 999px; padding: 8px 14px;
+      backdrop-filter: blur(10px);
+    }
+    .btn {
+      appearance: none; border: 1px solid rgba(232, 196, 122, 0.30);
+      background: rgba(255, 255, 255, 0.05); color: #f2e8cf;
+      font-size: 12px; padding: 6px 13px; border-radius: 999px;
+      cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(238, 194, 102, 0.22); border-color: rgba(246, 210, 126, 0.78); }
+    .btn.active { background: rgba(238, 194, 102, 0.28); border-color: rgba(248, 214, 128, 0.85); color: #fff8e4; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h1>✦ 草药温室 · 魔法浇花壶与红陶盆曼德拉草</h1>
+    <p>完全贴合主游戏草药温室的古典英伦写实画风：两把 CC0 写实绿漆镶黄铜喷壶悬空巡游浇花；前排红陶盆内藏着《密室》原著<b>曼德拉草</b>——平时只露暗绿宽叶微颤，被浇水或按 <b>V 键</b> 时连根顶出泥土、挥舞根须并荡出淡银色尖叫声波圈！</p>
+    <div class="status" id="status">正在加载 CC0 写实英伦浇水壶模型…</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn active" id="btnCorridor">温室石道全景</button>
+    <button class="btn" id="btnCloseup">铜喷壶浇花特写</button>
+    <button class="btn" id="btnMandrake">曼德拉草特写</button>
+    <button class="btn" id="btnLeviosa">✦ 漂浮咒 · 拔起曼德拉草 & 甘霖 (按 V 键)</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from './vendor/three.module.min.js';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+    import { GLTFLoader } from './vendor/GLTFLoader.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c1624);
+    scene.fog = new THREE.FogExp2(0x0c1624, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.05, 80);
+    camera.position.set(0.0, 2.05, 5.2);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0.0, 1.45, -0.5);
+    controls.enableDamping = true;
+    controls.minDistance = 0.8;
+    controls.maxDistance = 14.0;
+    controls.update();
+
+    // Classic Hogwarts Greenhouse warm pendant lamps + cool starry moonlight
+    scene.add(new THREE.AmbientLight(0x6e85a4, 0.78));
+    const moonLight = new THREE.DirectionalLight(0xbcd6f5, 0.95);
+    moonLight.position.set(-4, 10, 4);
+    scene.add(moonLight);
+
+    const lampPositions = [-3.2, 0.2, 3.6];
+    for (const lz of lampPositions) {
+      const pl = new THREE.PointLight(0xffcb78, 2.4, 11);
+      pl.position.set(0, 3.6, lz);
+      scene.add(pl);
+
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.3, 6), new THREE.MeshStandardMaterial({ color: 0x3b2c1a }));
+      cord.position.set(0, 4.35, lz);
+      scene.add(cord);
+
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.34, 0.22, 8), new THREE.MeshStandardMaterial({ color: 0x203229, roughness: 0.7 }));
+      shade.position.set(0, 3.74, lz);
+      scene.add(shade);
+
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffe4aa }));
+      bulb.position.set(0, 3.58, lz);
+      scene.add(bulb);
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Classic Hogwarts Greenhouse Corridor Architecture (Matches Real Main Game!)
+    // -------------------------------------------------------------------------
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x454f5b, roughness: 0.92 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4e321d, roughness: 0.86 });
+    const soilMat = new THREE.MeshStandardMaterial({ color: 0x262119, roughness: 0.96 });
+    const ironGreenMat = new THREE.MeshStandardMaterial({ color: 0x162b24, roughness: 0.65, metalness: 0.4 });
+    const terraMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: new THREE.Vector3(-0.35, 0.72, 0.60).normalize() } },
+      vertexShader: `varying vec3 vN; varying vec3 vL; void main(){ vL=position; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir;
+        varying vec3 vN; varying vec3 vL;
+        float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+        void main() {
+          vec2 p = vec2(atan(vL.z, vL.x) * 4.0, vL.y * 14.0);
+          float n = noise(p * 3.0) * 0.6 + noise(p * 9.0) * 0.4;
+          float latheLine = sin(vL.y * 110.0) * 0.025;
+          // Damp dark clay stain near bottom & chalky mineral patina near upper rim!
+          float damp = smoothstep(0.08, -0.16, vL.y) * 0.32;
+          float mineral = smoothstep(0.05, 0.16, vL.y) * smoothstep(0.55, 0.85, n) * 0.22;
+          vec3 clay = mix(vec3(0.54, 0.27, 0.15), vec3(0.36, 0.17, 0.10), n * 0.5 + damp) + vec3(0.28, 0.24, 0.20) * mineral + latheLine;
+          float ndl = max(0.0, dot(normalize(vN), uMoonDir));
+          vec3 col = clay * (0.48 + 0.58 * ndl);
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+        }
+      `,
+    });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x244c2e, roughness: 0.78, side: THREE.DoubleSide });
+
+    // Central stone-paved walkway
+    const walkway = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 16), stoneMat);
+    walkway.rotation.x = -Math.PI * 0.5;
+    scene.add(walkway);
+
+    // Symmetrical left & right raised wooden planter beds with terracotta pots & leafy herbs
+    for (const sx of [-1, 1]) {
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.88, 15.0), woodMat);
+      bed.position.set(sx * 2.45, 0.44, 0);
+      scene.add(bed);
+      const soil = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.05, 14.8), soilMat);
+      soil.position.set(sx * 2.45, 0.885, 0);
+      scene.add(soil);
+
+      // Terracotta pots along each bed (skip front-center slot z = 0.2 where hero Mandrake pots sit!)
+      for (let pz = -4.8; pz <= 4.2; pz += 1.45) {
+        if (Math.abs(pz - 0.2) < 0.75) continue;
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.34, 14), terraMat);
+        pot.position.set(sx * 2.02, 1.07, pz);
+        scene.add(pot);
+
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2 + pz;
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), leafMat);
+          leaf.scale.set(0.45, 1.75, 0.16);
+          leaf.position.set(sx * 2.02 + Math.cos(a) * 0.12, 1.38, pz + Math.sin(a) * 0.12);
+          leaf.rotation.set(0.45 * Math.sin(a), a, -0.45 * Math.cos(a));
+          scene.add(leaf);
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 1b. Movie-Accurate Potted Mandrakes (Chamber of Secrets Herbology!)
+    //     - Gnarled organic root-textured baby body, flailing root arms, dangling rootlets,
+    //       wide-open crying mouth, wrinkled broad-leaf crown & silver sonic cry ripple rings!
+    // -------------------------------------------------------------------------
+    // Procedural bump-mapped gnarled Mandrake root-skin shader (real micro-relief wrinkles & damp soil flecks!)
+    const rootMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: new THREE.Vector3(-0.35, 0.72, 0.60).normalize() } },
+      vertexShader: `varying vec3 vN; varying vec3 vL; varying vec3 vW; void main(){ vL=position; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir;
+        varying vec3 vN; varying vec3 vL; varying vec3 vW;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float rootRelief(vec3 lp) {
+          vec2 p = vec2(atan(lp.z, lp.x) * 3.8, lp.y * 22.0);
+          float n1 = noise(p * 2.4);
+          float n2 = noise(p * 8.5 + 3.7);
+          float horizCrease = sin(lp.y * 105.0 + n1 * 5.2) * 0.5 + 0.5;
+          float vertFiber = sin(atan(lp.z, lp.x) * 28.0 + n1 * 3.5) * 0.5 + 0.5;
+          return horizCrease * 0.45 + vertFiber * 0.30 + n2 * 0.25;
+        }
+        void main() {
+          float h = rootRelief(vL);
+          // Screen-space micro-bump normal perturbation for crisp organic root-bark relief!
+          vec3 dpdx = dFdx(vW);
+          vec3 dpdy = dFdy(vW);
+          float dhdx = dFdx(h);
+          float dhdy = dFdy(h);
+          vec3 N = normalize(vN);
+          vec3 bump = normalize(N - (dpdx * dhdx + dpdy * dhdy) * 18.0);
+          N = normalize(mix(N, bump, 0.55));
+
+          vec2 p = vec2(atan(vL.z, vL.x) * 3.5, vL.y * 18.0);
+          float n1 = noise(p * 2.2);
+          float n2 = noise(p * 9.0 + 4.1);
+          // Deep crevice ambient occlusion + clinging dark damp soil flecks near belly & roots
+          float ao = 0.72 + 0.28 * h;
+          float soilMask = smoothstep(0.10, -0.15, vL.y) * 0.46 + smoothstep(0.70, 0.88, n2) * 0.34;
+          vec3 skinCol = mix(vec3(0.60, 0.47, 0.32), vec3(0.42, 0.32, 0.21), n1 * 0.65 + (1.0 - h) * 0.35);
+          // Subtle warm rosy-ochre tint on cheeks & nose
+          float faceWarm = smoothstep(0.16, 0.24, vL.y) * smoothstep(0.04, 0.09, vL.z);
+          skinCol = mix(skinCol, vec3(0.64, 0.48, 0.35), faceWarm * 0.35);
+          vec3 rootCol = mix(skinCol, vec3(0.16, 0.12, 0.08), clamp(soilMask, 0.0, 0.78)) * ao;
+
+          vec3 V = normalize(cameraPosition - vW);
+          float ndl = max(0.0, dot(N, uMoonDir));
+          float wrap = max(0.0, (dot(N, uMoonDir) + 0.35) / 1.35);
+          float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.6);
+          vec3 col = rootCol * (0.42 + 0.62 * wrap)
+                   + vec3(0.24, 0.16, 0.09) * max(0.0, N.y) * 0.55
+                   + vec3(0.52, 0.44, 0.34) * rim * 0.24;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.15), 1.0);
+        }
+      `,
+    });
+
+    // High-detail botanical leaf shader with translucent backlit veins & ruffled organic edges
+    const mandrakeLeafMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: new THREE.Vector3(-0.35, 0.72, 0.60).normalize() } },
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          float dx = abs(vUv.x - 0.5) * 2.0;
+          float midrib = exp(-pow(dx * 11.0, 2.0));
+          float sideVeins = pow(0.5 + 0.5 * sin(dx * 18.0 - vUv.y * 22.0), 3.0) * smoothstep(0.05, 0.25, dx) * (1.0 - vUv.y * 0.4);
+          vec3 stemGreen = vec3(0.11, 0.24, 0.11);
+          vec3 tipGreen  = vec3(0.24, 0.42, 0.17);
+          vec3 base = mix(stemGreen, tipGreen, pow(vUv.y, 0.85));
+          base += vec3(0.11, 0.17, 0.05) * (midrib * 0.75 + sideVeins * 0.28);
+          // Subtle darker leaf-margin shadow
+          base *= mix(1.0, 0.82, smoothstep(0.75, 1.0, dx));
+
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float ndl = abs(dot(N, uMoonDir));
+          float sss = pow(1.0 - max(0.0, abs(dot(N, V))), 2.0) * 0.22;
+          vec3 col = base * (0.48 + 0.54 * ndl) + vec3(0.22, 0.36, 0.12) * sss;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.14), 1.0);
+        }
+      `,
+    });
+
+    // High-resolution organic ruffled botanical leaf (12x18 grid with undulating margins & natural droop!)
+    function buildBroadLeafGeo() {
+      const segU = 10, segV = 16;
+      const pos = [], uv = [], idx = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        // Narrow petiole stalk at base -> lush wide ruffled blade -> soft organic tip
+        const bladeEnv = Math.sin(Math.pow(v, 0.62) * Math.PI);
+        const ruffle = 1.0 + 0.10 * Math.sin(v * 26.0);
+        const w = (0.018 + bladeEnv * 0.118) * ruffle;
+        const y = v * 0.39 - Math.pow(Math.max(0, v - 0.45), 2.2) * 0.14; // graceful natural tip droop!
+        const arch = Math.pow(v, 1.48) * 0.20;
+        for (let i = 0; i <= segU; i++) {
+          const u = (i / segU) * 2.0 - 1.0;
+          const edgeWave = Math.sin(v * 24.0 + u * 2.5) * 0.012 * Math.abs(u) * bladeEnv;
+          const cup = Math.abs(u) * 0.022 * bladeEnv;
+          pos.push(u * w, y + edgeWave, arch + cup);
+          uv.push(i / segU, v);
+        }
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * (segU + 1) + i;
+          const b = a + segU + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+    const mandrakeLeafGeo = buildBroadLeafGeo();
+
+    // High-resolution anatomical baby-root torso (30x20: hip -> chubby belly -> shoulders -> neck -> sculpted head & eye sockets!)
+    function buildGnarledRootBodyGeo() {
+      const pts = [
+        new THREE.Vector2(0.012, -0.155),
+        new THREE.Vector2(0.058, -0.125),
+        new THREE.Vector2(0.094, -0.070),
+        new THREE.Vector2(0.112, -0.010), // chubby baby belly
+        new THREE.Vector2(0.104, 0.055),
+        new THREE.Vector2(0.088, 0.105),  // shoulders
+        new THREE.Vector2(0.064, 0.142),  // distinct neck crease!
+        new THREE.Vector2(0.086, 0.185),  // chubby jaw/cheeks
+        new THREE.Vector2(0.094, 0.232),  // brow/temples
+        new THREE.Vector2(0.082, 0.278),  // forehead
+        new THREE.Vector2(0.048, 0.308),  // crown stem base
+        new THREE.Vector2(0.015, 0.318),
+      ];
+      const geo = new THREE.LatheGeometry(pts, 28);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const a = Math.atan2(z, x);
+        // Organic root-bark longitudinal ridges & gnarled asymmetry
+        const lump = 1.0 + 0.075 * Math.sin(a * 4.0 + y * 22.0) + 0.045 * Math.cos(a * 7.0 - y * 15.0);
+        x *= lump;
+        z *= lump;
+        // Chubby protruding belly in front (+Z)
+        if (z > 0 && y > -0.09 && y < 0.08) z *= 1.22;
+        // Subtle recessed eye sockets on upper front face so eyes nest naturally!
+        if (z > 0.03) {
+          const dEyeL = Math.hypot(x + 0.032, y - 0.236);
+          const dEyeR = Math.hypot(x - 0.032, y - 0.236);
+          const socket = Math.exp(-dEyeL * dEyeL * 1800.0) + Math.exp(-dEyeR * dEyeR * 1800.0);
+          z -= socket * 0.018;
+        }
+        pos.setXYZ(i, x, y, z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    const gnarledRootGeo = buildGnarledRootBodyGeo();
+
+    // Build tapered gnarled curved root limb / rootlet (much more organic than straight cylinders!)
+    function buildCurvedRootTube(points, rStart, rEnd, segs = 10, radSegs = 7) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const frames = curve.computeFrenetFrames(segs, false);
+      const pos = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const c = curve.getPointAt(t);
+        const r = rStart + (rEnd - rStart) * t;
+        const N = frames.normals[i], B = frames.binormals[i];
+        for (let j = 0; j <= radSegs; j++) {
+          const a = (j / radSegs) * Math.PI * 2;
+          pos.push(
+            c.x + (Math.cos(a) * r) * B.x + (Math.sin(a) * r) * N.x,
+            c.y + (Math.cos(a) * r) * B.y + (Math.sin(a) * r) * N.y,
+            c.z + (Math.cos(a) * r) * B.z + (Math.sin(a) * r) * N.z
+          );
+        }
+      }
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = i * (radSegs + 1) + j;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const mandrakeArmGeo = buildCurvedRootTube([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.055, -0.015, 0.025),
+      new THREE.Vector3(0.115, 0.025, 0.055),
+      new THREE.Vector3(0.145, 0.068, 0.065),
+    ], 0.025, 0.011, 10, 7);
+
+    const mandrakeFingerGeo = buildCurvedRootTube([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.024, 0.014, 0.010),
+      new THREE.Vector3(0.044, 0.010, 0.022),
+    ], 0.008, 0.0025, 6, 5);
+
+    const mandrakeLegGeo = buildCurvedRootTube([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.018, -0.065, 0.020),
+      new THREE.Vector3(0.032, -0.135, 0.005),
+      new THREE.Vector3(0.022, -0.195, -0.015),
+    ], 0.028, 0.007, 10, 7);
+
+    const mandrakes = [];
+    const mouthCavityMat = new THREE.MeshStandardMaterial({ color: 0x2a0f0c, roughness: 0.9 });
+    const eyeBeadMat = new THREE.MeshStandardMaterial({ color: 0x1a120a, roughness: 0.18, metalness: 0.1 });
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xdcccb0, roughness: 0.5 });
+
+    function buildRootArmWithFingers(side) {
+      const g = new THREE.Group();
+      const arm = new THREE.Mesh(mandrakeArmGeo, rootMat);
+      if (side < 0) arm.scale.x = -1;
+      g.add(arm);
+      // 3 gnarled little twig fingers splayed at the tip!
+      for (const fAng of [-0.45, 0.0, 0.45]) {
+        const fg = new THREE.Mesh(mandrakeFingerGeo, rootMat);
+        fg.position.set(side * 0.142, 0.065, 0.064);
+        if (side < 0) fg.scale.x = -1;
+        fg.rotation.z = side * fAng;
+        fg.rotation.y = fAng * 0.6;
+        g.add(fg);
+      }
+      return g;
+    }
+
+    function createPottedMandrake(side, zPos) {
+      const root = new THREE.Group();
+      root.position.set(side * 1.98, 0.88, zPos);
+      root.rotation.y = side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+
+      // Terracotta pot with classic rolled rim + dark soil mound
+      const potBody = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.18, 0.36, 18), terraMat);
+      potBody.position.y = 0.18;
+      root.add(potBody);
+      const potRim = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.028, 8, 20), terraMat);
+      potRim.rotation.x = Math.PI * 0.5;
+      potRim.position.y = 0.35;
+      root.add(potRim);
+      const potSoil = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.04, 16), soilMat);
+      potSoil.position.y = 0.33;
+      root.add(potSoil);
+
+      // Movable Mandrake Creature (sits tucked inside pot at y=0.14; rises to y=0.56 when pulled!)
+      const creature = new THREE.Group();
+      creature.position.y = 0.14;
+      root.add(creature);
+
+      creature.add(new THREE.Mesh(gnarledRootGeo, rootMat));
+
+      // Sculpted expressive Chamber of Secrets face: furrowed brow ridges, chubby cheeks, bulbous nose, glossy eyes, screaming lip rim & tiny teeth!
+      for (const sx of [-1, 1]) {
+        // Furrowed grumpy brow ridge
+        const brow = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), rootMat);
+        brow.scale.set(1.45, 0.52, 0.72);
+        brow.position.set(sx * 0.032, 0.254, 0.074);
+        brow.rotation.z = -sx * 0.34;
+        creature.add(brow);
+
+        // Chubby sculpted cheek lump
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), rootMat);
+        cheek.scale.set(1.1, 0.85, 0.75);
+        cheek.position.set(sx * 0.042, 0.205, 0.070);
+        creature.add(cheek);
+
+        // Glossy deep dark eye bead + tiny catchlight
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 10, 8), eyeBeadMat);
+        eye.position.set(sx * 0.031, 0.236, 0.078);
+        creature.add(eye);
+      }
+      // Bulbous little root nose
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), rootMat);
+      nose.scale.set(1.05, 0.85, 1.15);
+      nose.position.set(0, 0.216, 0.088);
+      creature.add(nose);
+
+      // Sculpted crying mouth group (animated jaw opening + thick lip rim + dark cavity + tiny tongue & baby teeth!)
+      const mouthGroup = new THREE.Group();
+      mouthGroup.position.set(0, 0.180, 0.082);
+      const lipRim = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0075, 8, 18), rootMat);
+      lipRim.scale.set(0.95, 1.25, 0.8);
+      mouthGroup.add(lipRim);
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), mouthCavityMat);
+      mouth.scale.set(0.90, 1.22, 0.55);
+      mouth.position.z = -0.005;
+      mouthGroup.add(mouth);
+      const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), new THREE.MeshStandardMaterial({ color: 0x6b2824, roughness: 0.65 }));
+      tongue.scale.set(1.0, 0.55, 0.75);
+      tongue.position.set(0, -0.012, 0.001);
+      mouthGroup.add(tongue);
+      for (const tx of [-0.008, 0.008]) {
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.0068, 0.0085, 0.005), toothMat);
+        tooth.position.set(tx, 0.016, 0.002);
+        mouthGroup.add(tooth);
+      }
+      creature.add(mouthGroup);
+
+      // Subtle wrapping fibrous root-vein hugging the shoulder & belly for true movie prop detail!
+      const bellyVein = buildCurvedRootTube([
+        new THREE.Vector3(-0.07, 0.08, 0.055),
+        new THREE.Vector3(-0.02, 0.02, 0.118),
+        new THREE.Vector3(0.05, -0.05, 0.098),
+        new THREE.Vector3(0.07, -0.12, 0.045),
+      ], 0.007, 0.0025, 10, 6);
+      creature.add(new THREE.Mesh(bellyVein, rootMat));
+
+      // Curved gnarled root arms with 3 splayed twig fingers each!
+      const armL = buildRootArmWithFingers(-1);
+      armL.position.set(-0.076, 0.115, 0.01);
+      creature.add(armL);
+
+      const armR = buildRootArmWithFingers(1);
+      armR.position.set(0.076, 0.115, 0.01);
+      creature.add(armR);
+
+      // Two curved gnarled little root legs + 8 organic fibrous dangling rootlets
+      for (const lx of [-1, 1]) {
+        const leg = new THREE.Mesh(mandrakeLegGeo, rootMat);
+        leg.position.set(lx * 0.036, -0.10, 0.0);
+        if (lx < 0) leg.scale.x = -1;
+        creature.add(leg);
+      }
+      for (let r = 0; r < 8; r++) {
+        const ra = (r / 8) * Math.PI * 2 + 0.25;
+        const rCurve = buildCurvedRootTube([
+          new THREE.Vector3(Math.cos(ra) * 0.045, -0.13, Math.sin(ra) * 0.045),
+          new THREE.Vector3(Math.cos(ra + 0.3) * 0.068, -0.21, Math.sin(ra + 0.3) * 0.068),
+          new THREE.Vector3(Math.cos(ra - 0.2) * 0.042, -0.29, Math.sin(ra - 0.2) * 0.042),
+        ], 0.0075, 0.0018, 6, 5);
+        creature.add(new THREE.Mesh(rCurve, rootMat));
+      }
+
+      // Lush 3-tier ruffled botanical Mandrake crown (7 drooping outer leaves + 6 mid leaves + 5 young inner shoots!)
+      const leafCrown = new THREE.Group();
+      leafCrown.position.y = 0.295;
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const lf = new THREE.Mesh(mandrakeLeafGeo, mandrakeLeafMat);
+        lf.rotation.order = 'YXZ';
+        lf.rotation.set(0.54 + (k % 2) * 0.16, a, 0);
+        lf.scale.setScalar(1.02 + (k % 3) * 0.12);
+        leafCrown.add(lf);
+      }
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + 0.28;
+        const lf = new THREE.Mesh(mandrakeLeafGeo, mandrakeLeafMat);
+        lf.rotation.order = 'YXZ';
+        lf.rotation.set(0.30 + (k % 2) * 0.10, a, 0);
+        lf.scale.setScalar(0.84 + (k % 2) * 0.10);
+        leafCrown.add(lf);
+      }
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + 0.55;
+        const lf = new THREE.Mesh(mandrakeLeafGeo, mandrakeLeafMat);
+        lf.rotation.order = 'YXZ';
+        lf.rotation.set(0.10 + (k % 2) * 0.08, a, 0);
+        lf.scale.setScalar(0.60 + (k % 2) * 0.08);
+        leafCrown.add(lf);
+      }
+      creature.add(leafCrown);
+
+      // Dynamic falling damp soil clods shaking off the roots as the Mandrake rises!
+      const CLOD_N = 28;
+      const clodPos = new Float32Array(CLOD_N * 3);
+      const clodSeed = new Float32Array(CLOD_N * 3);
+      for (let i = 0; i < CLOD_N; i++) {
+        clodSeed[i * 3] = Math.random() * Math.PI * 2;
+        clodSeed[i * 3 + 1] = 0.05 + Math.random() * 0.12;
+        clodSeed[i * 3 + 2] = Math.random();
+        clodPos[i * 3 + 1] = -99;
+      }
+      const clodGeo = new THREE.BufferGeometry();
+      const clodAttr = new THREE.BufferAttribute(clodPos, 3);
+      clodGeo.setAttribute('position', clodAttr);
+      const clodUniforms = { uCry: { value: 0 } };
+      const clodMat = new THREE.ShaderMaterial({
+        uniforms: clodUniforms,
+        transparent: true, depthWrite: false,
+        vertexShader: `varying float vShow; uniform float uCry; void main(){ vShow = uCry; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(14.0 / max(0.5, -mv.z), 1.8, 5.2); }`,
+        fragmentShader: `varying float vShow; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.45 || vShow < 0.05) discard; gl_FragColor = vec4(0.16, 0.11, 0.07, 0.88 * vShow); }`,
+      });
+      const clodPts = new THREE.Points(clodGeo, clodMat);
+      clodPts.frustumCulled = false;
+      root.add(clodPts);
+
+      // Subtle silver-white sonic cry ripple rings expanding from mouth when pulled out!
+      const cryUniforms = { uClock: { value: 0 }, uCry: { value: 0 } };
+      const cryMat = new THREE.ShaderMaterial({
+        uniforms: cryUniforms,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uClock; uniform float uCry;
+          varying vec2 vUv;
+          void main() {
+            if (uCry < 0.02) discard;
+            float r = length(vUv - 0.5) * 2.0;
+            if (r > 1.0) discard;
+            float wave = pow(0.5 + 0.5 * sin(r * 18.0 - uClock * 11.0), 4.0);
+            float fade = smoothstep(0.08, 0.24, r) * smoothstep(1.0, 0.35, r);
+            float a = wave * fade * uCry * 0.42;
+            if (a < 0.01) discard;
+            vec3 col = 1.0 - exp(-vec3(0.82, 0.90, 1.0) * 1.1);
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+      const cryRing = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), cryMat);
+      cryRing.position.set(0, 0.20, 0.18);
+      creature.add(cryRing);
+
+      scene.add(root);
+      mandrakes.push({ root, creature, mouthGroup, armL, armR, leafCrown, cryUniforms, clodPos, clodSeed, clodAttr, clodUniforms, CLOD_N, side, zPos, lift: 0 });
+    }
+
+    createPottedMandrake(1, 0.2);   // Right bed front-center hero Mandrake
+    createPottedMandrake(-1, 0.2);  // Left bed front-center hero Mandrake
+
+    // Arched dark-green wrought-iron glasshouse ribs overhead
+    for (let rz = -6.0; rz <= 6.0; rz += 2.0) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(3.55, 0.06, 6, 28, Math.PI), ironGreenMat);
+      arch.position.set(0, 1.5, rz);
+      scene.add(arch);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Load CC0 Vintage Green-and-Brass Watering Can & Build 2 Magical Floating Cans!
+    // -------------------------------------------------------------------------
+    const cans = [];
+    const statusEl = document.getElementById('status');
+
+    // Water droplet particle stream per watering can (parabolic gravity spray from brass rose!)
+    function createWaterSpraySystem() {
+      const N = 160;
+      const pos = new Float32Array(N * 3);
+      const vel = new Float32Array(N * 3);
+      const age = new Float32Array(N);
+      const maxAge = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        age[i] = Math.random();
+        maxAge[i] = 0.48 + Math.random() * 0.28;
+        pos[i * 3 + 1] = -99; // hidden until poured
+      }
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(pos, 3);
+      const ageAttr = new THREE.BufferAttribute(age, 1);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('aAge', ageAttr);
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uBoost: { value: 0 } },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute float aAge;
+          uniform float uBoost;
+          varying float vA;
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            float d = max(0.5, -mv.z);
+            // Instant visibility right at the brass rose nozzle + gentle splash fade at leaves!
+            float env = smoothstep(0.0, 0.05, aAge) * smoothstep(1.0, 0.75, aAge);
+            vA = env * (0.62 + 0.24 * uBoost);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp((17.0 + 6.0 * uBoost) / d, 1.6, 5.8);
+          }
+        `,
+        fragmentShader: `
+          varying float vA;
+          void main() {
+            vec2 q = gl_PointCoord - 0.5;
+            float m = exp(-dot(q, q) * 18.0);
+            if (m < 0.02 || vA < 0.01) discard;
+            // Silvery moonlit water droplets tinted subtly with warm pendant light (Bloom-safe!)
+            vec3 col = 1.0 - exp(-vec3(0.76, 0.88, 1.0) * 1.12);
+            gl_FragColor = vec4(col, m * vA);
+          }
+        `,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      scene.add(pts);
+      return { pts, pos, vel, age, maxAge, posAttr, ageAttr, mat, N };
+    }
+
+    // Soft glowing warm pollen motes drifting beneath the warm pendant lamps
+    const POLLEN_N = 120;
+    const pPos = new Float32Array(POLLEN_N * 3);
+    const pSeed = new Float32Array(POLLEN_N * 3);
+    for (let i = 0; i < POLLEN_N; i++) {
+      pPos[i * 3] = (Math.random() - 0.5) * 5.6;
+      pPos[i * 3 + 1] = 1.0 + Math.random() * 2.8;
+      pPos[i * 3 + 2] = (Math.random() - 0.5) * 11.0;
+      pSeed[i * 3] = Math.random() * Math.PI * 2;
+      pSeed[i * 3 + 1] = 0.4 + Math.random() * 0.8;
+      pSeed[i * 3 + 2] = 0.6 + Math.random() * 0.8;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    pGeo.setAttribute('aSeed', new THREE.BufferAttribute(pSeed, 3));
+    const pollenUniforms = { uClock: { value: 0 }, uBoost: { value: 0 } };
+    const pollenMat = new THREE.ShaderMaterial({
+      uniforms: pollenUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed; uniform float uClock; uniform float uBoost; varying float vA;
+        void main() {
+          vec3 p = position;
+          p.x += sin(uClock * 0.35 * aSeed.y + aSeed.x) * 0.28;
+          p.y += sin(uClock * 0.52 * aSeed.y + aSeed.x * 1.7) * 0.18 + uBoost * 0.25;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float d = max(1.0, -mv.z);
+          vA = (0.18 + 0.32 * uBoost) * (0.45 + 0.55 * sin(uClock * 1.8 * aSeed.y + aSeed.x)) * smoothstep(14.0, 2.0, d);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((18.0 + 10.0 * uBoost) * aSeed.z / d, 1.4, 5.2);
+        }
+      `,
+      fragmentShader: `
+        varying float vA;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 20.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          gl_FragColor = vec4(vec3(0.98, 0.84, 0.48), m * vA);
+        }
+      `,
+    });
+    scene.add(new THREE.Points(pGeo, pollenMat));
+
+    const loader = new GLTFLoader();
+    loader.load('./assets/watering_can_cc0.glb', (gltf) => {
+      const template = gltf.scene;
+      // Can specs: Left bed patrolling can & Right bed patrolling can!
+      const CAN_SPECS = [
+        { side: 1, xBase: 1.38, zMin: -3.2, zMax: 2.2, phase: 0.0, scale: 1.42 },  // Right planter bed (+X)
+        { side: -1, xBase: -1.38, zMin: -2.6, zMax: 2.8, phase: 0.5, scale: 1.38 }, // Left planter bed (-X)
+      ];
+
+      for (const sp of CAN_SPECS) {
+        const root = new THREE.Group();
+        const model = template.clone(true);
+        // Center model around its body center (x ~ 0.05, y ~ 0.16) so tilting feels balanced!
+        model.position.set(-0.04, -0.16, 0);
+        // Spout points +X; for left bed (-1), flip Y by PI so spout aims outward toward left pots (-X)!
+        const holder = new THREE.Group();
+        holder.add(model);
+        holder.scale.setScalar(sp.scale);
+        root.add(holder);
+
+        // Anchor right at the brass rose nozzle face (local x=+0.34, y=+0.135 in centered space)
+        const spoutTip = new THREE.Object3D();
+        spoutTip.position.set(0.34 * sp.scale, 0.135 * sp.scale, 0);
+        root.add(spoutTip);
+
+        root.rotation.y = sp.side > 0 ? 0 : Math.PI;
+        scene.add(root);
+
+        cans.push({
+          root,
+          spoutTip,
+          sp,
+          spray: createWaterSpraySystem(),
+          tilt: 0,
+        });
+      }
+      statusEl.textContent = '✓ CC0 写实绿漆镶黄铜喷壶已就位！可切换特写或按 V 键施放漂浮咒体验魔法甘霖旋舞。';
+    });
+
+    // Camera controls & Leviosa (V) trigger
+    let camMode = 'corridor';
+    let leviosaEnd = -1;
+    let leviosaBoost = 0;
+    let camTargetPos = new THREE.Vector3(0.0, 2.05, 5.2);
+    let camTargetLook = new THREE.Vector3(0.0, 1.45, -0.5);
+    let lerping = false;
+
+    const btnCorridor = document.getElementById('btnCorridor');
+    const btnCloseup = document.getElementById('btnCloseup');
+    const btnMandrake = document.getElementById('btnMandrake');
+    const btnLeviosa = document.getElementById('btnLeviosa');
+
+    controls.addEventListener('start', () => { lerping = false; });
+    btnCorridor.onclick = () => {
+      camMode = 'corridor';
+      btnCorridor.classList.add('active');
+      btnCloseup.classList.remove('active');
+      btnMandrake.classList.remove('active');
+      camTargetPos.set(0.0, 2.05, 5.2);
+      camTargetLook.set(0.0, 1.45, -0.5);
+      lerping = true;
+    };
+    btnCloseup.onclick = () => {
+      camMode = 'closeup';
+      btnCloseup.classList.add('active');
+      btnCorridor.classList.remove('active');
+      btnMandrake.classList.remove('active');
+      lerping = false;
+    };
+    btnMandrake.onclick = () => {
+      camMode = 'mandrake';
+      btnMandrake.classList.add('active');
+      btnCorridor.classList.remove('active');
+      btnCloseup.classList.remove('active');
+      camTargetPos.set(0.22, 1.76, 1.62);
+      camTargetLook.set(1.98, 1.48, 0.2);
+      lerping = true;
+      leviosaEnd = Math.max(leviosaEnd, clockTime + 6.5);
+    };
+    function castLeviosa() {
+      leviosaEnd = clockTime + 6.5;
+    }
+    btnLeviosa.onclick = castLeviosa;
+    window.addEventListener('keydown', (e) => {
+      if (!e.repeat && e.code === 'KeyV') castLeviosa();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let clockTime = 0;
+    let last = performance.now();
+    const tmpTip = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (document.hidden) { last = now; return; }
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      clockTime += dt;
+
+      const levTarget = clockTime < leviosaEnd ? 1.0 : 0.0;
+      leviosaBoost += (levTarget - leviosaBoost) * Math.min(1.0, dt * (levTarget > leviosaBoost ? 3.5 : 1.6));
+      btnLeviosa.classList.toggle('active', leviosaBoost > 0.15);
+      pollenUniforms.uClock.value = clockTime;
+      pollenUniforms.uBoost.value = leviosaBoost;
+
+      for (let idx = 0; idx < cans.length; idx++) {
+        const c = cans[idx];
+        const sp = c.sp;
+
+        // Smooth patrol cycle: pause & pour over pot (60% of cycle) -> glide smoothly to next pot (40% of cycle)!
+        const cycleDur = 6.4;
+        const t = ((clockTime / cycleDur) + sp.phase) % 1.0;
+        // 3 watering stops along the planter bed
+        const stopIdx = Math.floor(((clockTime / cycleDur) + sp.phase)) % 3;
+        const nextStopIdx = (stopIdx + 1) % 3;
+        const stops = [sp.zMin, (sp.zMin + sp.zMax) * 0.5, sp.zMax];
+
+        let zPos, pouring;
+        if (t < 0.62) {
+          // Hover & pour gently over current terracotta pot
+          zPos = stops[stopIdx];
+          pouring = Math.sin((t / 0.62) * Math.PI);
+        } else {
+          // Glide smoothly to next pot
+          const u = (t - 0.62) / 0.38;
+          const s = u * u * (3 - 2 * u);
+          zPos = stops[stopIdx] + (stops[nextStopIdx] - stops[stopIdx]) * s;
+          pouring = 0.0;
+        }
+
+        // Leviosa (V): lifts higher, dances smoothly in figure-8 & pours joyful magic shower!
+        const pourAmt = Math.max(pouring, leviosaBoost * 0.95);
+        c.tilt += (pourAmt - c.tilt) * Math.min(1.0, dt * 4.5);
+
+        const yHover = 2.02 + Math.sin(clockTime * 1.9 + idx * 2.0) * 0.06 + leviosaBoost * 0.42;
+        const xHover = sp.xBase + Math.sin(clockTime * 1.2 + idx) * 0.05 - sp.side * leviosaBoost * 0.25;
+        c.root.position.set(xHover, yHover, zPos);
+
+        // Tilt spout downward (-Z rotation in local +X spout space) to pour water naturally
+        const baseYaw = sp.side > 0 ? 0 : Math.PI;
+        c.root.rotation.order = 'YXZ';
+        c.root.rotation.set(
+          Math.sin(clockTime * 1.4 + idx) * 0.04,
+          baseYaw + Math.sin(clockTime * 1.1 + idx) * 0.14 + leviosaBoost * Math.sin(clockTime * 2.6 + idx) * 0.45,
+          -c.tilt * 0.78
+        );
+
+        c.root.updateMatrixWorld();
+        c.spoutTip.getWorldPosition(tmpTip);
+
+        // Update parabolic gravity water droplet spray from brass rose!
+        const sr = c.spray;
+        sr.mat.uniforms.uBoost.value = leviosaBoost;
+        for (let i = 0; i < sr.N; i++) {
+          sr.age[i] += dt / sr.maxAge[i];
+          if (sr.age[i] >= 1.0) {
+            if (c.tilt > 0.28) {
+              // Emit new droplet directly from brass rose face with crisp shower fan
+              sr.age[i] = 0.0;
+              sr.maxAge[i] = 0.46 + Math.random() * 0.26;
+              const spreadA = Math.random() * Math.PI * 2;
+              const spreadR = Math.random() * 0.045;
+              sr.pos[i * 3] = tmpTip.x + Math.cos(spreadA) * spreadR * 0.4;
+              sr.pos[i * 3 + 1] = tmpTip.y + Math.sin(spreadA) * spreadR * 0.4;
+              sr.pos[i * 3 + 2] = tmpTip.z + Math.sin(spreadA) * spreadR;
+
+              const outDir = sp.side;
+              sr.vel[i * 3] = outDir * (0.42 + Math.random() * 0.36);
+              sr.vel[i * 3 + 1] = -0.52 - Math.random() * 0.34;
+              sr.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.36;
+            } else {
+              sr.pos[i * 3 + 1] = -99.0;
+            }
+          } else if (sr.pos[i * 3 + 1] > -50.0) {
+            sr.vel[i * 3 + 1] -= 4.2 * dt; // gravity arc
+            sr.pos[i * 3] += sr.vel[i * 3] * dt;
+            sr.pos[i * 3 + 1] += sr.vel[i * 3 + 1] * dt;
+            sr.pos[i * 3 + 2] += sr.vel[i * 3 + 2] * dt;
+            if (sr.pos[i * 3 + 1] < 1.15) {
+              // Gentle splash scatter on leaves
+              sr.vel[i * 3 + 1] = 0.15;
+              sr.age[i] = Math.max(sr.age[i], 0.85);
+            }
+          }
+        }
+        sr.posAttr.needsUpdate = true;
+        sr.ageAttr.needsUpdate = true;
+      }
+
+      // Update Potted Mandrakes: tucked in soil rustling leaves -> pulled up crying with sonic rings when watered or on V!
+      for (let mIdx = 0; mIdx < mandrakes.length; mIdx++) {
+        const mk = mandrakes[mIdx];
+        let beingWatered = false;
+        for (const c of cans) {
+          if (c.sp.side === mk.side && c.tilt > 0.35 && Math.abs(c.root.position.z - mk.zPos) < 1.1) {
+            beingWatered = true;
+          }
+        }
+        const targetLift = leviosaBoost > 0.15 ? leviosaBoost : (beingWatered ? 0.55 : 0.0);
+        mk.lift += (targetLift - mk.lift) * Math.min(1.0, dt * 3.8);
+
+        // Rest tucked in soil (y=0.14) -> rise up high enough to expose gnarled root legs & dangling rootlets (y=0.70)!
+        mk.creature.position.y = 0.14 + mk.lift * 0.56 + Math.sin(clockTime * 16.0 + mIdx) * 0.012 * mk.lift;
+        // Frantic little root-body wiggle, animated crying jaw & flailing twig-finger arms!
+        mk.creature.rotation.x = -0.10 * mk.lift + Math.sin(clockTime * 11.0 + mIdx) * 0.06 * mk.lift;
+        mk.creature.rotation.z = Math.sin(clockTime * 14.0 + mIdx) * 0.09 * mk.lift;
+        mk.creature.rotation.y = Math.sin(clockTime * 9.5 + mIdx) * 0.14 * mk.lift;
+        mk.armL.rotation.z = Math.sin(clockTime * 19.0 + mIdx) * 0.55 * mk.lift;
+        mk.armR.rotation.z = -Math.sin(clockTime * 19.0 + mIdx + 0.8) * 0.55 * mk.lift;
+        // Crying mouth dynamically pulses open & shut in rhythm with the sonic cry!
+        const cryPulse = 0.55 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(clockTime * 13.0 + mIdx), 1.5);
+        mk.mouthGroup.scale.set(0.85 + 0.25 * mk.lift, 0.35 + mk.lift * cryPulse * 0.95, 1.0);
+        mk.leafCrown.rotation.z = Math.sin(clockTime * 2.4 + mIdx * 2.0) * (0.04 + 0.12 * mk.lift);
+
+        const cryAmt = Math.max(0.0, (mk.lift - 0.30) / 0.70);
+        mk.cryUniforms.uClock.value = clockTime;
+        mk.cryUniforms.uCry.value = cryAmt;
+        mk.clodUniforms.uCry.value = cryAmt;
+
+        // Shake loose damp soil clods falling back into the terracotta pot!
+        for (let i = 0; i < mk.CLOD_N; i++) {
+          if (cryAmt > 0.05) {
+            const life = (clockTime * 1.35 + mk.clodSeed[i * 3 + 2]) % 1.0;
+            const a = mk.clodSeed[i * 3];
+            const r = mk.clodSeed[i * 3 + 1] + life * 0.07;
+            mk.clodPos[i * 3] = Math.cos(a) * r;
+            mk.clodPos[i * 3 + 1] = 0.52 - life * life * 0.24;
+            mk.clodPos[i * 3 + 2] = Math.sin(a) * r;
+          } else {
+            mk.clodPos[i * 3 + 1] = -99;
+          }
+        }
+        mk.clodAttr.needsUpdate = true;
+      }
+
+      if (camMode === 'closeup' && cans.length > 0) {
+        const cp = cans[0].root.position;
+        controls.target.lerp(new THREE.Vector3(cp.x + 0.35, cp.y - 0.28, cp.z), 0.10);
+        camera.position.lerp(new THREE.Vector3(cp.x - 1.45, cp.y + 0.25, cp.z + 1.55), 0.08);
+      } else if (lerping) {
+        camera.position.lerp(camTargetPos, 0.10);
+        controls.target.lerp(camTargetLook, 0.10);
+        if (camera.position.distanceTo(camTargetPos) < 0.03) lerping = false;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
