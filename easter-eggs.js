@@ -2420,11 +2420,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       if (lumosOn) {
         startGesture('lumos', 0.82, [0.68, 0.90, 1.0]);
         notifyDiscovery('lumos', '荧光闪烁 · 魔杖照明');
-        if (!spellHooks?.onLumos?.(lastClock, lastCamPos)) {
+        if (!spellHooks?.onLumos?.(lastClock, lastCamPos, true)) {
           window.__HOGWARTS_UI__?.toast('✦ Lumos · 荧光闪烁');
         }
       } else {
         startGesture('nox', 0.42, [0.55, 0.72, 0.95]);
+        spellHooks?.onLumos?.(lastClock, lastCamPos, false);
         window.__HOGWARTS_UI__?.toast('Nox · 魔杖微光已熄灭');
       }
     }
@@ -5586,8 +5587,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     group.name = 'EasterEgg_BoathouseBoats';
     // Anchor on Black Lake surface z = 0.0; local Y-UP maps to world Z-UP via rotation.x = +PI/2
     // Local (x, y, z) -> World (ANCHOR_X + x, ANCHOR_Y - z, y)
-    const ANCHOR_X = 248.0;
-    const ANCHOR_Y = 108.0;
+    // Exact real Boathouse stone archway center from world lamps: World (200.01, 60.00), interior extends West to x=162.54!
+    const ANCHOR_X = 200.0;
+    const ANCHOR_Y = 60.0;
     group.position.set(ANCHOR_X, ANCHOR_Y, 0.0);
     group.rotation.x = Math.PI * 0.5;
     scene.add(group);
@@ -6281,11 +6283,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         vertexShader: `
+          uniform float uInt;
           varying vec2 vUv;
           void main() {
             vUv = uv;
+            float sz = mix(0.42, 1.35, clamp((uInt - 0.20) / 1.80, 0.0, 1.0));
             vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-            mv.xy += position.xy;
+            mv.xy += position.xy * sz;
             gl_Position = projectionMatrix * mv;
           }
         `,
@@ -6294,18 +6298,52 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           varying vec2 vUv;
           void main() {
             float r = length(vUv - 0.5) * 2.0;
-            float g = exp(-r * r * 5.4);
+            float g = exp(-r * r * 4.6);
             if (g < 0.015) discard;
             float fl = 0.92 + 0.08 * sin(uClock * 5.2 + uSeed);
-            vec3 col = 1.0 - exp(-vec3(1.0, 0.68, 0.26) * g * uInt * fl * 1.08);
-            gl_FragColor = vec4(col, g * 0.56 * uInt);
+            float br = clamp(uInt, 0.0, 2.4);
+            vec3 col = 1.0 - exp(-vec3(1.05, 0.72, 0.28) * g * br * fl * 1.15);
+            float a = g * clamp(0.18 + 0.52 * (br / 2.2), 0.0, 0.72);
+            gl_FragColor = vec4(col, a);
           }
         `,
       });
-      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.75), haloMat);
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), haloMat);
       halo.position.y = -0.215;
       halo.renderOrder = 4;
       lanternBody.add(halo);
+
+      // Warm golden water-surface reflection pool directly beneath the bow lantern (makes L-key ignition unmistakable from 60m away!)
+      const poolMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform float uInt; uniform float uClock; uniform float uSeed;
+          varying vec2 vUv;
+          void main() {
+            vec2 q = (vUv - 0.5) * 2.0;
+            float r = length(q);
+            if (r > 1.0) discard;
+            float rip = 0.78 + 0.22 * sin(r * 16.0 - uClock * 3.8 + uSeed);
+            float g = exp(-r * r * 3.8) * rip;
+            float br = clamp((uInt - 0.22) / 1.85, 0.0, 1.0);
+            float a = g * (0.06 + 0.44 * br);
+            if (a < 0.01) discard;
+            vec3 col = 1.0 - exp(-vec3(1.0, 0.70, 0.26) * (0.55 + 0.95 * br));
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+      const poolGeo = new THREE.PlaneGeometry(5.2, 5.2);
+      poolGeo.rotateX(-Math.PI * 0.5);
+      const waterPool = new THREE.Mesh(poolGeo, poolMat);
+      waterPool.position.set(0, 0.14, 1.75);
+      waterPool.renderOrder = 3;
+      root.add(waterPool);
 
       // Rising warm-gold magic embers
       const EMBER_N = 12;
@@ -6424,12 +6462,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return t * t * (3 - 2 * t);
     }
 
-    // Local path (World = (248 + x, 108 - z)):
-    // Start: local (+87, +32) => World (335, 76) [far SE Black Lake mist, ~130m away]
-    // Boathouse water archway entrance: World ~(221, 95) [s ~ 0.88]
-    // End: local (-42, +20) => World (206, 88) [deep INSIDE real stone Boathouse walls so boats NEVER vanish in open water!]
-    const PATH_SX = 87.0, PATH_SZ = 32.0;
-    const PATH_EX = -42.0, PATH_EZ = 20.0;
+    // Local path (World = (200 + x, 60 - z)):
+    // Start: local (+115, +4) => World (315, 56) [distant East Black Lake mist, 115m from archway, >100m from Stag!]
+    // Exact Boathouse archway entrance: local (0, 0) => World (200.0, 60.0) [between real lamp posts at y=54.69 & y=65.31!]
+    // End: local (-32, 0) => World (168.0, 60.0) [32m deep INSIDE real stone Boathouse walls along interior centerline y=60!]
+    const PATH_SX = 115.0, PATH_SZ = 4.0;
+    const PATH_EX = -32.0, PATH_EZ = 0.0;
     const PATH_DX = PATH_EX - PATH_SX, PATH_DZ = PATH_EZ - PATH_SZ;
     const PATH_LEN = Math.hypot(PATH_DX, PATH_DZ);
     const PERP_X = -PATH_DZ / PATH_LEN;
@@ -6438,18 +6476,18 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     function evalBoatPath(s, latOff, out) {
       const cx = PATH_SX + PATH_DX * s;
       const cz = PATH_SZ + PATH_DZ * s;
-      // Gentle S-curve on open lake, straightening completely before s=0.80 to enter archway cleanly in single file!
-      const sCurve = Math.sin(s * Math.PI * 1.4) * 4.5 * smoothstepJS(0.84, 0.45, s);
-      const funnel = smoothstepJS(0.82, 0.56, s);
+      // Straighten completely onto centerline y=60.0 by s=0.72 (world x=209, 9m BEFORE archway at x=200) so boats enter archway dead-center!
+      const sCurve = Math.sin(s * Math.PI * 1.35) * 4.5 * smoothstepJS(0.70, 0.35, s);
+      const funnel = smoothstepJS(0.72, 0.45, s);
       const lat = sCurve + latOff * funnel;
       out.set(cx + PERP_X * lat, 0.0, cz + PERP_Z * lat);
       return out;
     }
 
-    // 2 Ancient Welcome Braziers flanking the real Boathouse stone archway piers (World ~(224, 99) and (222, 90))
+    // 2 Ancient Welcome Braziers standing right outside the real Boathouse archway piers (World (203.0, 53.6) & (203.0, 66.4))
     const brazierLocalCoords = [
-      new THREE.Vector3(-24.0, 0.0, 9.0),
-      new THREE.Vector3(-26.0, 0.0, 18.0),
+      new THREE.Vector3(3.0, 0.0, 6.4),
+      new THREE.Vector3(3.0, 0.0, -6.4),
     ];
     const braziers = [];
     const brazierPillarGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8);
@@ -6573,7 +6611,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     for (const [my, msz] of [[0.38, 86], [0.95, 74]]) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(msz, msz), mistMat);
       m.rotation.x = -Math.PI * 0.5;
-      m.position.set(18, my, 24);
+      m.position.set(42, my, 2);
       m.renderOrder = 2;
       group.add(m);
       mistMeshes.push(m);
@@ -6634,24 +6672,28 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     const tmpP0 = new THREE.Vector3();
     const tmpP1 = new THREE.Vector3();
     const waveOriginLocal = new THREE.Vector3(0, 0, 0);
-    const WAVE_SPEED = 18.0;
+    const WAVE_SPEED = 24.0;
     let waveStart = -999;
+    let lumosLit = false;
     let lastClock = -1;
 
     return {
       group,
       isNear(camPos) {
         return (
-          Math.hypot(camPos.x - 252, camPos.y - 114) < 125 ||
-          Math.hypot(camPos.x - 276, camPos.y - 141) < 95 ||
-          Math.hypot(camPos.x - 179, camPos.y + 15.36) < 85
+          Math.hypot(camPos.x - 220, camPos.y - 68) < 165 ||
+          Math.hypot(camPos.x - 276, camPos.y - 141) < 120 ||
+          Math.hypot(camPos.x - 179, camPos.y + 15.36) < 90
         );
       },
-      triggerLumos(clock) {
-        waveStart = clock;
-        waveOriginLocal.copy(boats[0].root.position);
-        waveOriginLocal.y = 0;
-        waveRingMesh.position.set(waveOriginLocal.x, 0.24, waveOriginLocal.z);
+      triggerLumos(clock, isOn) {
+        lumosLit = isOn !== false;
+        if (lumosLit) {
+          waveStart = clock;
+          waveOriginLocal.copy(boats[0].root.position);
+          waveOriginLocal.y = 0;
+          waveRingMesh.position.set(waveOriginLocal.x, 0.24, waveOriginLocal.z);
+        }
       },
       update(clock, camPos, reflecting, enabled) {
         if (!enabled) {
@@ -6672,27 +6714,28 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         if (!reflecting) lastClock = clock;
 
         const waveAge = clock - waveStart;
-        waveUniforms.uRadius.value = waveAge >= 0 && waveAge < 3.5 ? waveAge * WAVE_SPEED : -10.0;
-        waveUniforms.uAlpha.value = waveAge >= 0 && waveAge < 3.5 ? Math.sin((waveAge / 3.5) * Math.PI) * 0.85 : 0.0;
+        waveUniforms.uRadius.value = waveAge >= 0 && waveAge < 3.6 ? waveAge * WAVE_SPEED : -10.0;
+        waveUniforms.uAlpha.value = waveAge >= 0 && waveAge < 3.6 ? Math.sin((waveAge / 3.6) * Math.PI) * 0.90 : 0.0;
 
         for (const br of braziers) {
           const dW = Math.hypot(br.pos.x - waveOriginLocal.x, br.pos.z - waveOriginLocal.z);
           const hitTime = waveStart + dW / WAVE_SPEED;
-          const lit = clock >= hitTime && clock < (waveStart + 9.0);
-          const target = lit ? 1.25 : 0.42;
-          if (!reflecting) br.intensity += (target - br.intensity) * Math.min(1.0, dt * (lit ? 4.5 : 1.4));
+          const lit = lumosLit && clock >= hitTime;
+          const target = lit ? 1.85 : 0.25;
+          if (!reflecting) br.intensity += (target - br.intensity) * Math.min(1.0, dt * (lit ? 4.5 : 1.6));
           br.uniforms.uInt.value = br.intensity;
         }
 
         for (const b of boats) {
           const dW = Math.hypot(b.root.position.x - waveOriginLocal.x, b.root.position.z - waveOriginLocal.z);
           const hitTime = waveStart + dW / WAVE_SPEED;
-          const lit = clock >= hitTime && clock < (waveStart + 9.0);
-          const baseInt = b.isHagrid ? 0.82 : 0.62;
-          const targetInt = lit ? (b.isHagrid ? 1.32 : 1.18) : baseInt;
+          const lit = lumosLit && clock >= hitTime;
+          // High contrast: quiet dim amber (0.24..0.32) by default -> radiant warm gold (2.1..2.35) when Lumos is active!
+          const baseInt = b.isHagrid ? 0.34 : 0.24;
+          const targetInt = lit ? (b.isHagrid ? 2.35 : 2.10) : baseInt;
           if (!reflecting) {
-            b.intensity += (targetInt - b.intensity) * Math.min(1.0, dt * (lit ? 4.8 : 1.5));
-            const speed = 0.011 * (1.0 + Math.max(0, b.intensity - baseInt) * 0.72);
+            b.intensity += (targetInt - b.intensity) * Math.min(1.0, dt * (lit ? 4.8 : 1.8));
+            const speed = 0.010 * (1.0 + Math.max(0, b.intensity - baseInt) * 0.32);
             b.s = (b.s + dt * speed) % 1.0;
           }
 
@@ -6711,8 +6754,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             b.sternFlag.rotation.y = Math.PI * 0.5 + Math.sin(clock * 3.4 + b.idx) * 0.14;
           }
 
-          // Fade smoothly only in far SE mist (s < 0.06) and deep INSIDE stone Boathouse walls (s > 0.94)
-          const edgeFade = Math.min(b.s / 0.06, (1.0 - b.s) / 0.06, 1.0);
+          // Fade only in far East mist (s < 0.05) and 25m+ deep INSIDE stone Boathouse walls (s > 0.94 => x < 177)
+          const edgeFade = Math.min(b.s / 0.05, (1.0 - b.s) / 0.06, 1.0);
           const sc = b.baseScale * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
           b.root.scale.setScalar(sc);
 
@@ -6726,10 +6769,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         }
 
         // Update 2 moored First-Year boats inside Underground Harbour
-        const harbourLumos = clock >= waveStart && clock < (waveStart + 9.0);
         for (const hb of harbourMooredBoats) {
-          const target = harbourLumos ? 1.22 : 0.78;
-          if (!reflecting) hb.intensity += (target - hb.intensity) * Math.min(1.0, dt * 3.0);
+          const target = lumosLit ? 2.10 : 0.36;
+          if (!reflecting) hb.intensity += (target - hb.intensity) * Math.min(1.0, dt * 3.2);
           const bob = 0.05 + Math.sin(clock * 1.25 + hb.ms.idx * 2.1) * 0.032;
           const roll = Math.sin(clock * 0.95 + hb.ms.idx * 1.7) * 0.036;
           hb.root.position.y = bob;
@@ -6876,12 +6918,14 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         window.__HOGWARTS_UI__?.toast('✦ 恭喜发现霍格沃茨全部魔法秘密！城堡庆典烟花秀为你绽放！');
       };
       const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
-        onLumos(clock, camPos) {
+        onLumos(clock, camPos, isOn) {
           if (boathouse.isNear(camPos)) {
-            boathouse.triggerLumos(clock);
-            notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
-            window.__HOGWARTS_UI__?.toast('✦ Lumos · 黑湖新生提灯小船与港湾火盆依次亮起！');
-            return true;
+            boathouse.triggerLumos(clock, isOn);
+            if (isOn) {
+              notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Lumos · 黑湖新生提灯小船与港湾火盆依次亮起！');
+              return true;
+            }
           }
           return false;
         },
