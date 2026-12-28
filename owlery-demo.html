@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>猫头鹰棚 · 海德薇与霍格沃茨火漆信 3D 预览</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070d1c; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; color: #e8eef8; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; top: 18px; left: 20px; z-index: 10;
+      background: rgba(10, 15, 28, 0.74);
+      border: 1px solid rgba(232, 196, 122, 0.30);
+      border-radius: 12px; padding: 12px 16px;
+      backdrop-filter: blur(10px); max-width: 350px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .hud h1 { font-size: 15px; font-weight: 600; color: #f6dca0; letter-spacing: 0.04em; margin-bottom: 4px; }
+    .hud p { font-size: 12px; color: rgba(224, 232, 246, 0.80); line-height: 1.55; }
+    .controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      background: rgba(10, 15, 28, 0.78);
+      border: 1px solid rgba(232, 196, 122, 0.30);
+      border-radius: 999px; padding: 8px 14px;
+      backdrop-filter: blur(10px);
+    }
+    .btn {
+      appearance: none; border: 1px solid rgba(232, 196, 122, 0.30);
+      background: rgba(255, 255, 255, 0.05); color: #f2e8cf;
+      font-size: 12px; padding: 6px 13px; border-radius: 999px;
+      cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(238, 194, 102, 0.22); border-color: rgba(246, 210, 126, 0.78); }
+    .btn.active { background: rgba(238, 194, 102, 0.28); border-color: rgba(248, 214, 128, 0.85); color: #fff8e4; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h1>✦ 猫头鹰棚 · 海德薇与霍格沃茨火漆信</h1>
+    <p>两段关节柔性展翼（扇翅→静谧滑翔交替）、雪鸮斑点羽纹月光着色器，爪间紧握带绯红火漆印的霍格沃茨录取信。可拖拽旋转或切换海德薇近景特写。</p>
+  </div>
+
+  <div class="controls">
+    <button class="btn active" id="btnOverview">猫头鹰塔全景</button>
+    <button class="btn" id="btnFollow">跟随海德薇特写</button>
+    <button class="btn" id="btnLeviosa">✦ 漂浮信件旋舞 (模拟 V 键)</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from './vendor/three.module.min.js';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x091224, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 300);
+    camera.position.set(0, 13.5, 22);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 10.5, 0);
+    controls.enableDamping = true;
+    controls.minDistance = 2.8;
+    controls.maxDistance = 42;
+    controls.update();
+
+    // Moonlit lighting
+    scene.add(new THREE.AmbientLight(0x6e8ab8, 0.72));
+    const moonLight = new THREE.DirectionalLight(0xcbe0ff, 1.45);
+    moonLight.position.set(-18, 28, 16);
+    scene.add(moonLight);
+    const warmTowerLight = new THREE.PointLight(0xffb85c, 2.2, 26);
+    warmTowerLight.position.set(0, 9.5, 0);
+    scene.add(warmTowerLight);
+
+    // -------------------------------------------------------------------------
+    // 1. Starry Night Sky + Moon
+    // -------------------------------------------------------------------------
+    scene.add(new THREE.Mesh(
+      new THREE.SphereGeometry(160, 28, 20),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false,
+        vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec3 vP;
+          void main(){
+            vec3 d = normalize(vP);
+            vec3 col = mix(vec3(0.075,0.125,0.23), vec3(0.02,0.038,0.092), pow(clamp(d.y,0.0,1.0), 0.65));
+            vec3 mDir = normalize(vec3(-0.42, 0.44, -0.79));
+            float md = max(0.0, dot(d, mDir));
+            col += vec3(0.28,0.36,0.52) * pow(md, 22.0) * 0.42;
+            col += vec3(0.95,0.93,0.85) * smoothstep(0.9985, 0.9993, md);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      })
+    ));
+
+    const STAR_N = 600;
+    const sPos = new Float32Array(STAR_N * 3);
+    for (let i = 0; i < STAR_N; i++) {
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(0.05 + Math.random() * 0.95);
+      sPos[i * 3] = 135 * Math.sin(ph) * Math.cos(th);
+      sPos[i * 3 + 1] = 135 * Math.cos(ph);
+      sPos[i * 3 + 2] = 135 * Math.sin(ph) * Math.sin(th);
+    }
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+    scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xd8e8ff, size: 0.55, transparent: true, opacity: 0.72 })));
+
+    // -------------------------------------------------------------------------
+    // 2. Gothic Owlery Stone Tower Silhouette
+    // -------------------------------------------------------------------------
+    const tower = new THREE.Group();
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x263145, roughness: 0.9, metalness: 0.05 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1a2234, roughness: 0.82 });
+
+    const baseCyl = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.9, 10, 16), stoneMat);
+    baseCyl.position.y = 4.2;
+    tower.add(baseCyl);
+
+    // Open arched Owlery perch gallery (8 stone pillars supporting conical roof)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 3.6, 8), stoneMat);
+      pil.position.set(Math.cos(a) * 4.1, 10.8, Math.sin(a) * 4.1);
+      tower.add(pil);
+    }
+    const warmCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.2, 3.2, 3.0, 14),
+      new THREE.MeshBasicMaterial({ color: 0xd99b4e, transparent: true, opacity: 0.24 })
+    );
+    warmCore.position.y = 10.6;
+    tower.add(warmCore);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.1, 6.2, 16), roofMat);
+    roof.position.y = 15.6;
+    tower.add(roof);
+    scene.add(tower);
+
+    // -------------------------------------------------------------------------
+    // 3. High-Res Hogwarts Acceptance Letter Texture (Emerald Ink + Crimson Wax Seal!)
+    // -------------------------------------------------------------------------
+    function createHogwartsLetterTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 320;
+      const ctx = c.getContext('2d');
+
+      // Aged cream parchment envelope
+      const grad = ctx.createLinearGradient(0, 0, 512, 320);
+      grad.addColorStop(0, '#efe1be');
+      grad.addColorStop(0.5, '#f6ebd0');
+      grad.addColorStop(1, '#e4d1a3');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 320);
+
+      // Subtle paper border & envelope flap crease
+      ctx.strokeStyle = 'rgba(130, 96, 52, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, 492, 300);
+
+      ctx.fillStyle = 'rgba(182, 152, 98, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(10, 10);
+      ctx.lineTo(256, 172);
+      ctx.lineTo(502, 10);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(124, 88, 44, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(10, 10);
+      ctx.lineTo(256, 172);
+      ctx.lineTo(502, 10);
+      ctx.stroke();
+
+      // Iconic Emerald-Green Ink handwritten address lines (Book Canon!)
+      ctx.fillStyle = '#145a32';
+      ctx.font = 'italic 600 22px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Mr. H. Potter', 256, 224);
+      ctx.font = 'italic 17px Georgia, serif';
+      ctx.fillText('Hogwarts School of Witchcraft', 256, 256);
+      ctx.fillText('and Wizardry', 256, 282);
+
+      // Embossed Crimson Hogwarts Wax Seal right at the flap apex!
+      ctx.save();
+      ctx.translate(256, 166);
+      ctx.shadowColor = 'rgba(60, 8, 8, 0.45)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#8e1418';
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#c42b2e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f2c86b';
+      ctx.font = 'bold 26px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('H', 0, 1);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+    const letterTex = createHogwartsLetterTexture();
+    const letterMat = new THREE.MeshStandardMaterial({
+      map: letterTex,
+      roughness: 0.72,
+      metalness: 0.05,
+      emissive: new THREE.Color(0x3a2c16),
+      emissiveIntensity: 0.35,
+      side: THREE.DoubleSide,
+    });
+
+    // -------------------------------------------------------------------------
+    // 4. Sculpted Seamless 3D Snowy Owl (Hedwig) & Tawny Owl Builder
+    //    - Single continuous 24x8 cambered airfoil wing per side with VERTEX-SHADER
+    //      aerodynamic flex (ZERO joint seams, ZERO stair-stepped edges!)
+    //    - Smooth scalloped primary feather tips via alpha-tested plumage shader
+    //    - Smooth fanned tail + recessed owl facial disc + talons gripping Hogwarts letter
+    // -------------------------------------------------------------------------
+    function makePlumageMat(isSnowy, isWing = false) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uBase: { value: new THREE.Color(isSnowy ? 0xf2f4f8 : 0x8b684a) },
+          uFleck: { value: new THREE.Color(isSnowy ? 0x3b4456 : 0x3a2618) },
+          uFleckAmt: { value: isSnowy ? 0.22 : 0.42 },
+          uMoonDir: { value: new THREE.Vector3(-0.45, 0.72, 0.52).normalize() },
+          uFlapA: { value: 0.0 },
+          uFlapB: { value: 0.0 },
+          uIsWing: { value: isWing ? 1.0 : 0.0 },
+        },
+        side: THREE.DoubleSide,
+        vertexShader: `
+          uniform float uFlapA;
+          uniform float uFlapB;
+          uniform float uIsWing;
+          varying vec3 vN;
+          varying vec3 vW;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            vec3 n = normal;
+            if (uIsWing > 0.5) {
+              // Seamless continuous wing-flex deformation along span u (0 = shoulder, 1 = wingtip)
+              float u = uv.x;
+              float bend = u * uFlapA * 0.62 + u * u * uFlapB * 0.48;
+              p.y += bend;
+              // Subtle aerodynamic feather twist along trailing edge during downstroke
+              p.y -= (uv.y - 0.3) * u * uFlapA * 0.14;
+              // Gently tuck span inward as wing raises/lowers to preserve arc length
+              p.x *= (1.0 - min(0.22, bend * bend * 0.16));
+            }
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * n);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uBase;
+          uniform vec3 uFleck;
+          uniform float uFleckAmt;
+          uniform vec3 uMoonDir;
+          uniform float uIsWing;
+          varying vec3 vN;
+          varying vec3 vW;
+          varying vec2 vUv;
+
+          void main() {
+            if (uIsWing > 0.5) {
+              // Smoothly sculpted organic owl wing silhouette + subtle scalloped primary feather tips!
+              float u = vUv.x;
+              float v = vUv.y; // 0 = leading edge, 1 = trailing edge
+              // Natural rounded owl wingtip envelope
+              float leadEdge = 0.04 + pow(u, 2.6) * 0.34;
+              float trailEdge = 0.96 - pow(max(0.0, u - 0.55) / 0.45, 2.1) * 0.42;
+              // Delicate primary feather slots near outer wingtip (u > 0.72)
+              float slot = smoothstep(0.70, 0.96, u) * sin(v * 34.0) * 0.055;
+              if (v < leadEdge || v > trailEdge + slot) discard;
+            }
+
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.2);
+
+            // Soft layered owl plumage barring flecks + feather barb striation
+            float row = sin(vUv.y * 34.0) * 0.5 + 0.5;
+            float colWave = sin(vUv.x * 22.0 + floor(vUv.y * 10.0) * 2.1) * 0.5 + 0.5;
+            float fleck = smoothstep(0.68, 0.90, row * colWave) * uFleckAmt;
+            float barb = uIsWing > 0.5 ? (sin(vUv.x * 95.0) * 0.03) : 0.0;
+
+            vec3 feather = mix(uBase, uFleck, fleck) + barb;
+            vec3 lit = feather * (0.50 + 0.66 * ndl)
+                     + vec3(0.72, 0.86, 1.05) * rim * 0.36
+                     + vec3(0.95, 0.76, 0.44) * max(0.0, -N.y) * 0.18;
+            gl_FragColor = vec4(lit, 1.0);
+          }
+        `,
+      });
+    }
+
+    const snowyBodyMat = makePlumageMat(true, false);
+    const tawnyBodyMat = makePlumageMat(false, false);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf4a825 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0b0c10 });
+    const eyeRingMat = new THREE.MeshStandardMaterial({ color: 0x2d3340, roughness: 0.8 });
+    const beakMat = new THREE.MeshStandardMaterial({ color: 0x1e2128, roughness: 0.45 });
+
+    // Single seamless 24x8 curved cambered airfoil wing (1.42m span per wing!)
+    function buildSeamlessWingGeo() {
+      const segX = 24, segZ = 8;
+      const pos = [], nor = [], uv = [], idx = [];
+      const span = 1.42;
+      for (let j = 0; j <= segZ; j++) {
+        const v = j / segZ; // 0 = leading edge, 1 = trailing edge
+        for (let i = 0; i <= segX; i++) {
+          const u = i / segX; // 0 = shoulder, 1 = wingtip
+          const x = u * span;
+          const chord = 0.56 * (1.0 - 0.15 * u) * Math.sin(Math.pow(1.0 - u * 0.82, 0.55) * Math.PI * 0.5);
+          const sweep = Math.sin(u * Math.PI * 0.65) * 0.08 - u * u * 0.36;
+          const z = (0.34 - v) * chord + sweep;
+          const camber = Math.sin(v * Math.PI) * 0.072 * (1.0 - u * 0.55);
+          const y = camber + Math.sin(u * Math.PI * 0.5) * 0.04;
+          pos.push(x, y, z);
+          nor.push(0, 1, 0);
+          uv.push(u, v);
+        }
+      }
+      for (let j = 0; j < segZ; j++) {
+        for (let i = 0; i < segX; i++) {
+          const a = j * (segX + 1) + i;
+          const b = a + 1;
+          const c = a + (segX + 1);
+          const d = c + 1;
+          idx.push(a, c, b, b, c, d);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Smooth curved fanned tail geometry (no boxy sawtooth)
+    function buildSmoothTailGeo() {
+      const segU = 12, segV = 4;
+      const pos = [], nor = [], uv = [], idx = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV; // 0 = base, 1 = tip
+        const len = v * 0.54;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU; // 0..1 across fan
+          const ang = (u - 0.5) * 0.92;
+          const r = len * (0.86 + 0.14 * Math.sin(u * Math.PI));
+          const x = Math.sin(ang) * (0.10 + r);
+          const z = -Math.cos(ang) * r;
+          const y = -Math.sin(v * Math.PI) * 0.025;
+          pos.push(x, y, z);
+          nor.push(0, 1, 0);
+          uv.push(u, v);
+        }
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * (segU + 1) + i;
+          const b = a + 1;
+          const c = a + (segU + 1);
+          const d = c + 1;
+          idx.push(a, b, d, a, d, c);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const seamlessWingGeo = buildSeamlessWingGeo();
+    const smoothTailGeo = buildSmoothTailGeo();
+
+    function createArticulatedOwl(isSnowy, carryLetter) {
+      const bodyMat = isSnowy ? snowyBodyMat : tawnyBodyMat;
+      const wingMat = makePlumageMat(isSnowy, true);
+      const root = new THREE.Group();
+
+      // 1. Streamlined feathered owl body + neck blend (+Z forward)
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 14), bodyMat);
+      body.scale.set(0.92, 0.80, 1.72);
+      root.add(body);
+
+      // 2. Owl head with recessed facial disc & dark eye rims
+      const head = new THREE.Group();
+      head.position.set(0, 0.07, 0.36);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 14), bodyMat);
+      skull.scale.set(1.06, 0.92, 0.96);
+      head.add(skull);
+
+      for (const side of [-1, 1]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 16), eyeRingMat);
+        rim.position.set(side * 0.068, 0.015, 0.148);
+        rim.rotation.y = side * 0.32;
+        head.add(rim);
+
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), eyeMat);
+        eye.position.set(side * 0.068, 0.015, 0.140);
+        head.add(eye);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 8), pupilMat);
+        pupil.position.set(side * 0.068, 0.015, 0.160);
+        head.add(pupil);
+      }
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.072, 8), beakMat);
+      beak.rotation.x = Math.PI * 0.58;
+      beak.position.set(0, -0.028, 0.178);
+      head.add(beak);
+      root.add(head);
+
+      // 3. Smooth fanned tail
+      const tail = new THREE.Mesh(smoothTailGeo, bodyMat);
+      tail.position.set(0, -0.01, -0.34);
+      root.add(tail);
+
+      // 4. Seamless Left & Right Wings (flex smoothly in vertex shader — zero gaps!)
+      const wingR = new THREE.Mesh(seamlessWingGeo, wingMat);
+      wingR.position.set(0.10, 0.04, 0.10);
+      root.add(wingR);
+
+      const wingL = new THREE.Mesh(seamlessWingGeo, wingMat);
+      wingL.scale.x = -1;
+      wingL.position.set(-0.10, 0.04, 0.10);
+      root.add(wingL);
+
+      // 5. Hogwarts Acceptance Letter gripped visibly in talons!
+      if (carryLetter) {
+        const env = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.20), letterMat);
+        env.position.set(0, -0.26, 0.04);
+        env.rotation.x = Math.PI * 0.22;
+        root.add(env);
+      }
+
+      return { root, head, tail, wingMat };
+    }
+
+    // Spawn 5 owls circling the Owlery (Hedwig hero snowy owl + 2 snowy + 2 tawny owls)
+    const OWL_SPECS = [
+      { isSnowy: true, letter: true, rx: 10.5, rz: 8.5, yBase: 12.2, speed: 0.42, phase: 0.3, scale: 1.35 },  // Hedwig!
+      { isSnowy: true, letter: true, rx: 13.5, rz: 10.5, yBase: 14.5, speed: -0.34, phase: 2.2, scale: 1.15 },
+      { isSnowy: false, letter: true, rx: 8.5, rz: 7.5, yBase: 10.8, speed: 0.48, phase: 4.1, scale: 1.10 },
+      { isSnowy: true, letter: false, rx: 15.0, rz: 12.0, yBase: 16.0, speed: 0.30, phase: 5.2, scale: 1.05 },
+      { isSnowy: false, letter: false, rx: 11.5, rz: 9.5, yBase: 13.4, speed: -0.38, phase: 1.3, scale: 1.12 },
+    ];
+
+    const owls = OWL_SPECS.map((sp) => {
+      const o = createArticulatedOwl(sp.isSnowy, sp.letter);
+      o.root.scale.setScalar(sp.scale);
+      scene.add(o.root);
+      return { ...o, sp };
+    });
+
+    // -------------------------------------------------------------------------
+    // 5. Gently Swirling Hogwarts Acceptance Letters (with Leviosa boost!)
+    // -------------------------------------------------------------------------
+    const letters = [];
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.24), letterMat);
+      scene.add(m);
+      letters.push({
+        mesh: m,
+        rad: 5.5 + Math.random() * 5.5,
+        ang: (i / 12) * Math.PI * 2,
+        speed: 0.22 + Math.random() * 0.25,
+        yOff: Math.random() * 9.0,
+        tumble: Math.random() * Math.PI * 2,
+      });
+    }
+
+    let followHedwig = false;
+    let leviosaEnd = 0;
+    let leviosaBoost = 0;
+    const btnOverview = document.getElementById('btnOverview');
+    const btnFollow = document.getElementById('btnFollow');
+
+    btnOverview.onclick = () => {
+      followHedwig = false;
+      btnOverview.classList.add('active');
+      btnFollow.classList.remove('active');
+      camera.position.set(0, 13.5, 22);
+      controls.target.set(0, 10.5, 0);
+    };
+    btnFollow.onclick = () => {
+      followHedwig = true;
+      btnFollow.classList.add('active');
+      btnOverview.classList.remove('active');
+    };
+    document.getElementById('btnLeviosa').onclick = () => {
+      leviosaEnd = clockTime + 4.5;
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function evalOwlPos(sp, t) {
+      const a = t * sp.speed + sp.phase;
+      return new THREE.Vector3(
+        Math.cos(a) * sp.rx,
+        sp.yBase + Math.sin(a * 2.0 + sp.phase) * 1.4,
+        Math.sin(a) * sp.rz
+      );
+    }
+
+    let clockTime = 0;
+    let last = performance.now();
+    const tmpNext = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      clockTime += dt;
+
+      const levTarget = clockTime < leviosaEnd ? 1.0 : 0.0;
+      leviosaBoost += (levTarget - leviosaBoost) * 0.08;
+
+      for (const o of owls) {
+        const p0 = evalOwlPos(o.sp, clockTime);
+        const p1 = evalOwlPos(o.sp, clockTime + 0.05);
+        o.root.position.copy(p0);
+        o.root.lookAt(p1);
+        // Natural bank into turn
+        o.root.rotateZ(o.sp.speed > 0 ? 0.24 : -0.24);
+
+        // Seamless continuous vertex-shader wingbeat -> wide-winged silent glide!
+        const cycle = (clockTime * 0.55 + o.sp.phase) % 3.2;
+        const isFlapping = cycle < 1.65;
+        const flapEnv = isFlapping ? Math.sin((cycle / 1.65) * Math.PI) : 0.0;
+        const beat = Math.sin(clockTime * 6.4 + o.sp.phase * 2.0);
+        const outerLag = Math.sin(clockTime * 6.4 + o.sp.phase * 2.0 - 0.65);
+
+        o.wingMat.uniforms.uFlapA.value = 0.05 + beat * 0.72 * flapEnv;
+        o.wingMat.uniforms.uFlapB.value = -0.08 + outerLag * 0.62 * flapEnv;
+        o.tail.rotation.x = Math.sin(clockTime * 2.1 + o.sp.phase) * 0.08;
+      }
+
+      // Update swirling Hogwarts acceptance letters
+      for (const l of letters) {
+        l.ang += dt * l.speed * (1.0 + leviosaBoost * 2.2);
+        const y = 7.5 + ((10.5 - ((clockTime * (0.42 - leviosaBoost * 0.75) + l.yOff) % 9.5) + 9.5) % 9.5);
+        l.mesh.position.set(Math.cos(l.ang) * l.rad, y, Math.sin(l.ang) * l.rad);
+        l.mesh.rotation.set(
+          Math.sin(clockTime * 1.4 + l.tumble) * 0.45,
+          l.ang + Math.PI * 0.5,
+          Math.cos(clockTime * 1.1 + l.tumble) * 0.35
+        );
+      }
+
+      if (followHedwig) {
+        const hp = owls[0].root.position;
+        const hAhead = evalOwlPos(owls[0].sp, clockTime + 0.12);
+        const fwd = hAhead.clone().sub(hp).normalize();
+        const side = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+        controls.target.lerp(hp, 0.14);
+        // Hero front-3/4 slightly-below angle so BOTH face/sweeping wings AND crimson-wax-seal letter are clearly visible!
+        const desired = hp.clone()
+          .addScaledVector(fwd, 2.4)
+          .addScaledVector(side, 2.3)
+          .add(new THREE.Vector3(0, -0.55, 0));
+        camera.position.lerp(desired, 0.08);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

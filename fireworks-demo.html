@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>霍格沃茨月夜烟花 · 写实垂柳与魔法窜天猴预览</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #050912; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; color: #e8eef8; }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+    .hud {
+      position: fixed; top: 18px; left: 20px; z-index: 10;
+      background: rgba(9, 13, 24, 0.72);
+      border: 1px solid rgba(232, 196, 122, 0.28);
+      border-radius: 12px; padding: 12px 16px;
+      backdrop-filter: blur(10px); max-width: 345px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .hud h1 { font-size: 15px; font-weight: 600; color: #f6dca0; letter-spacing: 0.04em; margin-bottom: 4px; }
+    .hud p { font-size: 12px; color: rgba(224, 232, 246, 0.78); line-height: 1.55; }
+    .controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      background: rgba(9, 13, 24, 0.78);
+      border: 1px solid rgba(232, 196, 122, 0.28);
+      border-radius: 999px; padding: 8px 14px;
+      backdrop-filter: blur(10px);
+    }
+    .btn {
+      appearance: none; border: 1px solid rgba(232, 196, 122, 0.28);
+      background: rgba(255, 255, 255, 0.04); color: #f2e8cf;
+      font-size: 12px; padding: 6px 13px; border-radius: 999px;
+      cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(238, 194, 102, 0.20); border-color: rgba(246, 210, 126, 0.72); }
+    .btn.primary {
+      background: linear-gradient(135deg, rgba(214, 146, 54, 0.52), rgba(234, 186, 86, 0.42));
+      border-color: rgba(248, 214, 128, 0.85); color: #fff8e4; font-weight: 600;
+    }
+    .btn.active { background: rgba(238, 194, 102, 0.26); border-color: rgba(246, 210, 126, 0.82); }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h1>✦ 霍格沃茨月夜烟花 · 写实预览</h1>
+    <p>自带三层高斯辉光的弯曲垂柳金锦、四学院礼花、精修魔法窜天猴，以及黑湖水面彩色波光倒影。点击夜空任意处可发射。</p>
+  </div>
+
+  <div class="controls">
+    <button class="btn primary" id="btnFinale">✦ 城堡庆典齐射</button>
+    <button class="btn active" id="btnAuto">舒缓轮播：开</button>
+    <button class="btn" id="btnGryf">🦁 格兰芬多</button>
+    <button class="btn" id="btnSlyth">🐍 斯莱特林</button>
+    <button class="btn" id="btnRaven">🦅 拉文克劳</button>
+    <button class="btn" id="btnHuff">🦡 赫奇帕奇</button>
+    <button class="btn" id="btnWillow">垂柳金锦</button>
+    <button class="btn" id="btnRocket">魔法窜天猴</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from './vendor/three.module.min.js';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x070c18, 0.0028);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 600);
+    camera.position.set(0, 11, 92);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 14, -24);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 30;
+    controls.maxDistance = 150;
+    controls.update();
+
+    const clockUniform = { value: 0 };
+
+    // -------------------------------------------------------------------------
+    // 1. Calm Moonlit Hogwarts Sky + Crisp Stars
+    // -------------------------------------------------------------------------
+    scene.add(new THREE.Mesh(
+      new THREE.SphereGeometry(280, 32, 24),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `varying vec3 vPos; void main(){ vPos=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec3 vPos;
+          void main() {
+            vec3 d = normalize(vPos);
+            float h = clamp(d.y, 0.0, 1.0);
+            vec3 col = mix(vec3(0.06, 0.105, 0.20), vec3(0.016, 0.030, 0.075), pow(h, 0.65));
+            vec3 moonDir = normalize(vec3(-0.34, 0.38, -0.86));
+            float md = max(0.0, dot(d, moonDir));
+            col += vec3(0.24, 0.32, 0.46) * pow(md, 28.0) * 0.36;
+            col += vec3(0.95, 0.93, 0.85) * smoothstep(0.9989, 0.9995, md);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      })
+    ));
+
+    const STAR_N = 850;
+    const starPos = new Float32Array(STAR_N * 3);
+    const starSz = new Float32Array(STAR_N);
+    for (let i = 0; i < STAR_N; i++) {
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(0.08 + Math.random() * 0.92);
+      const r = 225;
+      starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+      starPos[i * 3 + 1] = r * Math.cos(ph);
+      starPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+      starSz[i] = 0.8 + Math.random() * 1.6;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSz, 1));
+    scene.add(new THREE.Points(starGeo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute float aSize; void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize; }`,
+      fragmentShader: `void main(){ vec2 q=gl_PointCoord-0.5; float m=exp(-dot(q,q)*24.0); if(m<0.02)discard; gl_FragColor=vec4(vec3(0.84,0.90,1.0)*m*0.58,m*0.58); }`,
+    })));
+
+    // -------------------------------------------------------------------------
+    // 2. Hogwarts Castle Silhouette (lower, well-proportioned so fireworks soar above!)
+    // -------------------------------------------------------------------------
+    const castleGroup = new THREE.Group();
+    castleGroup.position.set(0, 0, -28);
+    const stoneMat = new THREE.MeshBasicMaterial({ color: 0x090f1d });
+    const roofMat = new THREE.MeshBasicMaterial({ color: 0x0d1628 });
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xeeb95c });
+
+    function addTower(x, y, z, r, h, roofH) {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, h, 10), stoneMat);
+      body.position.set(x, y + h * 0.5, z);
+      castleGroup.add(body);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 1.18, roofH, 10), roofMat);
+      roof.position.set(x, y + h + roofH * 0.5, z);
+      castleGroup.add(roof);
+      for (let w = 0; w < 3; w++) {
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(r * 0.30, h * 0.11), winMat);
+        win.position.set(x + (w - 1) * r * 0.44, y + h * (0.45 + (w % 2) * 0.22), z + r * 1.04);
+        castleGroup.add(win);
+      }
+    }
+    const cliff = new THREE.Mesh(new THREE.ConeGeometry(28, 10, 9), stoneMat);
+    cliff.scale.set(1.65, 1.0, 0.7);
+    cliff.position.set(0, 3.5, 0);
+    castleGroup.add(cliff);
+
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(19, 8.5, 8), stoneMat);
+    hall.position.set(-9, 10.5, 2);
+    castleGroup.add(hall);
+    for (let i = 0; i < 6; i++) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 2.9), winMat);
+      win.position.set(-16.5 + i * 3.0, 10.8, 6.1);
+      castleGroup.add(win);
+    }
+    addTower(3.5, 7, 0, 4.2, 16, 10);
+    addTower(-19, 6, -2, 2.8, 12, 7.5);
+    addTower(13.5, 6, -3, 3.1, 19, 10.5);
+    addTower(21, 5.5, 1, 2.3, 10, 6.5);
+    addTower(-5.5, 8, -4, 2.2, 11.5, 7);
+    castleGroup.scale.setScalar(0.72);
+    scene.add(castleGroup);
+
+    // Glassy dark Black Lake surface (translucent so reflected firework glow shimmers right through!)
+    const lakeGeo = new THREE.PlaneGeometry(380, 280, 1, 1);
+    lakeGeo.rotateX(-Math.PI * 0.5);
+    const lake = new THREE.Mesh(lakeGeo, new THREE.ShaderMaterial({
+      uniforms: { uTime: clockUniform },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec3 vW; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec3 vW;
+        void main() {
+          float rip = sin(vW.x * 0.36 + uTime * 1.4) * cos(vW.z * 0.46 - uTime * 1.1) * 0.5 + 0.5;
+          vec3 col = mix(vec3(0.018, 0.036, 0.082), vec3(0.045, 0.082, 0.165), rip * 0.45);
+          gl_FragColor = vec4(col, 0.58);
+        }
+      `,
+    }));
+    lake.renderOrder = 2;
+    scene.add(lake);
+
+    // -------------------------------------------------------------------------
+    // 3. True Luminous Soft-Glow Curved Ribbon + Gaussian Bloom Particle Engine!
+    //    Uses real screen-width tapered quad ribbons (NO 1px WebGL LineSegments!)
+    //    + lush 3-layer Gaussian glow shader (white-hot core + rich color halo + soft bloom)
+    // -------------------------------------------------------------------------
+    const MAX_SPARKS = 780;
+    const HIST = 10; // 10 curved trail nodes per spark -> silky drooping Brocade Willow arcs!
+    const RIBBON_VERTS = MAX_SPARKS * HIST * 2;
+    const RIBBON_TRIS = MAX_SPARKS * (HIST - 1) * 2;
+
+    const rPos = new Float32Array(RIBBON_VERTS * 3);
+    const rRefPos = new Float32Array(RIBBON_VERTS * 3);
+    const rCol = new Float32Array(RIBBON_VERTS * 3);
+    const rAlpha = new Float32Array(RIBBON_VERTS);
+    const rV = new Float32Array(RIBBON_VERTS); // 0 = left edge, 1 = right edge of ribbon
+    const rIdx = new Uint32Array(RIBBON_TRIS * 3);
+
+    let idxPtr = 0;
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      const baseV = i * HIST * 2;
+      for (let k = 0; k < HIST; k++) {
+        rV[baseV + k * 2] = 0.0;
+        rV[baseV + k * 2 + 1] = 1.0;
+        if (k < HIST - 1) {
+          const a = baseV + k * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          rIdx[idxPtr++] = a; rIdx[idxPtr++] = b; rIdx[idxPtr++] = c;
+          rIdx[idxPtr++] = b; rIdx[idxPtr++] = d; rIdx[idxPtr++] = c;
+        }
+      }
+    }
+
+    function createGlowRibbonMesh(posArr, isReflection) {
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(posArr, 3);
+      const colAttr = new THREE.BufferAttribute(rCol, 3);
+      const alAttr = new THREE.BufferAttribute(rAlpha, 1);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('aColor', colAttr);
+      geo.setAttribute('aAlpha', alAttr);
+      geo.setAttribute('aV', new THREE.BufferAttribute(rV, 1));
+      geo.setIndex(new THREE.BufferAttribute(rIdx, 1));
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uRefl: { value: isReflection ? 1.0 : 0.0 } },
+        transparent: true,
+        depthWrite: false,
+        depthTest: !isReflection,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aAlpha;
+          attribute float aV;
+          varying vec3 vCol;
+          varying float vAlpha;
+          varying float vV;
+          void main() {
+            vCol = aColor;
+            vAlpha = aAlpha;
+            vV = aV;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uRefl;
+          varying vec3 vCol;
+          varying float vAlpha;
+          varying float vV;
+          void main() {
+            if (vAlpha < 0.008) discard;
+            float edgeDist = abs(vV - 0.5) * 2.0;
+            // Razor-bright incandescent center + silky colored bloom sheath!
+            float core = exp(-edgeDist * edgeDist * 14.0);
+            float halo = exp(-edgeDist * edgeDist * 2.8) * 0.70;
+            vec3 c = mix(vCol, vec3(1.0, 0.98, 0.90), core * 0.68);
+            float a = clamp((core * 0.95 + halo * 0.68) * vAlpha * (uRefl > 0.5 ? 0.58 : 1.0), 0.0, 0.92);
+            if (a < 0.008) discard;
+            gl_FragColor = vec4(c * a * 1.38, a);
+          }
+        `,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = isReflection ? 3 : 9;
+      scene.add(mesh);
+      return { posAttr, colAttr, alAttr };
+    }
+
+    const skyRibbons = createGlowRibbonMesh(rPos, false);
+    const reflRibbons = createGlowRibbonMesh(rRefPos, true);
+
+    // Glowing star-tip layer (lush 3-layer Gaussian bloom around every leading ember!)
+    const tipPos = new Float32Array(MAX_SPARKS * 3);
+    const tipRefPos = new Float32Array(MAX_SPARKS * 3);
+    const tipCol = new Float32Array(MAX_SPARKS * 3);
+    const tipAlpha = new Float32Array(MAX_SPARKS);
+    const tipSize = new Float32Array(MAX_SPARKS);
+
+    const MAX_MICRO = 1500;
+    const mPos = new Float32Array(MAX_MICRO * 3);
+    const mRefPos = new Float32Array(MAX_MICRO * 3);
+    const mCol = new Float32Array(MAX_MICRO * 3);
+    const mAlpha = new Float32Array(MAX_MICRO);
+    const mSize = new Float32Array(MAX_MICRO);
+    const mVX = new Float32Array(MAX_MICRO);
+    const mVY = new Float32Array(MAX_MICRO);
+    const mVZ = new Float32Array(MAX_MICRO);
+    const mAge = new Float32Array(MAX_MICRO);
+    const mLife = new Float32Array(MAX_MICRO);
+    const mAlive = new Uint8Array(MAX_MICRO);
+    let microCursor = 0;
+
+    function spawnMicro(x, y, z, vx, vy, vz, r, g, b, life, sz = 0.85) {
+      const i = microCursor;
+      microCursor = (microCursor + 1) % MAX_MICRO;
+      mPos[i * 3] = x; mPos[i * 3 + 1] = y; mPos[i * 3 + 2] = z;
+      mRefPos[i * 3] = x; mRefPos[i * 3 + 1] = -Math.max(0.2, y); mRefPos[i * 3 + 2] = z;
+      mVX[i] = vx; mVY[i] = vy; mVZ[i] = vz;
+      mCol[i * 3] = r; mCol[i * 3 + 1] = g; mCol[i * 3 + 2] = b;
+      mSize[i] = sz;
+      mAge[i] = 0;
+      mLife[i] = life;
+      mAlive[i] = 1;
+    }
+
+    function createBloomPointLayer(posArr, colArr, alArr, szArr, isReflection) {
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(posArr, 3);
+      const colAttr = new THREE.BufferAttribute(colArr, 3);
+      const alAttr = new THREE.BufferAttribute(alArr, 1);
+      const szAttr = new THREE.BufferAttribute(szArr, 1);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('aColor', colAttr);
+      geo.setAttribute('aAlpha', alAttr);
+      geo.setAttribute('aSize', szAttr);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uPixels: { value: window.innerHeight },
+          uRefl: { value: isReflection ? 1.0 : 0.0 },
+        },
+        transparent: true,
+        depthTest: !isReflection,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aAlpha;
+          attribute float aSize;
+          uniform float uPixels;
+          uniform float uRefl;
+          varying vec3 vCol;
+          varying float vAlpha;
+          void main() {
+            vCol = aColor;
+            vAlpha = aAlpha * (uRefl > 0.5 ? 0.52 : 1.0);
+            if (vAlpha < 0.01) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 1.0;
+              return;
+            }
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            float dist = max(1.0, -mv.z);
+            gl_Position = projectionMatrix * mv;
+            float sz = aSize * (uRefl > 0.5 ? 1.55 : 1.0);
+            gl_PointSize = clamp(projectionMatrix[1][1] * uPixels * sz / dist, 3.5, 34.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vCol;
+          varying float vAlpha;
+          void main() {
+            if (vAlpha < 0.01) discard;
+            vec2 q = gl_PointCoord - 0.5;
+            float r2 = dot(q, q);
+            // 3-layer photographic Gaussian bloom: white-hot core + rich color halo + wide soft glow
+            float core = exp(-r2 * 42.0);
+            float mid = exp(-r2 * 11.0) * 0.65;
+            float bloom = exp(-r2 * 3.6) * 0.24;
+            vec3 c = mix(vCol, vec3(1.0, 0.99, 0.92), core * 0.80);
+            float a = clamp((core + mid + bloom) * vAlpha, 0.0, 0.92);
+            if (a < 0.008) discard;
+            gl_FragColor = vec4(c * a * 1.28, a);
+          }
+        `,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      pts.renderOrder = isReflection ? 4 : 10;
+      scene.add(pts);
+      return { posAttr, colAttr, alAttr, szAttr, mat };
+    }
+
+    const skyTips = createBloomPointLayer(tipPos, tipCol, tipAlpha, tipSize, false);
+    const reflTips = createBloomPointLayer(tipRefPos, tipCol, tipAlpha, tipSize, true);
+    const skyMicro = createBloomPointLayer(mPos, mCol, mAlpha, mSize, false);
+    const reflMicro = createBloomPointLayer(mRefPos, mCol, mAlpha, mSize, true);
+
+    // Per-spark curved history state
+    const hX = new Float32Array(MAX_SPARKS * HIST);
+    const hY = new Float32Array(MAX_SPARKS * HIST);
+    const hZ = new Float32Array(MAX_SPARKS * HIST);
+    const sVX = new Float32Array(MAX_SPARKS);
+    const sVY = new Float32Array(MAX_SPARKS);
+    const sVZ = new Float32Array(MAX_SPARKS);
+    const sR = new Float32Array(MAX_SPARKS);
+    const sG = new Float32Array(MAX_SPARKS);
+    const sB = new Float32Array(MAX_SPARKS);
+    const sAge = new Float32Array(MAX_SPARKS);
+    const sLife = new Float32Array(MAX_SPARKS);
+    const sDrag = new Float32Array(MAX_SPARKS);
+    const sGrav = new Float32Array(MAX_SPARKS);
+    const sWidth = new Float32Array(MAX_SPARKS);
+    const sBrocade = new Uint8Array(MAX_SPARKS);
+    const sCrackle = new Uint8Array(MAX_SPARKS);
+    const sAlive = new Uint8Array(MAX_SPARKS);
+    const sSampleAcc = new Float32Array(MAX_SPARKS);
+    let sparkCursor = 0;
+
+    function spawnSpark(x, y, z, vx, vy, vz, r, g, b, life, drag, grav, width = 0.26, brocade = 0, crackle = 0) {
+      const i = sparkCursor;
+      sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+      const hb = i * HIST;
+      for (let k = 0; k < HIST; k++) {
+        hX[hb + k] = x; hY[hb + k] = y; hZ[hb + k] = z;
+      }
+      sVX[i] = vx; sVY[i] = vy; sVZ[i] = vz;
+      sR[i] = r; sG[i] = g; sB[i] = b;
+      sAge[i] = 0;
+      sLife[i] = life;
+      sDrag[i] = drag;
+      sGrav[i] = grav;
+      sWidth[i] = width;
+      sBrocade[i] = brocade;
+      sCrackle[i] = crackle;
+      sAlive[i] = 1;
+      sSampleAcc[i] = 0;
+    }
+
+    // Soft atmospheric detonation flash (sky + mirrored lake glow!)
+    const flashes = [];
+    const flashGeo = new THREE.PlaneGeometry(1, 1);
+    function spawnSmokeFlash(x, y, z, r, g, b, maxScale = 34) {
+      const makeF = (refl) => {
+        const mat = new THREE.ShaderMaterial({
+          uniforms: {
+            uCol: { value: new THREE.Vector3(r, g, b) },
+            uAlpha: { value: refl ? 0.26 : 0.45 },
+          },
+          transparent: true,
+          depthWrite: false,
+          depthTest: !refl,
+          blending: THREE.AdditiveBlending,
+          vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+          fragmentShader: `
+            uniform vec3 uCol;
+            uniform float uAlpha;
+            varying vec2 vUv;
+            void main() {
+              vec2 q = (vUv - 0.5) * 2.0;
+              float m = exp(-dot(q, q) * 4.2);
+              if (m < 0.01) discard;
+              float a = m * uAlpha;
+              gl_FragColor = vec4(uCol * a, a);
+            }
+          `,
+        });
+        const mesh = new THREE.Mesh(flashGeo, mat);
+        mesh.position.set(x, refl ? -y : y, z);
+        mesh.renderOrder = refl ? 3 : 8;
+        scene.add(mesh);
+        return { mesh, mat };
+      };
+      flashes.push({ main: makeF(false), refl: makeF(true), age: 0, dur: 0.72, maxScale });
+    }
+
+    // -------------------------------------------------------------------------
+    // 3B. Smoke-Illuminated Canon Hogwarts House Crest Projections (4 Houses)
+    //     Pure #000000 background engraved crests dissolved into burst smoke + lake reflection!
+    // -------------------------------------------------------------------------
+    const texLoader = new THREE.TextureLoader();
+    const CREST_TEXTURES = [
+      texLoader.load('./assets/crest_gryffindor.jpg'),
+      texLoader.load('./assets/crest_slytherin.jpg'),
+      texLoader.load('./assets/crest_ravenclaw.jpg'),
+      texLoader.load('./assets/crest_hufflepuff.jpg'),
+    ];
+    const crests = [];
+    const crestGeo = new THREE.PlaneGeometry(1, 1);
+
+    function spawnCrestProjection(x, y, z, houseIdx) {
+      const h = houseIdx % 4;
+      const tex = CREST_TEXTURES[h];
+      const pal = HOUSE_PALETTES[h];
+      const tint = new THREE.Vector3(
+        pal.outer[0] * 0.55 + pal.inner[0] * 0.45,
+        pal.outer[1] * 0.55 + pal.inner[1] * 0.45,
+        pal.outer[2] * 0.55 + pal.inner[2] * 0.45
+      );
+      const makeCrestMesh = (refl) => {
+        const mat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTex: { value: tex },
+            uTint: { value: tint },
+            uAlpha: { value: 0.0 },
+            uDissolve: { value: 0.0 },
+            uTime: clockUniform,
+            uRefl: { value: refl ? 1.0 : 0.0 },
+          },
+          transparent: true,
+          depthWrite: false,
+          depthTest: !refl,
+          blending: THREE.AdditiveBlending,
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uTex;
+            uniform vec3 uTint;
+            uniform float uAlpha;
+            uniform float uDissolve;
+            uniform float uTime;
+            uniform float uRefl;
+            varying vec2 vUv;
+
+            float hash2(vec2 p) {
+              p = fract(p * vec2(127.1, 311.7));
+              p += dot(p, p + 34.5);
+              return fract(p.x * p.y);
+            }
+            float noise2(vec2 x) {
+              vec2 i = floor(x);
+              vec2 f = fract(x);
+              f = f * f * (3.0 - 2.0 * f);
+              return mix(
+                mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+                mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x),
+                f.y
+              );
+            }
+            float lumAt(vec2 uv) {
+              vec3 c = texture2D(uTex, uv).rgb;
+              return dot(c, vec3(0.299, 0.587, 0.114));
+            }
+
+            void main() {
+              if (uAlpha < 0.006) discard;
+              vec2 uv = uRefl > 0.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv;
+              if (uRefl > 0.5) {
+                uv.x += sin(vUv.y * 28.0 + uTime * 3.8) * 0.014;
+              }
+
+              // Wider-step high-threshold Sobel -> clean, minimal primary silhouette lines (filters out fine cross-hatching!)
+              float px = 0.0042;
+              float tl = lumAt(uv + vec2(-px,  px));
+              float tc = lumAt(uv + vec2(0.0,  px));
+              float tr = lumAt(uv + vec2( px,  px));
+              float ml = lumAt(uv + vec2(-px, 0.0));
+              float mr = lumAt(uv + vec2( px, 0.0));
+              float bl = lumAt(uv + vec2(-px, -px));
+              float bc = lumAt(uv + vec2(0.0, -px));
+              float br = lumAt(uv + vec2( px, -px));
+
+              float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+              float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+              float sobel = length(vec2(gx, gy));
+              float line = smoothstep(0.32, 0.72, sobel);
+              if (line < 0.01) discard;
+
+              // Subtle sparkling shimmer along the minimal outlines
+              float n = noise2(vUv * 6.5 + vec2(0.0, -uTime * 0.45)) * 0.65
+                      + noise2(vUv * 13.0 + vec2(uTime * 0.3, -uTime * 0.8)) * 0.35;
+              float smokeFade = smoothstep(uDissolve - 0.16, uDissolve + 0.24, n + 0.16);
+
+              vec2 q = (vUv - 0.5) * 2.0;
+              float edge = 1.0 - smoothstep(0.78, 1.0, length(q));
+
+              // Clean luminous outline glow
+              vec3 lineCol = mix(uTint, vec3(1.0, 0.96, 0.84), line * 0.50);
+              float a = line * edge * smokeFade * uAlpha * (uRefl > 0.5 ? 0.28 : 0.54);
+              if (a < 0.006) discard;
+              gl_FragColor = vec4(lineCol * a * 1.38, a);
+            }
+          `,
+        });
+        const mesh = new THREE.Mesh(crestGeo, mat);
+        mesh.position.set(x, refl ? -y : y, z);
+        mesh.renderOrder = refl ? 4 : 11;
+        scene.add(mesh);
+        return { mesh, mat };
+      };
+      crests.push({ main: makeCrestMesh(false), refl: makeCrestMesh(true), age: 0, dur: 2.4 });
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Three Refined Hogwarts Firework Types (Grand Scale Above the Spires!)
+    // -------------------------------------------------------------------------
+    const rockets = [];
+
+    function fibDir(i, n, jitter = 0.14) {
+      const y = 1 - (i / Math.max(1, n - 1)) * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - y * y));
+      const th = i * 2.39996323;
+      const x = Math.cos(th) * rad + (Math.random() - 0.5) * jitter;
+      const z = Math.sin(th) * rad + (Math.random() - 0.5) * jitter;
+      const vy = y + (Math.random() - 0.5) * jitter;
+      const l = Math.hypot(x, vy, z) || 1;
+      return [x / l, vy / l, z / l];
+    }
+
+    function launchStandardShell(tx, ty, tz, mode, houseIdx = 0) {
+      const sx = tx * 0.32 + (Math.random() - 0.5) * 10;
+      rockets.push({
+        kind: 'shell',
+        sx, sy: 9, sz: tz + (Math.random() - 0.5) * 4,
+        tx, ty, tz,
+        age: 0, dur: 0.90 + Math.random() * 0.22,
+        arcX: (Math.random() - 0.5) * 3.5,
+        mode, houseIdx,
+      });
+    }
+
+    function launchWeasleyRocket(tx, ty, tz) {
+      const sx = tx * 0.32 + (Math.random() - 0.5) * 8;
+      rockets.push({
+        kind: 'weasley',
+        gen: 0,
+        sx, sy: 9, sz: tz,
+        tx, ty, tz,
+        age: 0, dur: 0.92 + Math.random() * 0.18,
+        spiralPhase: Math.random() * Math.PI * 2,
+        spiralDir: Math.random() < 0.5 ? 1 : -1,
+        col: [1.0, 0.80, 0.34],
+      });
+    }
+
+    function detonateWillow(x, y, z) {
+      spawnSmokeFlash(x, y, z, 1.0, 0.76, 0.32, 36);
+      const count = 92;
+      for (let i = 0; i < count; i++) {
+        const [dx, dy, dz] = fibDir(i, count, 0.16);
+        const sp = 24.0 + Math.random() * 6.5;
+        spawnSpark(
+          x, y, z,
+          dx * sp, dy * sp + 3.2, dz * sp,
+          1.0, 0.80, 0.34,
+          2.5 + Math.random() * 0.75, 0.942, 6.0,
+          0.31, 1, i % 3 === 0 ? 1 : 0
+        );
+      }
+      // 2 staggered petite golden companion bursts for layered richness
+      spawnCompanionMinis(x, y, z, [1.0, 0.84, 0.42], [1.0, 0.94, 0.72], 2);
+    }
+
+    function spawnCompanionMinis(cx, cy, cz, colA, colB, count = 2) {
+      for (let m = 0; m < count; m++) {
+        const delay = 220 + m * 240 + Math.random() * 140;
+        const side = m % 2 === 0 ? -1 : 1;
+        const mx = Math.max(-34, Math.min(34, cx + side * (8.5 + Math.random() * 7.0)));
+        const my = Math.max(22, Math.min(44, cy - 3.5 + (Math.random() - 0.5) * 9.0));
+        const mz = cz + (Math.random() - 0.5) * 4.0;
+        const col = m % 2 === 0 ? colA : colB;
+        setTimeout(() => {
+          spawnSmokeFlash(mx, my, mz, col[0], col[1], col[2], 14);
+          const n = 26;
+          for (let i = 0; i < n; i++) {
+            const [dx, dy, dz] = fibDir(i, n, 0.18);
+            const sp = 9.5 + Math.random() * 3.2;
+            spawnSpark(
+              mx, my, mz,
+              dx * sp, dy * sp + 1.6, dz * sp,
+              col[0], col[1], col[2],
+              1.15 + Math.random() * 0.35, 0.942, 4.6,
+              0.22, 0, i % 3 === 0 ? 1 : 0
+            );
+          }
+        }, delay);
+      }
+    }
+
+    const HOUSE_PALETTES = [
+      { outer: [1.0, 0.22, 0.18], inner: [1.0, 0.82, 0.30] },  // 0: Gryffindor scarlet & gold
+      { outer: [0.16, 0.94, 0.48], inner: [0.88, 1.0, 0.92] }, // 1: Slytherin emerald & silver
+      { outer: [0.24, 0.56, 1.0], inner: [0.92, 0.68, 0.34] }, // 2: Ravenclaw book-canon blue & bronze
+      { outer: [1.0, 0.78, 0.18], inner: [1.0, 0.94, 0.64] },  // 3: Hufflepuff honey-gold & amber
+    ];
+
+    function detonateHouseBurst(x, y, z, houseIdx) {
+      const h = houseIdx % 4;
+      const pal = HOUSE_PALETTES[h];
+      spawnSmokeFlash(x, y, z, pal.outer[0], pal.outer[1], pal.outer[2], 32);
+      spawnCrestProjection(x, y, z, h);
+
+      // Unified classic double-layer grand burst for all 4 Houses (distinguished cleanly by House colors + crest!)
+      const nOuter = 68;
+      for (let i = 0; i < nOuter; i++) {
+        const [dx, dy, dz] = fibDir(i, nOuter, 0.14);
+        const sp = 22.5 + Math.random() * 4.8;
+        spawnSpark(
+          x, y, z,
+          dx * sp, dy * sp + 2.8, dz * sp,
+          pal.outer[0], pal.outer[1], pal.outer[2],
+          1.85 + Math.random() * 0.45, 0.945, 5.2,
+          0.28, 0, i % 4 === 0 ? 1 : 0
+        );
+      }
+      const nInner = 42;
+      for (let i = 0; i < nInner; i++) {
+        const [dx, dy, dz] = fibDir(i, nInner, 0.16);
+        const sp = 14.0 + Math.random() * 3.0;
+        spawnSpark(
+          x, y, z,
+          dx * sp, dy * sp + 2.4, dz * sp,
+          pal.inner[0], pal.inner[1], pal.inner[2],
+          2.15 + Math.random() * 0.55, 0.942, 5.8,
+          0.28, 0, i % 3 === 0 ? 1 : 0
+        );
+      }
+      // 2-3 lively staggered companion mini-fireworks around the main House burst!
+      spawnCompanionMinis(x, y, z, pal.outer, pal.inner, 3);
+    }
+
+    function detonatePetiteWeasley(x, y, z, col) {
+      spawnSmokeFlash(x, y, z, col[0], col[1], col[2], 20);
+      const n = 42;
+      for (let i = 0; i < n; i++) {
+        const [dx, dy, dz] = fibDir(i, n, 0.18);
+        const sp = 13.5 + Math.random() * 4.5;
+        spawnSpark(
+          x, y, z,
+          dx * sp, dy * sp + 2.0, dz * sp,
+          col[0], col[1], col[2],
+          1.45 + Math.random() * 0.4, 0.942, 5.0,
+          0.24, 0, 1
+        );
+      }
+    }
+
+    function triggerCastleFinale() {
+      // 4-Act ~11-second Grand Hogwarts Celebration Symphony!
+      // Act 1 (0.0s - 2.6s): Four Houses Salute across the Castle Skyline
+      launchStandardShell(-24, 34, -24, 'house', 0); // Gryffindor
+      setTimeout(() => launchStandardShell(24, 35, -24, 'house', 2), 620);  // Ravenclaw
+      setTimeout(() => launchStandardShell(-10, 39, -25, 'house', 1), 1300); // Slytherin
+      setTimeout(() => launchStandardShell(11, 38, -25, 'house', 3), 1950);  // Hufflepuff
+
+      // Act 2 (2.9s - 5.2s): Triple Weasley Multiplying Rockets (3 -> 9 clusters!)
+      setTimeout(() => {
+        launchWeasleyRocket(-16, 29, -22);
+        setTimeout(() => launchWeasleyRocket(16, 30, -22), 260);
+        setTimeout(() => launchWeasleyRocket(0, 33, -22), 540);
+      }, 2900);
+
+      // Act 3 (5.6s - 8.2s): Grand Fan of 5 Gold Brocade Willows cascading over the spires
+      const willowArc = [
+        [-28, 34, -25],
+        [-14, 40, -26],
+        [0, 44, -26],
+        [14, 40, -26],
+        [28, 34, -25],
+      ];
+      willowArc.forEach(([wx, wy, wz], idx) => {
+        setTimeout(() => launchStandardShell(wx, wy, wz, 'willow', 0), 5600 + idx * 420);
+      });
+
+      // Act 4 (8.6s - 11.0s): Climactic All-Four-Houses + Twin Golden Willow Grand Finale!
+      setTimeout(() => {
+        launchStandardShell(-26, 35, -24, 'house', 0);
+        launchStandardShell(26, 35, -24, 'house', 1);
+      }, 8600);
+      setTimeout(() => {
+        launchStandardShell(-12, 41, -25, 'house', 2);
+        launchStandardShell(12, 41, -25, 'house', 3);
+      }, 9200);
+      setTimeout(() => {
+        launchStandardShell(-6, 44, -26, 'willow', 0);
+        launchStandardShell(6, 44, -26, 'willow', 0);
+      }, 9900);
+    }
+
+    // Click sky to launch firework right where clicked
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const skyPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 24);
+    let downPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY }; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hit = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(skyPlane, hit)) {
+        const tx = Math.max(-36, Math.min(36, hit.x));
+        const ty = Math.max(24, Math.min(46, hit.y));
+        const r = Math.random();
+        if (r < 0.45) launchStandardShell(tx, ty, -24, 'willow', 0);
+        else if (r < 0.80) launchStandardShell(tx, ty, -24, 'house', Math.floor(Math.random() * 4));
+        else launchWeasleyRocket(tx, ty - 4, -22);
+      }
+    });
+
+    let autoShow = true;
+    let nextAuto = 1.8;
+    let autoStep = 0;
+
+    const btnAuto = document.getElementById('btnAuto');
+    btnAuto.onclick = () => {
+      autoShow = !autoShow;
+      btnAuto.textContent = autoShow ? '舒缓轮播：开' : '舒缓轮播：关';
+      btnAuto.classList.toggle('active', autoShow);
+    };
+    document.getElementById('btnFinale').onclick = triggerCastleFinale;
+    document.getElementById('btnGryf').onclick = () => launchStandardShell(-10 + (Math.random() - 0.5) * 14, 35 + Math.random() * 5, -24, 'house', 0);
+    document.getElementById('btnSlyth').onclick = () => launchStandardShell(10 + (Math.random() - 0.5) * 14, 35 + Math.random() * 5, -24, 'house', 1);
+    document.getElementById('btnRaven').onclick = () => launchStandardShell((Math.random() - 0.5) * 18, 36 + Math.random() * 5, -24, 'house', 2);
+    document.getElementById('btnHuff').onclick = () => launchStandardShell((Math.random() - 0.5) * 18, 34 + Math.random() * 5, -24, 'house', 3);
+    document.getElementById('btnWillow').onclick = () => launchStandardShell((Math.random() - 0.5) * 30, 35 + Math.random() * 8, -24, 'willow', 0);
+    document.getElementById('btnRocket').onclick = () => launchWeasleyRocket((Math.random() - 0.5) * 24, 29 + Math.random() * 7, -22);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      const h = window.innerHeight;
+      skyTips.mat.uniforms.uPixels.value = h;
+      reflTips.mat.uniforms.uPixels.value = h;
+      skyMicro.mat.uniforms.uPixels.value = h;
+      reflMicro.mat.uniforms.uPixels.value = h;
+    });
+
+    // Opening showcase: majestic Gold Brocade Willow + Weasley Rocket
+    launchStandardShell(-12, 37, -24, 'willow', 0);
+    setTimeout(() => launchWeasleyRocket(14, 30, -22), 650);
+
+    const tmpCamDir = new THREE.Vector3();
+    const tmpSeg = new THREE.Vector3();
+    const tmpSide = new THREE.Vector3();
+
+    let last = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      clockUniform.value += dt;
+      const tNow = clockUniform.value;
+
+      if (autoShow) {
+        nextAuto -= dt;
+        if (nextAuto <= 0) {
+          const m = autoStep % 4;
+          if (m === 0) {
+            launchStandardShell((Math.random() - 0.5) * 32, 36 + Math.random() * 7, -24, 'willow', 0);
+            nextAuto = 2.4;
+          } else if (m === 1 || m === 3) {
+            launchStandardShell((Math.random() - 0.5) * 34, 34 + Math.random() * 7, -24, 'house', autoStep % 4);
+            nextAuto = 2.1;
+          } else {
+            launchWeasleyRocket((Math.random() - 0.5) * 24, 29 + Math.random() * 6, -22);
+            nextAuto = 2.7;
+          }
+          autoStep++;
+        }
+      }
+
+      // 1. Update rising shells & refined Weasley Multiplying Rockets
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.age += dt;
+        const t = Math.min(1, r.age / r.dur);
+        const ease = 1 - Math.pow(1 - t, 1.75);
+        let rx, ry, rz;
+
+        if (r.kind === 'shell') {
+          rx = r.sx + (r.tx - r.sx) * t + Math.sin(t * Math.PI) * r.arcX;
+          ry = r.sy + (r.ty - r.sy) * ease;
+          rz = r.sz + (r.tz - r.sz) * t;
+          spawnMicro(rx, ry, rz, (Math.random() - 0.5) * 1.4, -2.8, (Math.random() - 0.5) * 1.4, 1.0, 0.84, 0.44, 0.38, 1.05);
+          if (t >= 1) {
+            if (r.mode === 'willow') detonateWillow(rx, ry, rz);
+            else detonateHouseBurst(rx, ry, rz, r.houseIdx);
+            rockets.splice(i, 1);
+          }
+        } else {
+          const spiralRad = r.gen === 0 ? (1.8 * Math.sin(t * Math.PI)) : (0.75 * Math.sin(t * Math.PI));
+          const ang = t * Math.PI * 3.0 * r.spiralDir + r.spiralPhase;
+          rx = r.sx + (r.tx - r.sx) * t + Math.cos(ang) * spiralRad;
+          ry = r.sy + (r.ty - r.sy) * ease;
+          rz = r.sz + (r.tz - r.sz) * t + Math.sin(ang) * spiralRad;
+          spawnMicro(rx, ry, rz, (Math.random() - 0.5) * 1.8, -2.5, (Math.random() - 0.5) * 1.8, r.col[0], r.col[1], r.col[2], 0.46, 1.15);
+          if (t >= 1) {
+            if (r.gen === 0) {
+              const splitCols = [
+                [1.0, 0.80, 0.32],
+                [1.0, 0.28, 0.24],
+                [0.32, 0.70, 1.0],
+              ];
+              for (let k = 0; k < 3; k++) {
+                const a = (k - 1) * 0.85 + (Math.random() - 0.5) * 0.18;
+                rockets.push({
+                  kind: 'weasley',
+                  gen: 1,
+                  sx: rx, sy: ry, sz: rz,
+                  tx: rx + Math.sin(a) * 14.0,
+                  ty: ry + 9.5 + (k === 1 ? 3.0 : 0),
+                  tz: rz + (Math.random() - 0.5) * 4.0,
+                  age: 0, dur: 0.54 + Math.random() * 0.14,
+                  spiralPhase: Math.random() * Math.PI * 2,
+                  spiralDir: k === 1 ? -1 : 1,
+                  col: splitCols[k],
+                });
+              }
+              spawnSmokeFlash(rx, ry, rz, 1.0, 0.86, 0.48, 16);
+            } else {
+              detonatePetiteWeasley(rx, ry, rz, r.col);
+            }
+            rockets.splice(i, 1);
+          }
+        }
+      }
+
+      // 2. Update detonation glow flashes (sky + mirrored lake glow)
+      for (let i = flashes.length - 1; i >= 0; i--) {
+        const f = flashes[i];
+        f.age += dt;
+        const t = f.age / f.dur;
+        if (t >= 1) {
+          scene.remove(f.main.mesh); f.main.mat.dispose();
+          scene.remove(f.refl.mesh); f.refl.mat.dispose();
+          flashes.splice(i, 1);
+        } else {
+          const sc = 4 + Math.pow(t, 0.5) * f.maxScale;
+          f.main.mesh.lookAt(camera.position);
+          f.main.mesh.scale.setScalar(sc);
+          f.main.mat.uniforms.uAlpha.value = Math.pow(1 - t, 1.8) * 0.42;
+
+          f.refl.mesh.lookAt(camera.position);
+          f.refl.mesh.scale.set(sc * 1.15, sc * 1.35, 1);
+          f.refl.mat.uniforms.uAlpha.value = Math.pow(1 - t, 1.8) * 0.24;
+        }
+      }
+
+      // 2B. Update Smoke-Illuminated House Crest Projections (+ Black Lake Reflection!)
+      for (let i = crests.length - 1; i >= 0; i--) {
+        const c = crests[i];
+        c.age += dt;
+        const t = c.age / c.dur;
+        if (t >= 1) {
+          scene.remove(c.main.mesh); c.main.mat.dispose();
+          scene.remove(c.refl.mesh); c.refl.mat.dispose();
+          crests.splice(i, 1);
+        } else {
+          // Gentle bloom-in (0..0.18), serene hold (0.18..0.55), organic smoky dissolve (0.55..1.0)
+          const fadeIn = Math.min(1, t / 0.16);
+          const fadeOut = t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) : 1.0;
+          const dissolve = t > 0.48 ? ((t - 0.48) / 0.52) * 1.15 : 0.0;
+          const sc = 9.5 + Math.pow(t, 0.65) * 12.5;
+          const al = fadeIn * fadeOut;
+
+          c.main.mesh.lookAt(camera.position);
+          c.main.mesh.scale.setScalar(sc);
+          c.main.mat.uniforms.uAlpha.value = al;
+          c.main.mat.uniforms.uDissolve.value = dissolve;
+
+          c.refl.mesh.lookAt(camera.position);
+          c.refl.mesh.scale.set(sc * 1.08, sc * 1.25, 1);
+          c.refl.mat.uniforms.uAlpha.value = al;
+          c.refl.mat.uniforms.uDissolve.value = dissolve;
+        }
+      }
+
+      // 3. Integrate curved luminous ribbons + thermodynamic cooling + lake reflection
+      camera.getWorldDirection(tmpCamDir);
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        const hb = i * HIST;
+        const vb = i * HIST * 2;
+        if (!sAlive[i]) {
+          for (let k = 0; k < HIST; k++) {
+            const vL = (vb + k * 2) * 3;
+            rPos[vL] = rPos[vL + 1] = rPos[vL + 2] = 0;
+            rPos[vL + 3] = rPos[vL + 4] = rPos[vL + 5] = 0;
+            rRefPos[vL] = rRefPos[vL + 1] = rRefPos[vL + 2] = 0;
+            rRefPos[vL + 3] = rRefPos[vL + 4] = rRefPos[vL + 5] = 0;
+            rAlpha[vb + k * 2] = 0;
+            rAlpha[vb + k * 2 + 1] = 0;
+          }
+          tipAlpha[i] = 0;
+          continue;
+        }
+        sAge[i] += dt;
+        if (sAge[i] >= sLife[i]) {
+          sAlive[i] = 0;
+          tipAlpha[i] = 0;
+          for (let k = 0; k < HIST; k++) {
+            rAlpha[vb + k * 2] = 0;
+            rAlpha[vb + k * 2 + 1] = 0;
+          }
+          continue;
+        }
+
+        const drag = Math.pow(sDrag[i], dt * 60);
+        const breezeX = Math.sin(hY[hb] * 0.14 + tNow * 1.1 + i * 0.13) * 0.75;
+        sVX[i] = sVX[i] * drag + breezeX * dt;
+        sVY[i] = sVY[i] * drag - sGrav[i] * dt;
+        sVZ[i] *= drag;
+
+        const nx = hX[hb] + sVX[i] * dt;
+        const ny = hY[hb] + sVY[i] * dt;
+        const nz = hZ[hb] + sVZ[i] * dt;
+
+        sSampleAcc[i] += dt;
+        if (sSampleAcc[i] >= 0.022) {
+          sSampleAcc[i] = 0;
+          for (let k = HIST - 1; k > 0; k--) {
+            hX[hb + k] = hX[hb + k - 1];
+            hY[hb + k] = hY[hb + k - 1];
+            hZ[hb + k] = hZ[hb + k - 1];
+          }
+        }
+        hX[hb] = nx; hY[hb] = ny; hZ[hb] = nz;
+
+        const lifeT = sAge[i] / sLife[i];
+
+        // Subtle crackle micro-stars near late willow droop
+        if (sCrackle[i] && lifeT > 0.56 && lifeT < 0.84 && Math.random() < dt * 3.5) {
+          sCrackle[i] = 0;
+          for (let c = 0; c < 5; c++) {
+            spawnMicro(
+              nx, ny, nz,
+              (Math.random() - 0.5) * 5.2, (Math.random() - 0.5) * 5.2, (Math.random() - 0.5) * 5.2,
+              1.0, 0.94, 0.76, 0.28 + Math.random() * 0.18, 0.95
+            );
+          }
+        }
+
+        // 4-stage thermodynamic color cooling ramp
+        let cr, cg, cb;
+        if (sBrocade[i]) {
+          if (lifeT < 0.12) {
+            const f = lifeT / 0.12;
+            cr = 1.0; cg = 0.98 - f * 0.14; cb = 0.92 - f * 0.54;
+          } else if (lifeT < 0.48) {
+            const f = (lifeT - 0.12) / 0.36;
+            cr = 1.0 - f * 0.08; cg = 0.84 - f * 0.34; cb = 0.38 - f * 0.24;
+          } else {
+            const f = (lifeT - 0.48) / 0.52;
+            cr = 0.92 - f * 0.52; cg = 0.50 - f * 0.36; cb = 0.14 - f * 0.10;
+          }
+        } else {
+          const hot = Math.max(0, 1 - lifeT / 0.18);
+          cr = sR[i] + (1.0 - sR[i]) * hot * 0.65;
+          cg = sG[i] + (1.0 - sG[i]) * hot * 0.65;
+          cb = sB[i] + (1.0 - sB[i]) * hot * 0.65;
+        }
+
+        const fade = Math.pow(1 - lifeT, 1.22);
+
+        // Build camera-facing luminous tapered ribbon strip + mirrored lake ribbon
+        for (let k = 0; k < HIST; k++) {
+          const px = hX[hb + k], py = hY[hb + k], pz = hZ[hb + k];
+          const kPrev = Math.max(0, k - 1);
+          const kNext = Math.min(HIST - 1, k + 1);
+          tmpSeg.set(
+            hX[hb + kNext] - hX[hb + kPrev],
+            hY[hb + kNext] - hY[hb + kPrev],
+            hZ[hb + kNext] - hZ[hb + kPrev]
+          );
+          if (tmpSeg.lengthSq() < 1e-6) tmpSeg.set(0, -1, 0);
+          tmpSide.crossVectors(tmpSeg, tmpCamDir);
+          if (tmpSide.lengthSq() < 1e-6) tmpSide.set(1, 0, 0);
+          tmpSide.normalize();
+
+          const taper = Math.pow(1 - k / (HIST - 1), 0.72);
+          const halfW = sWidth[i] * taper;
+          const sx = tmpSide.x * halfW;
+          const sy = tmpSide.y * halfW;
+          const sz = tmpSide.z * halfW;
+
+          const vL = (vb + k * 2) * 3;
+          const vR = vL + 3;
+          rPos[vL] = px + sx; rPos[vL + 1] = py + sy; rPos[vL + 2] = pz + sz;
+          rPos[vR] = px - sx; rPos[vR + 1] = py - sy; rPos[vR + 2] = pz - sz;
+
+          // Mirrored Black Lake ribbon with subtle horizontal water ripple shimmer
+          const ripX = Math.sin(py * 0.36 + tNow * 3.4) * 0.65;
+          const ry = -Math.max(0.2, py);
+          rRefPos[vL] = px + sx * 1.4 + ripX; rRefPos[vL + 1] = ry - sy; rRefPos[vL + 2] = pz + sz;
+          rRefPos[vR] = px - sx * 1.4 + ripX; rRefPos[vR + 1] = ry + sy; rRefPos[vR + 2] = pz - sz;
+
+          const aK = taper * fade;
+          rAlpha[vb + k * 2] = aK;
+          rAlpha[vb + k * 2 + 1] = aK;
+
+          rCol[vL] = cr; rCol[vL + 1] = cg; rCol[vL + 2] = cb;
+          rCol[vR] = cr; rCol[vR + 1] = cg; rCol[vR + 2] = cb;
+        }
+
+        tipPos[i * 3] = nx; tipPos[i * 3 + 1] = ny; tipPos[i * 3 + 2] = nz;
+        const ripTip = Math.sin(ny * 0.36 + tNow * 3.4) * 0.65;
+        tipRefPos[i * 3] = nx + ripTip; tipRefPos[i * 3 + 1] = -Math.max(0.2, ny); tipRefPos[i * 3 + 2] = nz;
+        tipCol[i * 3] = cr; tipCol[i * 3 + 1] = cg; tipCol[i * 3 + 2] = cb;
+        tipSize[i] = 1.45 * (0.65 + 0.35 * (1 - lifeT));
+        tipAlpha[i] = fade;
+      }
+
+      // 4. Update subtle micro-crackle & comet tail particles
+      for (let i = 0; i < MAX_MICRO; i++) {
+        if (!mAlive[i]) {
+          mAlpha[i] = 0;
+          continue;
+        }
+        mAge[i] += dt;
+        if (mAge[i] >= mLife[i]) {
+          mAlive[i] = 0;
+          mAlpha[i] = 0;
+          continue;
+        }
+        mVX[i] *= 0.94;
+        mVY[i] = mVY[i] * 0.94 - 3.6 * dt;
+        mVZ[i] *= 0.94;
+        mPos[i * 3] += mVX[i] * dt;
+        mPos[i * 3 + 1] += mVY[i] * dt;
+        mPos[i * 3 + 2] += mVZ[i] * dt;
+        const rip = Math.sin(mPos[i * 3 + 1] * 0.36 + tNow * 3.4) * 0.65;
+        mRefPos[i * 3] = mPos[i * 3] + rip;
+        mRefPos[i * 3 + 1] = -Math.max(0.2, mPos[i * 3 + 1]);
+        mRefPos[i * 3 + 2] = mPos[i * 3 + 2];
+        const lt = mAge[i] / mLife[i];
+        const flicker = 0.65 + 0.35 * Math.sin(tNow * 38 + i * 9.3);
+        mAlpha[i] = Math.pow(1 - lt, 1.35) * flicker;
+      }
+
+      skyRibbons.posAttr.needsUpdate = true;
+      skyRibbons.colAttr.needsUpdate = true;
+      skyRibbons.alAttr.needsUpdate = true;
+      reflRibbons.posAttr.needsUpdate = true;
+      reflRibbons.colAttr.needsUpdate = true;
+      reflRibbons.alAttr.needsUpdate = true;
+      skyTips.posAttr.needsUpdate = true;
+      skyTips.colAttr.needsUpdate = true;
+      skyTips.alAttr.needsUpdate = true;
+      skyTips.szAttr.needsUpdate = true;
+      reflTips.posAttr.needsUpdate = true;
+      reflTips.colAttr.needsUpdate = true;
+      reflTips.alAttr.needsUpdate = true;
+      reflTips.szAttr.needsUpdate = true;
+      skyMicro.posAttr.needsUpdate = true;
+      skyMicro.colAttr.needsUpdate = true;
+      skyMicro.alAttr.needsUpdate = true;
+      skyMicro.szAttr.needsUpdate = true;
+      reflMicro.posAttr.needsUpdate = true;
+      reflMicro.colAttr.needsUpdate = true;
+      reflMicro.alAttr.needsUpdate = true;
+      reflMicro.szAttr.needsUpdate = true;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,4793 @@
+(() => {
+  'use strict';
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. 大礼堂 · 悬浮烛海（刚体级绑定原版蜡烛蜡身 kind 170 + 烛焰 kind 174..179 + 辉光精灵 sa.flames）
+  // ---------------------------------------------------------------------------
+  function createGreatHallEasterEgg(THREE, scene, shader, chunks, flames, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_GreatHall';
+    const rand = mulberry32(19910901);
+
+    uniforms.candleFloat = { value: 1.0 };
+    uniforms.leviosaBoost = { value: 0.0 };
+
+    const anchors = [];
+    const cellSize = 0.5;
+    const grid = new Map();
+    const cellKey = (ix, iy) => `${ix},${iy}`;
+
+    if (flames && flames.geometry && flames.geometry.attributes.position) {
+      const fPos = flames.geometry.attributes.position;
+      const fCandle = new Float32Array(fPos.count * 2);
+
+      for (let i = 0; i < fPos.count; i++) {
+        const x = fPos.getX(i);
+        const y = fPos.getY(i);
+        const z = fPos.getZ(i);
+        if (x > 78.0 && x < 102.0 && y < -74.0 && y > -142.0 && z > 60.5 && z < 75.5) {
+          const phase = rand() * Math.PI * 2;
+          const speed = 0.72 + rand() * 0.44;
+          fCandle[i * 2] = phase;
+          fCandle[i * 2 + 1] = speed;
+
+          const anchor = { x, y, z, phase, speed };
+          anchors.push(anchor);
+          const ix = Math.floor(x / cellSize);
+          const iy = Math.floor(y / cellSize);
+          const k = cellKey(ix, iy);
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(anchor);
+        }
+      }
+
+      flames.geometry.setAttribute('aCandle', new THREE.Float32BufferAttribute(fCandle, 2));
+      if (flames.material && typeof flames.material.vertexShader === 'string') {
+        flames.material.uniforms.candleFloat = uniforms.candleFloat;
+        flames.material.uniforms.leviosaBoost = uniforms.leviosaBoost;
+        flames.material.vertexShader =
+          'attribute vec2 aCandle;\nuniform float candleFloat;\nuniform float leviosaBoost;\n' +
+          flames.material.vertexShader.replace(
+            'vec4 eye=viewMatrix*vec4(position,1.);',
+            `vec3 fp=position;
+    if(candleFloat>0.01&&aCandle.y>0.0){
+      float wave=sin(clock*aCandle.y+aCandle.x)*0.24*candleFloat;
+      float lift=leviosaBoost*(0.55+0.45*sin(clock*2.8+aCandle.x))*0.85;
+      fp.z+=wave+lift;
+    }
+    vec4 eye=viewMatrix*vec4(fp,1.);`
+          );
+        flames.material.needsUpdate = true;
+      }
+    }
+
+    function findAnchor(x, y, z) {
+      const ix = Math.floor(x / cellSize);
+      const iy = Math.floor(y / cellSize);
+      let best = null;
+      let bestScore = Infinity;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const list = grid.get(cellKey(ix + dx, iy + dy));
+          if (!list) continue;
+          for (let j = 0; j < list.length; j++) {
+            const a = list[j];
+            const dxy2 = (x - a.x) * (x - a.x) + (y - a.y) * (y - a.y);
+            if (dxy2 > 0.04) continue;
+            const dz = a.z - z;
+            if (dz < -0.25 || dz > 1.85) continue;
+            const score = dxy2 * 40.0 + Math.abs(dz - 0.35);
+            if (score < bestScore) {
+              bestScore = score;
+              best = a;
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    if (Array.isArray(chunks) && anchors.length > 0) {
+      for (const mesh of chunks) {
+        const geo = mesh.geometry;
+        if (!geo || !geo.boundingBox || !geo.attributes.position || !geo.attributes.kind) continue;
+        const { min, max } = geo.boundingBox;
+        if (max.x < 78 || min.x > 102 || max.y < -142 || min.y > -74 || max.z < 60 || min.z > 76) continue;
+
+        const pos = geo.attributes.position;
+        const kind = geo.attributes.kind;
+        let hasCandle = false;
+        const aCandle = new Float32Array(pos.count * 2);
+
+        for (let i = 0; i < pos.count; i++) {
+          const k = kind.getX(i);
+          if (k !== 170 && (k < 174 || k > 179)) continue;
+          const x = pos.getX(i);
+          const y = pos.getY(i);
+          const z = pos.getZ(i);
+          if (x <= 78.0 || x >= 102.0 || y >= -74.0 || y <= -142.0 || z <= 59.5 || z >= 75.5) continue;
+          const anchor = findAnchor(x, y, z);
+          if (anchor) {
+            aCandle[i * 2] = anchor.phase;
+            aCandle[i * 2 + 1] = anchor.speed;
+            hasCandle = true;
+          }
+        }
+
+        if (hasCandle) {
+          geo.setAttribute('aCandle', new THREE.Float32BufferAttribute(aCandle, 2));
+        }
+      }
+    }
+
+    if (shader && typeof shader.vertexShader === 'string') {
+      shader.uniforms.candleFloat = uniforms.candleFloat;
+      shader.uniforms.leviosaBoost = uniforms.leviosaBoost;
+      shader.vertexShader =
+        'attribute vec2 aCandle;\nuniform float clock;\nuniform float candleFloat;\nuniform float leviosaBoost;\n' +
+        shader.vertexShader.replace(
+          'p=position;',
+          `p=position;
+if(candleFloat>0.01&&aCandle.y>0.0){
+ float wave=sin(clock*aCandle.y+aCandle.x)*0.24*candleFloat;
+ float lift=leviosaBoost*(0.55+0.45*sin(clock*2.8+aCandle.x))*0.85;
+ p.z+=wave+lift;
+}`
+        );
+      shader.needsUpdate = true;
+    }
+
+    const DUST_COUNT = 140;
+    const dustPos = new Float32Array(DUST_COUNT * 3);
+    const dustSeed = new Float32Array(DUST_COUNT * 3);
+    for (let i = 0; i < DUST_COUNT; i++) {
+      dustPos[i * 3] = 79.0 + rand() * 22.0;
+      dustPos[i * 3 + 1] = -76.0 - rand() * 62.0;
+      dustPos[i * 3 + 2] = 58.0 + rand() * 16.0;
+      dustSeed[i * 3] = rand() * Math.PI * 2;
+      dustSeed[i * 3 + 1] = 0.4 + rand() * 0.9;
+      dustSeed[i * 3 + 2] = 0.45 + rand() * 0.85;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dustPos, 3));
+    dustGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(dustSeed, 3));
+
+    const dustMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        pixels: uniforms.pixels,
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed;
+        uniform float clock;
+        uniform float pixels;
+        varying float vAlpha;
+        void main() {
+          float ph = aSeed.x;
+          float sp = aSeed.y;
+          float sz = aSeed.z;
+          vec3 p = position;
+          p.x += sin(clock * 0.25 * sp + ph) * 0.6;
+          p.y += cos(clock * 0.21 * sp + ph * 1.4) * 0.6;
+          p.z += sin(clock * 0.35 * sp + ph * 2.1) * 0.4;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          float dist = max(1.0, -mv.z);
+          vAlpha = (0.16 + 0.32 * pow(0.5 + 0.5 * sin(clock * 1.8 * sp + ph * 3.0), 2.0)) * smoothstep(50.0, 10.0, dist);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * 0.030 * sz / dist, 1.2, 6.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float m = exp(-r2 * 24.0);
+          if (m < 0.02) discard;
+          gl_FragColor = vec4(vec3(1.12, 0.86, 0.44), m * vAlpha);
+        }
+      `,
+    });
+    const dustPoints = new THREE.Points(dustGeo, dustMat);
+    dustPoints.frustumCulled = false;
+    dustPoints.renderOrder = 3;
+    group.add(dustPoints);
+
+    scene.add(group);
+
+    return {
+      group,
+      isInside(camPos) {
+        return (
+          camPos.x > 72 && camPos.x < 108 &&
+          camPos.y < -66 && camPos.y > -148 &&
+          camPos.z > 52 && camPos.z < 88
+        );
+      },
+      update(clock, camPos, reflecting, enabled) {
+        uniforms.candleFloat.value = enabled ? 1.0 : 0.0;
+        if (!enabled || reflecting) {
+          group.visible = false;
+          return false;
+        }
+        const near =
+          camPos.x > 64 && camPos.x < 116 &&
+          camPos.y < -45 && camPos.y > -156 &&
+          camPos.z > 48 && camPos.z < 96;
+        group.visible = near;
+        return this.isInside(camPos);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. 天文塔 · 霍格沃茨极光与随机流星雨
+  // ---------------------------------------------------------------------------
+  function createAstronomyAuroraEasterEgg(THREE, scene, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_Aurora';
+    const rand = mulberry32(20250621);
+
+    const auroraIntensity = { value: 0.52 };
+
+    function buildRibbonGeometry(radius, azStartDeg, azEndDeg, zLow, zHigh, waveFreq, waveAmp, seed) {
+      const segU = 96;
+      const segV = 18;
+      const positions = new Float32Array((segU + 1) * (segV + 1) * 3);
+      const uvs = new Float32Array((segU + 1) * (segV + 1) * 2);
+      const indices = [];
+
+      const az0 = (azStartDeg * Math.PI) / 180;
+      const az1 = (azEndDeg * Math.PI) / 180;
+
+      let ptr = 0;
+      let uvPtr = 0;
+      for (let iu = 0; iu <= segU; iu++) {
+        const u = iu / segU;
+        const az = az0 + (az1 - az0) * u;
+        const rWave =
+          radius +
+          Math.sin(u * Math.PI * waveFreq + seed) * waveAmp +
+          Math.cos(u * Math.PI * (waveFreq * 1.9) + seed * 2.1) * (waveAmp * 0.45);
+        const archZ = Math.sin(u * Math.PI) * 190;
+        for (let iv = 0; iv <= segV; iv++) {
+          const v = iv / segV;
+          const r = rWave - v * 120;
+          const x = Math.sin(az) * r;
+          const y = Math.cos(az) * r;
+          const z = zLow + (zHigh - zLow) * v + archZ;
+          positions[ptr++] = x;
+          positions[ptr++] = y;
+          positions[ptr++] = z;
+          uvs[uvPtr++] = u;
+          uvs[uvPtr++] = v;
+        }
+      }
+
+      for (let iu = 0; iu < segU; iu++) {
+        for (let iv = 0; iv < segV; iv++) {
+          const a = iu * (segV + 1) + iv;
+          const b = (iu + 1) * (segV + 1) + iv;
+          const c = (iu + 1) * (segV + 1) + (iv + 1);
+          const d = iu * (segV + 1) + (iv + 1);
+          indices.push(a, b, d, b, c, d);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      return geo;
+    }
+
+    function createAuroraMaterial(hueShift, speed, opacityScale) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          clock: uniforms.clock,
+          intensity: auroraIntensity,
+          hueShift: { value: hueShift },
+          speed: { value: speed },
+          opacityScale: { value: opacityScale },
+        },
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          uniform float clock;
+          uniform float speed;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            float sway = sin(uv.x * 9.0 + clock * 0.22 * speed) * 48.0
+                       + cos(uv.x * 17.0 - clock * 0.16 * speed) * 24.0;
+            vec2 radial = normalize(p.xy);
+            p.xy += radial * sway * (0.35 + 0.65 * uv.y);
+            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float clock;
+          uniform float intensity;
+          uniform float hueShift;
+          uniform float speed;
+          uniform float opacityScale;
+          varying vec2 vUv;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+          }
+          float noise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+
+          void main() {
+            float t = clock * 0.16 * speed;
+            float u = vUv.x;
+            float v = vUv.y;
+
+            float fold = sin(u * 9.0 + t * 1.1) * 0.55 + sin(u * 19.0 - t * 0.85) * 0.30;
+            float streak1 = noise(vec2(u * 38.0 + t * 0.45 + fold * 1.1, v * 0.9 - t * 0.10));
+            float streak2 = noise(vec2(u * 88.0 - t * 0.65 + fold * 0.6, v * 1.3 + t * 0.08));
+            float ribbonWave = 0.45 + 0.55 * sin(u * 12.0 - t * 0.75 + fold * 1.6);
+            float rawCurtain = clamp(streak1 * 0.62 + streak2 * 0.48, 0.0, 1.0);
+            float curtain = pow(rawCurtain, 1.35) * (0.45 + 0.55 * ribbonWave);
+
+            float vFade = smoothstep(0.0, 0.16, v) * pow(1.0 - smoothstep(0.18, 1.0, v), 1.25);
+            float hFade = smoothstep(0.0, 0.16, u) * smoothstep(1.0, 0.84, u);
+
+            vec3 cLow = mix(vec3(0.12, 0.88, 0.58), vec3(0.14, 0.78, 0.88), hueShift);
+            vec3 cMid = vec3(0.14, 0.58, 0.92);
+            vec3 cTop = vec3(0.58, 0.25, 0.88);
+            vec3 col = mix(cLow, cMid, smoothstep(0.12, 0.48, v));
+            col = mix(col, cTop, smoothstep(0.42, 0.86, v));
+
+            float lowerArc = exp(-pow((v - 0.16) * 5.4, 2.0)) * 0.22;
+            float strength = (curtain * 0.85 + lowerArc * (0.38 + 0.62 * curtain)) * vFade * hFade * intensity * opacityScale;
+            float alpha = clamp(1.0 - exp(-strength * 1.32), 0.0, 0.56);
+            if (alpha < 0.004) discard;
+            gl_FragColor = vec4(col * alpha * 1.12, alpha);
+          }
+        `,
+      });
+    }
+
+    const ribbons = [
+      { geo: buildRibbonGeometry(2750, 62, 215, 255, 1180, 3.0, 240, 0.4), mat: createAuroraMaterial(0.0, 1.0, 0.70) },
+      { geo: buildRibbonGeometry(3050, 80, 245, 360, 1460, 2.5, 300, 2.1), mat: createAuroraMaterial(0.40, 0.80, 0.56) },
+      { geo: buildRibbonGeometry(2450, 30, 175, 320, 1320, 3.5, 200, 4.7), mat: createAuroraMaterial(0.20, 1.15, 0.45) },
+    ];
+    for (const r of ribbons) {
+      const m = new THREE.Mesh(r.geo, r.mat);
+      m.frustumCulled = false;
+      m.renderOrder = 95;
+      group.add(m);
+    }
+
+    const METEOR_COUNT = 22;
+    const mPos = new Float32Array(METEOR_COUNT * 6 * 3);
+    const mUv = new Float32Array(METEOR_COUNT * 6 * 2);
+    const mMeta = new Float32Array(METEOR_COUNT * 6 * 4);
+    const mDir = new Float32Array(METEOR_COUNT * 6 * 3);
+
+    const tmpStart = new THREE.Vector3();
+    const tmpVel = new THREE.Vector3();
+    const tmpSide = new THREE.Vector3();
+    const upVec = new THREE.Vector3(0, 0, 1);
+
+    for (let i = 0; i < METEOR_COUNT; i++) {
+      const az = ((65 + rand() * 175) * Math.PI) / 180;
+      const elev = ((11 + rand() * 34) * Math.PI) / 180;
+      const dist = 2400 + rand() * 900;
+      tmpStart.set(
+        Math.sin(az) * Math.cos(elev) * dist,
+        Math.cos(az) * Math.cos(elev) * dist,
+        Math.sin(elev) * dist + 140
+      );
+
+      const tangent = new THREE.Vector3(Math.cos(az), -Math.sin(az), 0);
+      const streakDir = tangent
+        .multiplyScalar((rand() > 0.4 ? 1 : -1) * (0.65 + rand() * 0.45))
+        .addScaledVector(upVec, -(0.28 + rand() * 0.52))
+        .normalize();
+      tmpVel.copy(streakDir);
+      tmpSide.crossVectors(tmpStart, streakDir).normalize();
+
+      const length = 180 + rand() * 220;
+      const width = 5.0 + rand() * 4.0;
+      const period = 7.5 + rand() * 9.5;
+      const offset = rand() * period;
+      const travelDist = 780 + rand() * 720;
+      const seedId = i * 13.37 + rand() * 7.0;
+
+      const quadVerts = [
+        [0, -1], [1, -1], [1, 1],
+        [0, -1], [1, 1], [0, 1],
+      ];
+
+      for (let v = 0; v < 6; v++) {
+        const idx = i * 6 + v;
+        const along = quadVerts[v][0];
+        const across = quadVerts[v][1];
+        mPos[idx * 3] = tmpStart.x + tmpVel.x * along * length + tmpSide.x * across * width;
+        mPos[idx * 3 + 1] = tmpStart.y + tmpVel.y * along * length + tmpSide.y * across * width;
+        mPos[idx * 3 + 2] = tmpStart.z + tmpVel.z * along * length + tmpSide.z * across * width;
+
+        mUv[idx * 2] = along;
+        mUv[idx * 2 + 1] = across * 0.5 + 0.5;
+
+        mMeta[idx * 4] = period;
+        mMeta[idx * 4 + 1] = offset;
+        mMeta[idx * 4 + 2] = travelDist;
+        mMeta[idx * 4 + 3] = seedId;
+
+        mDir[idx * 3] = tmpVel.x;
+        mDir[idx * 3 + 1] = tmpVel.y;
+        mDir[idx * 3 + 2] = tmpVel.z;
+      }
+    }
+
+    const meteorGeo = new THREE.BufferGeometry();
+    meteorGeo.setAttribute('position', new THREE.Float32BufferAttribute(mPos, 3));
+    meteorGeo.setAttribute('uv', new THREE.Float32BufferAttribute(mUv, 2));
+    meteorGeo.setAttribute('aMeta', new THREE.Float32BufferAttribute(mMeta, 4));
+    meteorGeo.setAttribute('aDir', new THREE.Float32BufferAttribute(mDir, 3));
+
+    const meteorMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        intensity: auroraIntensity,
+      },
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec4 aMeta;
+        attribute vec3 aDir;
+        uniform float clock;
+        varying vec2 vUv;
+        varying float vLife;
+        varying float vBright;
+
+        float hash11(float p) {
+          p = fract(p * 0.1031);
+          p *= p + 33.33;
+          p *= p + p;
+          return fract(p);
+        }
+
+        void main() {
+          vUv = uv;
+          float period = aMeta.x;
+          float rawTime = clock + aMeta.y;
+          float cycle = floor(rawTime / period);
+          float h1 = hash11(cycle * 17.3 + aMeta.w);
+          float h2 = hash11(cycle * 31.7 + aMeta.w * 2.1);
+          float h3 = hash11(cycle * 53.1 + aMeta.w * 3.7);
+          float h4 = hash11(cycle * 71.9 + aMeta.w * 1.3);
+
+          float delay = h1 * max(0.5, period - 1.6);
+          float duration = 0.72 + h2 * 0.78;
+          float phase = mod(rawTime, period) - delay;
+          float isVisible = step(0.38, h4) * step(0.0, phase) * step(phase, duration);
+          float t = clamp(phase / duration, 0.0, 1.0);
+          vLife = isVisible * sin(t * 3.14159265);
+          vBright = 0.65 + h3 * 0.65;
+
+          float rotAng = (h2 - 0.5) * 1.35;
+          float cs = cos(rotAng);
+          float sn = sin(rotAng);
+          vec3 baseP = vec3(
+            position.x * cs - position.y * sn,
+            position.x * sn + position.y * cs,
+            position.z + (h3 - 0.5) * 320.0
+          );
+          vec3 rotDir = vec3(
+            aDir.x * cs - aDir.y * sn,
+            aDir.x * sn + aDir.y * cs,
+            aDir.z
+          );
+          vec3 p = baseP + rotDir * (t * aMeta.z * (0.75 + 0.5 * h1));
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float intensity;
+        varying vec2 vUv;
+        varying float vLife;
+        varying float vBright;
+        void main() {
+          if (vLife <= 0.005) discard;
+          float tail = pow(vUv.x, 3.2);
+          float crossDist = abs(vUv.y - 0.5) * 2.0;
+          float widthMask = exp(-crossDist * crossDist * (6.0 + (1.0 - vUv.x) * 8.0));
+          float headGlow = exp(-pow((1.0 - vUv.x) * 8.0, 2.0)) * exp(-crossDist * crossDist * 5.0);
+          vec3 col = mix(vec3(0.45, 0.85, 1.0), vec3(1.5, 1.65, 1.8), smoothstep(0.65, 1.0, vUv.x));
+          float alpha = (tail * widthMask * 0.9 + headGlow * 1.1) * vLife * vBright * clamp(intensity * 1.2, 0.35, 1.2);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
+    });
+
+    const meteorMesh = new THREE.Mesh(meteorGeo, meteorMat);
+    meteorMesh.frustumCulled = false;
+    meteorMesh.renderOrder = 96;
+    group.add(meteorMesh);
+
+    scene.add(group);
+
+    return {
+      group,
+      isAtAstronomyTower(camPos) {
+        return Math.hypot(camPos.x + 102.17, camPos.y + 10.495, camPos.z - 143.53) < 38;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        group.visible = enabled;
+        if (!enabled) return false;
+        const atTower = this.isAtAstronomyTower(camPos);
+        const target = atTower ? 1.05 : camPos.z > 105 ? 0.80 : 0.52;
+        auroraIntensity.value += (target - auroraIntensity.value) * 0.14;
+        return atTower && !reflecting;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. 共享 3D 骨骼奔跑牡鹿守护神引擎 (加载 assets/stag_gallop.gz)
+  //    同时驱动：① 黑湖 / 湖畔船屋常驻踏水奔跑牡鹿 + 实时倒影  ② 按 P 键呼神护卫召唤牡鹿跃出！
+  // ---------------------------------------------------------------------------
+  function createPatronusStagShader(THREE, uniforms, isAntlers, opacityUniform) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uniforms.clock,
+        uBoost: { value: isAntlers ? 1.85 : 1.48 },
+        uRimPow: { value: isAntlers ? 1.55 : 1.95 },
+        uBaseAlpha: { value: isAntlers ? 0.44 : 0.25 },
+        uOpacity: opacityUniform,
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec3 vWorldNormal;
+        varying vec3 vWorldPos;
+        varying vec3 vLocalPos;
+        void main() {
+          vLocalPos = position;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vWorldNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uBoost;
+        uniform float uRimPow;
+        uniform float uBaseAlpha;
+        uniform float uOpacity;
+        varying vec3 vWorldNormal;
+        varying vec3 vWorldPos;
+        varying vec3 vLocalPos;
+
+        float hash3(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+        float noise3(vec3 x) {
+          vec3 i = floor(x);
+          vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash3(i + vec3(0,0,0)), hash3(i + vec3(1,0,0)), f.x),
+                mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x),
+                mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y),
+            f.z
+          );
+        }
+
+        void main() {
+          if (uOpacity < 0.005) discard;
+          vec3 N = normalize(vWorldNormal);
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float ndv = abs(dot(N, V));
+          float fresnel = pow(clamp(1.0 - ndv, 0.0, 1.0), uRimPow);
+
+          // Flowing silver-blue spectral mist texture streaming backward over the stag (Z-up, +Y forward)
+          vec3 q = vLocalPos * 2.2 + vec3(0.0, uTime * 1.4, -uTime * 0.85);
+          float n1 = noise3(q);
+          float n2 = noise3(q * 2.3 + vec3(3.1, 1.7, -uTime * 1.2));
+          float vapor = clamp(n1 * 0.65 + n2 * 0.45, 0.0, 1.0);
+
+          vec3 cInner = vec3(0.24, 0.62, 0.96);
+          vec3 cRim = vec3(0.76, 0.94, 1.05);
+          vec3 cCore = vec3(1.05, 1.15, 1.25);
+
+          // Head/chest brighter, hindquarters softer & more ethereal so head vs tail is unmistakable
+          float headGrad = smoothstep(-2.4, 2.2, vLocalPos.y);
+          float bodyFade = 0.76 + 0.34 * headGrad;
+
+          float alpha = (uBaseAlpha * (0.58 + 0.70 * vapor) + fresnel * (0.85 + 0.35 * vapor)) * uBoost * bodyFade;
+          float crown = smoothstep(1.2, 2.9, vLocalPos.z) * 0.30 + headGrad * 0.16;
+          vec3 col = mix(cInner, cRim, smoothstep(0.12, 0.74, fresnel + crown));
+          col = mix(col, cCore, pow(fresnel, 2.6) * (0.58 + 0.24 * headGrad));
+
+          float finalA = clamp(1.0 - exp(-alpha * 1.05), 0.0, 0.84) * uOpacity;
+          if (finalA < 0.004) discard;
+          gl_FragColor = vec4(col * finalA * 1.12, finalA);
+        }
+      `,
+    });
+  }
+
+  function createStagSpectralDust(THREE, uniforms, count, opacityUniform) {
+    const rand = mulberry32(19940606);
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) {
+      const region = rand();
+      // Local stag space is Z-up, +Y forward
+      if (region < 0.25) {
+        pos[i * 3] = (rand() - 0.5) * 1.1;
+        pos[i * 3 + 1] = 0.6 + rand() * 0.9;
+        pos[i * 3 + 2] = 2.0 + rand() * 1.3;
+      } else if (region < 0.75) {
+        pos[i * 3] = (rand() - 0.5) * 0.9;
+        pos[i * 3 + 1] = -0.9 + rand() * 2.0;
+        pos[i * 3 + 2] = 1.0 + rand() * 1.2;
+      } else {
+        pos[i * 3] = (rand() - 0.5) * 1.0;
+        pos[i * 3 + 1] = -1.1 + rand() * 2.2;
+        pos[i * 3 + 2] = 0.1 + rand() * 0.7;
+      }
+      seed[i * 4] = rand();
+      seed[i * 4 + 1] = 0.5 + rand() * 0.9;
+      seed[i * 4 + 2] = 0.4 + rand() * 1.1;
+      seed[i * 4 + 3] = rand() * Math.PI * 2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 4));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uniforms.clock,
+        uPixels: uniforms.pixels,
+        uOpacity: opacityUniform,
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec4 aSeed;
+        uniform float uTime;
+        uniform float uPixels;
+        uniform float uOpacity;
+        varying float vAlpha;
+        varying float vLife;
+        void main() {
+          float life = fract(uTime * 0.48 * aSeed.y + aSeed.x);
+          vLife = life;
+          vec3 p = position;
+          // Stream backward along -Y and drift softly upward along +Z
+          p.y -= life * (2.6 + 2.8 * aSeed.y);
+          p.x += sin(life * 6.0 + aSeed.w) * (0.12 + life * 0.35);
+          p.z += cos(life * 4.5 + aSeed.w) * 0.12 + life * 0.42;
+
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float dist = max(0.8, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          vAlpha = sin(life * 3.14159) * (1.0 - smoothstep(0.55, 1.0, life)) * 0.55 * uOpacity;
+          gl_PointSize = clamp(projectionMatrix[1][1] * uPixels * (0.095 * aSeed.z * (0.7 + 0.6 * life)) / dist, 1.6, 18.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        varying float vLife;
+        void main() {
+          if (vAlpha < 0.008) discard;
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float m = exp(-r2 * 14.0);
+          if (m < 0.02) discard;
+          vec3 col = mix(vec3(0.82, 0.96, 1.0), vec3(0.32, 0.68, 0.98), vLife);
+          gl_FragColor = vec4(col * m * vAlpha, m * vAlpha);
+        }
+      `,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = 11;
+    return pts;
+  }
+
+  function createStagAssetManager(THREE) {
+    let ready = false;
+    let frames = 0;
+    let duration = 0.5;
+    let bodyVerts = 0;
+    let hornVerts = 0;
+    let bodyFramesPos, bodyFramesNor, hornFramesPos, hornFramesNor;
+    let bodyGeo = null;
+    let hornGeo = null;
+    let bodyPosArr, bodyNorArr, hornPosArr, hornNorArr;
+    let lastUpdatedClock = -1;
+    const onReadyCallbacks = [];
+
+    async function load() {
+      try {
+        const res = await fetch('assets/stag_gallop.gz');
+        if (!res.ok) return;
+        let ab;
+        if (typeof DecompressionStream === 'function') {
+          ab = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        } else {
+          return;
+        }
+        const dv = new DataView(ab);
+        frames = dv.getUint32(0, true);
+        bodyVerts = dv.getUint32(4, true);
+        const bodyIdxLen = dv.getUint32(8, true);
+        hornVerts = dv.getUint32(12, true);
+        const hornIdxLen = dv.getUint32(16, true);
+        duration = dv.getUint32(20, true) / 1000.0;
+
+        let off = 24;
+        const bodyIdx = new Uint16Array(ab, off, bodyIdxLen); off += bodyIdxLen * 2;
+        const hornIdx = new Uint16Array(ab, off, hornIdxLen); off += hornIdxLen * 2;
+        bodyFramesPos = new Int16Array(ab, off, frames * bodyVerts * 3); off += frames * bodyVerts * 3 * 2;
+        bodyFramesNor = new Int8Array(ab, off, frames * bodyVerts * 3); off += frames * bodyVerts * 3;
+        hornFramesPos = new Int16Array(ab, off, frames * hornVerts * 3); off += frames * hornVerts * 3 * 2;
+        hornFramesNor = new Int8Array(ab, off, frames * hornVerts * 3);
+
+        bodyPosArr = new Float32Array(bodyVerts * 3);
+        bodyNorArr = new Float32Array(bodyVerts * 3);
+        hornPosArr = new Float32Array(hornVerts * 3);
+        hornNorArr = new Float32Array(hornVerts * 3);
+
+        bodyGeo = new THREE.BufferGeometry();
+        bodyGeo.setAttribute('position', new THREE.BufferAttribute(bodyPosArr, 3));
+        bodyGeo.setAttribute('normal', new THREE.BufferAttribute(bodyNorArr, 3));
+        bodyGeo.setIndex(new THREE.BufferAttribute(bodyIdx, 1));
+
+        hornGeo = new THREE.BufferGeometry();
+        hornGeo.setAttribute('position', new THREE.BufferAttribute(hornPosArr, 3));
+        hornGeo.setAttribute('normal', new THREE.BufferAttribute(hornNorArr, 3));
+        hornGeo.setIndex(new THREE.BufferAttribute(hornIdx, 1));
+
+        ready = true;
+        updatePose(0);
+        for (const cb of onReadyCallbacks) cb(bodyGeo, hornGeo);
+        onReadyCallbacks.length = 0;
+        window.__HOGWARTS_UI__?.forceRender();
+      } catch (err) {
+        console.warn('Stag Patronus asset load failed:', err);
+      }
+    }
+
+    function lerpMesh(f0, f1, w, count, fPos, fNor, outPos, outNor, geo) {
+      const o0 = f0 * count * 3;
+      const o1 = f1 * count * 3;
+      const w0 = (1.0 - w) * 0.0005;
+      const w1 = w * 0.0005;
+      const n0 = (1.0 - w) / 127.0;
+      const n1 = w / 127.0;
+      const len = count * 3;
+      for (let i = 0; i < len; i++) {
+        outPos[i] = fPos[o0 + i] * w0 + fPos[o1 + i] * w1;
+        outNor[i] = fNor[o0 + i] * n0 + fNor[o1 + i] * n1;
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.normal.needsUpdate = true;
+    }
+
+    function updatePose(clock) {
+      if (!ready || clock === lastUpdatedClock) return;
+      lastUpdatedClock = clock;
+      // 0.78x dreamy spirit gallop cadence matching patronus-demo.html
+      const phase = ((clock * 0.78) % duration) / duration;
+      const fFloat = phase * frames;
+      const f0 = Math.floor(fFloat) % frames;
+      const f1 = (f0 + 1) % frames;
+      const w = fFloat - Math.floor(fFloat);
+      lerpMesh(f0, f1, w, bodyVerts, bodyFramesPos, bodyFramesNor, bodyPosArr, bodyNorArr, bodyGeo);
+      lerpMesh(f0, f1, w, hornVerts, hornFramesPos, hornFramesNor, hornPosArr, hornNorArr, hornGeo);
+    }
+
+    load();
+    return {
+      isReady: () => ready,
+      onReady(cb) {
+        if (ready) cb(bodyGeo, hornGeo);
+        else onReadyCallbacks.push(cb);
+      },
+      updatePose,
+    };
+  }
+
+  function createBlackLakePatronusEasterEgg(THREE, scene, uniforms, stagAssets) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_Patronus';
+
+    const CX = 248.0;
+    const CY = 118.0;
+
+    const lakeStagRoot = new THREE.Object3D();
+    lakeStagRoot.scale.setScalar(1.22);
+    group.add(lakeStagRoot);
+
+    const lakeOpacity = { value: 1.0 };
+    stagAssets.onReady((bodyGeo, hornGeo) => {
+      const bodyMesh = new THREE.Mesh(bodyGeo, createPatronusStagShader(THREE, uniforms, false, lakeOpacity));
+      const hornMesh = new THREE.Mesh(hornGeo, createPatronusStagShader(THREE, uniforms, true, lakeOpacity));
+      bodyMesh.frustumCulled = false;
+      hornMesh.frustumCulled = false;
+      bodyMesh.renderOrder = 10;
+      hornMesh.renderOrder = 11;
+      lakeStagRoot.add(bodyMesh);
+      lakeStagRoot.add(hornMesh);
+    });
+
+    // 1,100 fine dissolving spectral mist particles streaming off the galloping lake stag
+    lakeStagRoot.add(createStagSpectralDust(THREE, uniforms, 1100, lakeOpacity));
+
+    // Crisp concentric silver-blue hoof ripples hugging the glassy Black Lake surface (z = 0.25)
+    const rippleGeo = new THREE.PlaneGeometry(28, 28, 1, 1);
+    const rippleMat = new THREE.ShaderMaterial({
+      uniforms: { clock: uniforms.clock },
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float clock;
+        varying vec2 vUv;
+        void main() {
+          vec2 q = (vUv - 0.5) * 2.0;
+          float r = length(q);
+          if (r > 1.0) discard;
+          float rings = smoothstep(0.42, 0.98, sin(r * 22.0 - clock * 4.2));
+          float radialFade = (1.0 - smoothstep(0.12, 0.98, r)) * smoothstep(0.04, 0.16, r);
+          float pool = exp(-r * r * 14.0) * 0.28;
+          float alpha = clamp((rings * radialFade * 0.36 + pool), 0.0, 0.44);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(vec3(0.42, 0.80, 1.0) * alpha * 1.15, alpha);
+        }
+      `,
+    });
+    const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat);
+    rippleMesh.position.set(CX, CY, 0.25);
+    rippleMesh.frustumCulled = false;
+    rippleMesh.renderOrder = 6;
+    group.add(rippleMesh);
+
+    scene.add(group);
+
+    return {
+      group,
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled) {
+          group.visible = false;
+          return false;
+        }
+        const dist = Math.hypot(camPos.x - CX, camPos.y - CY);
+        group.visible = dist < 440;
+        if (!group.visible) return false;
+
+        stagAssets.updatePose(clock);
+
+        // Graceful sweeping gallop orbit right above the glassy Black Lake surface
+        const ang = clock * 0.26;
+        const rx = 22.0;
+        const ry = 14.0;
+        const x = CX + Math.cos(ang) * rx;
+        const y = CY + Math.sin(ang) * ry;
+        const dx = -Math.sin(ang) * rx;
+        const dy = Math.cos(ang) * ry;
+
+        lakeStagRoot.position.set(x, y, 0.22 + Math.sin(clock * 2.4) * 0.12);
+        // Local +Y is forward -> orient along (dx, dy)
+        lakeStagRoot.rotation.z = Math.atan2(dy, dx) - Math.PI * 0.5;
+
+        rippleMesh.position.x = x;
+        rippleMesh.position.y = y;
+
+        const nearLake =
+          !reflecting &&
+          (Math.hypot(camPos.x - 379, camPos.y - 192) < 95 ||
+            Math.hypot(camPos.x - 276, camPos.y - 141) < 85 ||
+            dist < 130);
+        return nearLake;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. 魁地奇球场 · 追逐金色飞贼 (Golden Snitch, 可近距离捕捉)
+  //    Quidditch Pitch center: (-246, 246, 94)
+  //    Default camera: (-287.85, 459.6, 156, yaw=169°, pitch=-17°)
+  // ---------------------------------------------------------------------------
+  function createQuidditchSnitchEasterEgg(THREE, scene, uniforms, onCatch) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_Snitch';
+
+    const CX = -246.0;
+    const CY = 246.0;
+    const CZ = 94.0;
+
+    // 4a. Metallic gold 3D Snitch body + rapid-fluttering translucent filigree wings
+    const snitchRoot = new THREE.Object3D();
+    const ballGeo = new THREE.SphereGeometry(0.55, 20, 16);
+    const ballMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+      },
+      vertexShader: `
+        varying vec3 vN;
+        varying vec3 vP;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vP = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vN;
+        varying vec3 vP;
+        void main() {
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vP);
+          vec3 L = normalize(vec3(0.4, 0.5, 0.8));
+          float ndl = max(0.0, dot(N, L));
+          float spec = pow(max(0.0, dot(N, normalize(V + L))), 32.0);
+          float fres = pow(1.0 - max(0.0, dot(N, V)), 2.5);
+          vec3 gold = vec3(0.92, 0.70, 0.24) * (0.45 + 0.75 * ndl)
+                    + vec3(1.15, 0.95, 0.52) * (spec * 0.9 + fres * 0.45);
+          gl_FragColor = vec4(gold, 1.0);
+        }
+      `,
+    });
+    const ballMesh = new THREE.Mesh(ballGeo, ballMat);
+    snitchRoot.add(ballMesh);
+
+    const wingGeo = new THREE.PlaneGeometry(2.1, 0.62, 1, 1);
+    wingGeo.translate(1.15, 0, 0);
+    const wingMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+      },
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        void main() {
+          // Graceful tapered feather silhouette
+          float x = vUv.x;
+          float y = (vUv.y - 0.5) * 2.0;
+          float env = sin(x * 3.14159) * (1.0 - 0.25 * x);
+          float shape = 1.0 - smoothstep(env * 0.75, env, abs(y));
+          float veins = 0.65 + 0.35 * sin(x * 28.0 - abs(y) * 8.0);
+          float alpha = shape * veins * 0.62;
+          if (alpha < 0.02) discard;
+          gl_FragColor = vec4(vec3(1.0, 0.92, 0.68) * alpha * 1.15, alpha);
+        }
+      `,
+    });
+    const leftWing = new THREE.Mesh(wingGeo, wingMat);
+    const rightWing = new THREE.Mesh(wingGeo, wingMat);
+    rightWing.scale.x = -1;
+    snitchRoot.add(leftWing);
+    snitchRoot.add(rightWing);
+    group.add(snitchRoot);
+
+    // 4b. Luminous golden stardust ribbon trail (makes Snitch clearly visible even from stadium overlook)
+    const TRAIL_COUNT = 72;
+    const trailPos = new Float32Array(TRAIL_COUNT * 3);
+    const trailT = new Float32Array(TRAIL_COUNT);
+    for (let i = 0; i < TRAIL_COUNT; i++) {
+      trailPos[i * 3] = CX;
+      trailPos[i * 3 + 1] = CY;
+      trailPos[i * 3 + 2] = CZ;
+      trailT[i] = i / (TRAIL_COUNT - 1);
+    }
+    const trailGeo = new THREE.BufferGeometry();
+    const trailAttr = new THREE.Float32BufferAttribute(trailPos, 3);
+    trailGeo.setAttribute('position', trailAttr);
+    trailGeo.setAttribute('aT', new THREE.Float32BufferAttribute(trailT, 1));
+
+    const trailMat = new THREE.ShaderMaterial({
+      uniforms: {
+        pixels: uniforms.pixels,
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute float aT;
+        uniform float pixels;
+        varying float vT;
+        void main() {
+          vT = aT;
+          vec4 mv = viewMatrix * vec4(position, 1.0);
+          float dist = max(1.5, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          float sz = mix(2.75, 0.55, aT);
+          float pt = projectionMatrix[1][1] * pixels * sz / dist;
+          gl_PointSize = clamp(pt, 3.2, 44.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vT;
+        void main() {
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float core = exp(-r2 * 20.0);
+          float glow = exp(-r2 * 6.0) * 0.52;
+          float fade = pow(1.0 - vT, 1.2);
+          vec3 col = mix(vec3(1.25, 0.96, 0.40), vec3(0.98, 0.62, 0.18), vT);
+          float alpha = clamp((core + glow) * fade * 0.82, 0.0, 0.72);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * alpha * 1.1, alpha);
+        }
+      `,
+    });
+    const trailPoints = new THREE.Points(trailGeo, trailMat);
+    trailPoints.frustumCulled = false;
+    trailPoints.renderOrder = 11;
+    group.add(trailPoints);
+
+    scene.add(group);
+
+    function evalSnitchPos(t, out) {
+      out.set(
+        CX + Math.sin(t * 0.78) * 44.0 + Math.cos(t * 1.92) * 14.0,
+        CY + Math.cos(t * 0.62) * 58.0 + Math.sin(t * 1.47) * 16.0,
+        CZ + Math.sin(t * 1.15) * 14.0 + Math.cos(t * 2.35) * 5.5
+      );
+      return out;
+    }
+
+    const curPos = new THREE.Vector3();
+    const nextPos = new THREE.Vector3();
+    const tmpTrail = new THREE.Vector3();
+    let caughtCooldown = 0;
+
+    return {
+      group,
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled) {
+          group.visible = false;
+          return false;
+        }
+        const distToPitch = Math.hypot(camPos.x - CX, camPos.y - CY);
+        group.visible = distToPitch < 380 && !reflecting;
+        if (!group.visible) return false;
+
+        evalSnitchPos(clock, curPos);
+        evalSnitchPos(clock + 0.06, nextPos);
+        snitchRoot.position.copy(curPos);
+        snitchRoot.lookAt(nextPos);
+
+        // Rapid hummingbird wing flutter
+        const flap = Math.sin(clock * 46.0) * 0.68;
+        leftWing.rotation.y = flap;
+        rightWing.rotation.y = -flap;
+
+        // Update trailing stardust ribbon
+        for (let i = 0; i < TRAIL_COUNT; i++) {
+          const dt = (i / (TRAIL_COUNT - 1)) * 2.15;
+          evalSnitchPos(clock - dt, tmpTrail);
+          trailPos[i * 3] = tmpTrail.x;
+          trailPos[i * 3 + 1] = tmpTrail.y;
+          trailPos[i * 3 + 2] = tmpTrail.z;
+        }
+        trailAttr.needsUpdate = true;
+
+        // Interactive catch if player flies right up to the Snitch
+        const dSnitch = camPos.distanceTo(curPos);
+        if (dSnitch < 15.0 && clock > caughtCooldown) {
+          caughtCooldown = clock + 12.0;
+          onCatch?.();
+        }
+        return distToPitch < 245;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. 林边小屋 · 森林萤火虫群 (Hagrid's Forest Hut Fireflies)
+  //    Default camera: (-180.55, -290.55, 55.92, yaw=357°, pitch=3°)
+  //    Hut clearing: x ∈ [-200, -160], y ∈ [-287, -252], z ∈ [54.2, 64.0]
+  // ---------------------------------------------------------------------------
+  function createForestHutFirefliesEasterEgg(THREE, scene, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_Fireflies';
+    const rand = mulberry32(19920415);
+
+    const COUNT = 175;
+    const pos = new Float32Array(COUNT * 3);
+    const seed = new Float32Array(COUNT * 4); // x: phase, y: blinkSpeed, z: driftSpeed, w: size
+
+    for (let i = 0; i < COUNT; i++) {
+      if (i < 65) {
+        // Cozy cluster right in front of the Forest Hut porch & pumpkins
+        pos[i * 3] = -181.0 + (rand() - 0.5) * 18.0;
+        pos[i * 3 + 1] = -280.0 + (rand() - 0.5) * 16.0;
+        pos[i * 3 + 2] = 54.5 + Math.pow(rand(), 1.2) * 5.2;
+      } else {
+        pos[i * 3] = -181.0 + (rand() - 0.5) * 42.0;
+        pos[i * 3 + 1] = -270.0 + (rand() - 0.5) * 38.0;
+        pos[i * 3 + 2] = 54.4 + Math.pow(rand(), 1.3) * 9.5;
+      }
+
+      seed[i * 4] = rand() * Math.PI * 2;
+      seed[i * 4 + 1] = 0.55 + rand() * 1.15;
+      seed[i * 4 + 2] = 0.35 + rand() * 0.65;
+      seed[i * 4 + 3] = 0.85 + rand() * 0.95;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aFly', new THREE.Float32BufferAttribute(seed, 4));
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        pixels: uniforms.pixels,
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec4 aFly;
+        uniform float clock;
+        uniform float pixels;
+        varying float vGlow;
+        varying float vHue;
+        void main() {
+          float ph = aFly.x;
+          float blinkSp = aFly.y;
+          float driftSp = aFly.z;
+          float sz = aFly.w;
+
+          // Gentle organic 3D wandering
+          vec3 p = position;
+          p.x += sin(clock * 0.42 * driftSp + ph) * 1.35 + cos(clock * 0.19 * driftSp + ph * 2.1) * 0.7;
+          p.y += cos(clock * 0.38 * driftSp + ph * 1.3) * 1.35 + sin(clock * 0.23 * driftSp + ph * 1.7) * 0.7;
+          p.z += sin(clock * 0.55 * driftSp + ph * 2.7) * 0.65;
+
+          // Asynchronous natural firefly blink (brief warm flash, longer dim rest)
+          float wave = sin(clock * blinkSp + ph * 3.7) * 0.65 + sin(clock * blinkSp * 0.43 + ph) * 0.35;
+          vGlow = 0.12 + 0.88 * pow(max(0.0, wave), 3.0);
+          vHue = fract(ph * 1.37);
+
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          float dist = max(1.0, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          float pt = projectionMatrix[1][1] * pixels * (0.22 * sz * (0.72 + 0.55 * vGlow)) / dist;
+          gl_PointSize = clamp(pt, 3.2, 32.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vGlow;
+        varying float vHue;
+        void main() {
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float core = exp(-r2 * 22.0);
+          float halo = exp(-r2 * 6.2) * 0.52;
+          vec3 col = mix(vec3(1.12, 0.92, 0.36), vec3(0.82, 1.0, 0.34), vHue * 0.45);
+          float alpha = clamp((core + halo) * vGlow * 0.85, 0.0, 0.72);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * alpha * 1.08, alpha);
+        }
+      `,
+    });
+
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    points.renderOrder = 8;
+    group.add(points);
+    scene.add(group);
+
+    return {
+      group,
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled || reflecting) {
+          group.visible = false;
+          return false;
+        }
+        const dist = Math.hypot(camPos.x + 181, camPos.y + 270);
+        group.visible = dist < 110;
+        return dist < 48;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. 全局 · 主视角 3D 魔杖系统（4 款经典雕花魔杖可选）+ 符合原著的 Lumos 荧光闪烁
+  //    - 独立 Viewmodel 通道渲染（固定 FOV=50°，清除深度避免穿墙，复用原版 Bloom & 电影调色）
+  //    - 待机呼吸微动 + 视角转向弹簧惯性 + Lumos 挥杖施法动作
+  //    - 原著级 Lumos：杖尖三层光效（核心光珠 + 柔光星芒 + 漂浮魔法微尘）+ 柔和 14m 球形提灯式微光
+  // ---------------------------------------------------------------------------
+  function buildSculptedWandGeometry(THREE, style) {
+    const segLen = 112;
+    const segRad = 28;
+    const length = 0.42;
+    const positions = new Float32Array((segLen + 1) * (segRad + 1) * 3);
+    const uvs = new Float32Array((segLen + 1) * (segRad + 1) * 2);
+    const crevices = new Float32Array((segLen + 1) * (segRad + 1));
+    const indices = [];
+
+    let pPtr = 0;
+    let uvPtr = 0;
+    let cPtr = 0;
+
+    for (let i = 0; i <= segLen; i++) {
+      const t = i / segLen; // 0 = butt of handle, 1 = wand tip
+      const z = -t * length;
+
+      let cx = 0;
+      let cy = 0;
+      if (style === 'hermione') {
+        cx = Math.sin(t * Math.PI * 1.15) * 0.0065;
+        cy = Math.sin(t * Math.PI * 0.85) * 0.0045;
+      } else if (style === 'voldemort') {
+        // Pronounced downward-curving bone hook at the handle (t = 0..0.28)
+        const hook = Math.max(0, 1.0 - t / 0.28);
+        cy = -Math.pow(hook, 1.8) * 0.038;
+        cx = -Math.pow(hook, 2.0) * 0.008 + Math.sin(t * Math.PI) * 0.002;
+      } else if (style === 'harry') {
+        const barkBend = Math.max(0, 1.0 - t / 0.34);
+        cy = -Math.sin(barkBend * Math.PI) * 0.0055;
+        cx = Math.sin(t * Math.PI * 0.9) * 0.0025;
+      }
+
+      // Base taper from handle to fine tip
+      let baseR = 0.0095 * (1.0 - t * 0.72) + 0.0022;
+      if (t < 0.025) baseR *= Math.sin((t / 0.025) * (Math.PI * 0.5));
+      if (t > 0.975) baseR *= Math.cos(((t - 0.975) / 0.025) * (Math.PI * 0.5));
+
+      for (let j = 0; j <= segRad; j++) {
+        const u = j / segRad;
+        const theta = u * Math.PI * 2;
+        let r = baseR;
+        let crev = 0.0; // 0 = raised/lit, 1 = deep carved crevice
+
+        if (style === 'elder') {
+          // Iconic Elder Wand: 6 bold spherical elderberry nodes with deep pinched waists
+          const nodes = [0.07, 0.19, 0.32, 0.45, 0.58, 0.71];
+          let bulge = 0;
+          let maxNode = 0;
+          for (let k = 0; k < nodes.length; k++) {
+            const d = (t - nodes[k]) / (0.044 - k * 0.0025);
+            const nodeScale = 1.0 - k * 0.10;
+            const g = Math.exp(-d * d * 2.4);
+            maxNode = Math.max(maxNode, g);
+            bulge += g * 0.0088 * nodeScale;
+            // Subtle dimpled texture on each bead
+            bulge += g * 0.0007 * Math.sin(theta * 5.0 + k * 1.9) * nodeScale;
+          }
+          // Pinched neck between nodes creates strong silhouette & AO contrast
+          r = baseR * 0.76 + bulge;
+          crev = t < 0.78 ? (1.0 - maxNode) * 0.72 : 0.0;
+          if (t < 0.76 && maxNode < 0.25) {
+            r += Math.sin(t * 210.0) * 0.0004;
+          }
+        } else if (style === 'harry') {
+          // Harry's Holly Wand: thick gnarled bark handle (0..0.34) with sharp collar step-down to smooth shaft
+          if (t < 0.35) {
+            const smoothStep = t < 0.30 ? 1.0 : Math.cos(((t - 0.30) / 0.05) * Math.PI * 0.5);
+            const bark =
+              Math.sin(theta * 5.0 + t * 18.0) * 0.0024 +
+              Math.cos(theta * 9.0 - t * 26.0) * 0.0012;
+            const knot = Math.exp(-Math.pow((t - 0.31) / 0.025, 2)) * 0.0038;
+            r += (0.0078 + bark) * smoothStep + knot;
+            crev = Math.max(0, -bark / 0.0036) * 0.75 * smoothStep;
+          }
+        } else if (style === 'hermione') {
+          // Hermione's Vine Wand: slender organic shaft (real 3D vine coil is added as a separate mesh!)
+          r *= 0.92;
+          const flute = Math.sin(t * 38.0 - theta * 2.0) * 0.0006;
+          r += flute;
+          crev = Math.max(0, -flute / 0.0006) * 0.35;
+        } else if (style === 'voldemort') {
+          // Voldemort's Yew Wand: bone-like hooked handle + skeletal knuckles + slender needle shaft
+          r *= 0.85;
+          if (t < 0.30) {
+            const k1 = Math.exp(-Math.pow((t - 0.04) / 0.032, 2)) * 0.0055;
+            const k2 = Math.exp(-Math.pow((t - 0.15) / 0.045, 2)) * 0.0036;
+            const k3 = Math.exp(-Math.pow((t - 0.26) / 0.024, 2)) * 0.0048;
+            const boneFlute = Math.cos(theta * 3.0) * 0.0014;
+            r += k1 + k2 + k3 + boneFlute;
+            crev = Math.max(0, -boneFlute / 0.0014) * 0.55;
+          }
+        }
+
+        const x = cx + Math.cos(theta) * r;
+        const y = cy + Math.sin(theta) * r;
+        positions[pPtr++] = x;
+        positions[pPtr++] = y;
+        positions[pPtr++] = z;
+        uvs[uvPtr++] = u * 2.0;
+        uvs[uvPtr++] = t * 5.0;
+        crevices[cPtr++] = crev;
+      }
+    }
+
+    for (let i = 0; i < segLen; i++) {
+      for (let j = 0; j < segRad; j++) {
+        const a = i * (segRad + 1) + j;
+        const b = (i + 1) * (segRad + 1) + j;
+        const c = (i + 1) * (segRad + 1) + (j + 1);
+        const d = i * (segRad + 1) + (j + 1);
+        indices.push(a, b, d, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute('aCrevice', new THREE.Float32BufferAttribute(crevices, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Dedicated 3D sculpted helical vine coil wrapping Hermione's Vine Wand
+  function buildHermioneVineCoilGeometry(THREE) {
+    const segLen = 180;
+    const segRad = 10;
+    const length = 0.42;
+    const positions = new Float32Array((segLen + 1) * (segRad + 1) * 3);
+    const uvs = new Float32Array((segLen + 1) * (segRad + 1) * 2);
+    const crevices = new Float32Array((segLen + 1) * (segRad + 1));
+    const indices = [];
+
+    const pts = [];
+    for (let i = 0; i <= segLen; i++) {
+      const s = i / segLen;
+      const t = 0.04 + s * 0.86;
+      const z = -t * length;
+      const cx = Math.sin(t * Math.PI * 1.15) * 0.0065;
+      const cy = Math.sin(t * Math.PI * 0.85) * 0.0045;
+      const shaftR = (0.0095 * (1.0 - t * 0.72) + 0.0022) * 0.92;
+      const ang = s * Math.PI * 2 * 6.5; // 6.5 full helical coils!
+      const tubeR = 0.0028 * (1.0 - s * 0.55) * Math.sin(Math.min(1, s * 14) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - s) * 14) * Math.PI * 0.5);
+      const orbitR = shaftR + tubeR * 0.55;
+      pts.push({
+        x: cx + Math.cos(ang) * orbitR,
+        y: cy + Math.sin(ang) * orbitR,
+        z,
+        tubeR,
+        t,
+      });
+    }
+
+    const tmpT = new THREE.Vector3();
+    const tmpN = new THREE.Vector3();
+    const tmpB = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    let pPtr = 0;
+    let uvPtr = 0;
+    let cPtr = 0;
+
+    for (let i = 0; i <= segLen; i++) {
+      const cur = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(segLen, i + 1)];
+      tmpT.set(next.x - prev.x, next.y - prev.y, next.z - prev.z).normalize();
+      tmpN.crossVectors(tmpT, up);
+      if (tmpN.lengthSq() < 1e-5) tmpN.set(1, 0, 0);
+      else tmpN.normalize();
+      tmpB.crossVectors(tmpT, tmpN).normalize();
+
+      for (let j = 0; j <= segRad; j++) {
+        const u = j / segRad;
+        const a = u * Math.PI * 2;
+        const cs = Math.cos(a) * cur.tubeR;
+        const sn = Math.sin(a) * cur.tubeR;
+        positions[pPtr++] = cur.x + tmpN.x * cs + tmpB.x * sn;
+        positions[pPtr++] = cur.y + tmpN.y * cs + tmpB.y * sn;
+        positions[pPtr++] = cur.z + tmpN.z * cs + tmpB.z * sn;
+        uvs[uvPtr++] = u;
+        uvs[uvPtr++] = cur.t * 8.0;
+        crevices[cPtr++] = 0.0;
+      }
+    }
+
+    for (let i = 0; i < segLen; i++) {
+      for (let j = 0; j < segRad; j++) {
+        const a = i * (segRad + 1) + j;
+        const b = (i + 1) * (segRad + 1) + j;
+        const c = (i + 1) * (segRad + 1) + (j + 1);
+        const d = i * (segRad + 1) + (j + 1);
+        indices.push(a, b, d, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute('aCrevice', new THREE.Float32BufferAttribute(crevices, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Dedicated 3D sculpted finger-hook bone spur for Voldemort's Yew Wand
+  function buildVoldemortSpurGeometry(THREE) {
+    const segLen = 20;
+    const segRad = 14;
+    const positions = new Float32Array((segLen + 1) * (segRad + 1) * 3);
+    const uvs = new Float32Array((segLen + 1) * (segRad + 1) * 2);
+    const crevices = new Float32Array((segLen + 1) * (segRad + 1));
+    const indices = [];
+
+    let pPtr = 0;
+    let uvPtr = 0;
+    let cPtr = 0;
+    for (let i = 0; i <= segLen; i++) {
+      const s = i / segLen;
+      // Spur juts downward and slightly back from t=0.26 (z = -0.109)
+      const cx = -s * 0.002;
+      const cy = -0.004 - s * 0.028;
+      const cz = -0.108 + Math.sin(s * Math.PI * 0.85) * 0.014;
+      const r = 0.0058 * Math.pow(1.0 - s, 0.72) + 0.0005;
+      for (let j = 0; j <= segRad; j++) {
+        const u = j / segRad;
+        const a = u * Math.PI * 2;
+        positions[pPtr++] = cx + Math.cos(a) * r * 0.75;
+        positions[pPtr++] = cy;
+        positions[pPtr++] = cz + Math.sin(a) * r * 1.15;
+        uvs[uvPtr++] = u;
+        uvs[uvPtr++] = s * 2.0;
+        crevices[cPtr++] = s < 0.25 ? 0.35 : 0.0;
+      }
+    }
+    for (let i = 0; i < segLen; i++) {
+      for (let j = 0; j < segRad; j++) {
+        const a = i * (segRad + 1) + j;
+        const b = (i + 1) * (segRad + 1) + j;
+        const c = (i + 1) * (segRad + 1) + (j + 1);
+        const d = i * (segRad + 1) + (j + 1);
+        indices.push(a, b, d, b, c, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute('aCrevice', new THREE.Float32BufferAttribute(crevices, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  const WAND_PALETTES = {
+    elder: {
+      label: '老魔杖 · 接骨木',
+      base: [0.34, 0.25, 0.18],
+      dark: [0.10, 0.065, 0.045],
+      spec: [0.64, 0.52, 0.38],
+      grainScale: 1.0,
+      shininess: 26.0,
+    },
+    harry: {
+      label: '哈利 · 冬青木',
+      base: [0.48, 0.28, 0.15],
+      dark: [0.16, 0.08, 0.04],
+      spec: [0.72, 0.54, 0.36],
+      grainScale: 1.25,
+      shininess: 32.0,
+    },
+    hermione: {
+      label: '赫敏 · 葡萄藤',
+      base: [0.44, 0.23, 0.14],
+      dark: [0.18, 0.08, 0.05],
+      spec: [0.76, 0.56, 0.38],
+      grainScale: 0.9,
+      shininess: 38.0,
+    },
+    voldemort: {
+      label: '伏地魔 · 紫杉木',
+      base: [0.84, 0.80, 0.72],
+      dark: [0.38, 0.34, 0.30],
+      spec: [0.92, 0.92, 0.96],
+      grainScale: 0.42,
+      shininess: 50.0,
+    },
+  };
+
+  function createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, spellHooks) {
+    let lumosOn = false;
+    let lumosStrength = 0.0;
+    let castFlick = 0.0;
+    let wandStyle = 'elder';
+    try {
+      const saved = localStorage.getItem('night.wand');
+      if (saved && (saved === 'none' || WAND_PALETTES[saved])) wandStyle = saved;
+    } catch {}
+
+    const lumosUniform = { value: 0.0 };
+    const lumosDirUniform = { value: new THREE.Vector3(0, 1, 0) };
+
+    // Canon-accurate Lumos world lighting: soft localized silvery-white lantern aura (~12-16m),
+    // never washing out the moonlit atmosphere like a floodlight
+    if (shader && typeof shader.fragmentShader === 'string') {
+      shader.uniforms.lumosPower = lumosUniform;
+      shader.uniforms.lumosDir = lumosDirUniform;
+      shader.fragmentShader =
+        'uniform float lumosPower;\nuniform vec3 lumosDir;\n' +
+        shader.fragmentShader.replace(
+          'vec3 col=base*(ambient+lamp)*(.59+.53*occ);',
+          `vec3 col=base*(ambient+lamp)*(.59+.53*occ);
+ if(lumosPower>0.005&&!reflecting){
+  vec3 toFrag=p-cameraPosition;
+  float ld=length(toFrag);
+  vec3 lDir=toFrag/max(0.001,ld);
+  float facing=0.42+0.58*max(0.0,dot(n,-lDir));
+  float nearAura=0.72/(1.0+ld*ld*0.055);
+  float gentleFill=smoothstep(0.30,0.92,dot(lDir,normalize(lumosDir)))*exp(-ld*0.085)*0.36;
+  float cutoff=1.0-smoothstep(14.0,26.0,ld);
+  vec3 wandLight=vec3(0.72,0.85,0.98)*lumosPower*(nearAura+gentleFill)*cutoff*facing;
+  col+=base*wandLight;
+  col+=vec3(0.42,0.62,0.85)*pow(max(0.0,dot(n,normalize(v-lDir))),26.0)*lumosPower*nearAura*cutoff*0.24;
+ }`
+        );
+      shader.needsUpdate = true;
+    }
+
+    // Dedicated first-person viewmodel scene & fixed-FOV camera (zero wall clipping!)
+    const wandScene = new THREE.Scene();
+    const wandCamera = new THREE.PerspectiveCamera(50, 1, 0.02, 6);
+    const wandPivot = new THREE.Object3D();
+    wandScene.add(wandPivot);
+
+    function makeWandMaterial(pal, extraBright = 1.0) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          clock: uniforms.clock,
+          lumosPower: lumosUniform,
+          woodMap: uniforms.woodMap,
+          darkWoodMap: uniforms.dark_woodMap,
+          uBase: { value: new THREE.Vector3(pal.base[0] * extraBright, pal.base[1] * extraBright, pal.base[2] * extraBright) },
+          uDark: { value: new THREE.Vector3(...pal.dark) },
+          uSpec: { value: new THREE.Vector3(...pal.spec) },
+          uGrain: { value: pal.grainScale },
+          uShine: { value: pal.shininess },
+        },
+        vertexShader: `
+          attribute float aCrevice;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vViewPos;
+          varying float vT;
+          varying float vCrev;
+          void main() {
+            vUv = uv;
+            vT = clamp(-position.z / 0.42, 0.0, 1.0);
+            vCrev = aCrevice;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = -mv.xyz;
+            vN = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float lumosPower;
+          uniform sampler2D woodMap;
+          uniform sampler2D darkWoodMap;
+          uniform vec3 uBase;
+          uniform vec3 uDark;
+          uniform vec3 uSpec;
+          uniform float uGrain;
+          uniform float uShine;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vViewPos;
+          varying float vT;
+          varying float vCrev;
+          void main() {
+            vec3 N = normalize(vN);
+            vec3 V = normalize(vViewPos);
+            float grain = texture2D(woodMap, vec2(vUv.x * 0.7, vUv.y * 0.45)).r;
+            float fine = texture2D(darkWoodMap, vec2(vUv.x * 1.4, vUv.y * 0.9)).r;
+            float mixF = clamp((grain * 0.65 + fine * 0.35 - 0.15) * uGrain + (1.0 - uGrain) * 0.65, 0.0, 1.0);
+            vec3 albedo = mix(uDark, uBase, mixF) * (1.0 - vCrev * 0.58);
+
+            // Moonlit cool rim + warm castle side-key so 3D sculpting reads crisply
+            vec3 Lmoon = normalize(vec3(-0.7, 0.75, 0.35));
+            vec3 Lwarm = normalize(vec3(0.55, 0.25, 0.8));
+            float ndm = max(0.0, dot(N, Lmoon));
+            float ndw = max(0.0, dot(N, Lwarm));
+            float spec = pow(max(0.0, dot(N, normalize(V + Lmoon))), uShine);
+            float rim = pow(1.0 - max(0.0, dot(N, V)), 2.8);
+
+            vec3 col = albedo * (vec3(0.28, 0.37, 0.52) * (0.42 + 0.95 * ndm) + vec3(0.52, 0.38, 0.24) * (0.35 + 0.72 * ndw));
+            col += uSpec * (spec * 0.42 + rim * 0.22) * (1.0 - vCrev * 0.5);
+
+            // Canon Lumos self-illumination cascading softly down from the glowing wand tip!
+            float tipFalloff = exp(-(1.0 - vT) * 5.2);
+            vec3 tipBounce = vec3(0.68, 0.86, 1.0) * lumosPower * tipFalloff;
+            col += albedo * tipBounce * 1.45 + vec3(0.75, 0.92, 1.0) * tipFalloff * lumosPower * (0.28 + 0.45 * rim);
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+    }
+
+    const wandMeshes = {};
+    for (const [key, pal] of Object.entries(WAND_PALETTES)) {
+      const container = new THREE.Object3D();
+      const geo = buildSculptedWandGeometry(THREE, key);
+      const mat = makeWandMaterial(pal, 1.0);
+      container.add(new THREE.Mesh(geo, mat));
+
+      if (key === 'hermione') {
+        const vineGeo = buildHermioneVineCoilGeometry(THREE);
+        const vineMat = makeWandMaterial(pal, 1.45);
+        container.add(new THREE.Mesh(vineGeo, vineMat));
+      } else if (key === 'voldemort') {
+        const spurGeo = buildVoldemortSpurGeometry(THREE);
+        container.add(new THREE.Mesh(spurGeo, mat));
+      }
+
+      container.visible = key === wandStyle;
+      wandPivot.add(container);
+      wandMeshes[key] = container;
+    }
+
+    // Layer 1 of Lumos tip VFX: tight glowing silvery-white pearl at exact wand tip
+    const tipCoreGeo = new THREE.SphereGeometry(0.0052, 16, 12);
+    const tipCoreMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        lumosPower: lumosUniform,
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        uniform float lumosPower;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vec3 p = position * (0.45 + 0.55 * lumosPower);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform float lumosPower;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          if (lumosPower < 0.01) discard;
+          float ndv = max(0.0, dot(normalize(vN), normalize(vV)));
+          vec3 col = mix(vec3(0.55, 0.84, 1.0), vec3(1.15, 1.22, 1.32), pow(ndv, 1.4));
+          gl_FragColor = vec4(col * lumosPower, lumosPower);
+        }
+      `,
+    });
+    const tipCore = new THREE.Mesh(tipCoreGeo, tipCoreMat);
+    tipCore.position.set(0, 0, -0.422);
+    wandPivot.add(tipCore);
+
+    // Layer 2 of Lumos tip VFX: soft corona halo + delicate 4-point starflare at exact wand tip
+    const coronaGeo = new THREE.BufferGeometry();
+    coronaGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.422], 3));
+    const coronaMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        pixels: uniforms.pixels,
+        lumosPower: lumosUniform,
+      },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        uniform float clock;
+        uniform float pixels;
+        uniform float lumosPower;
+        varying float vPulse;
+        varying float vPower;
+        void main() {
+          vPulse = 0.92 + 0.08 * sin(clock * 6.4) + 0.04 * sin(clock * 14.2);
+          vPower = lumosPower;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float dist = max(0.15, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * 0.185 * (0.45 + 0.55 * lumosPower) / dist, 40.0, 175.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vPulse;
+        varying float vPower;
+        void main() {
+          if (vPower < 0.01) discard;
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float core = exp(-r2 * 56.0);
+          float halo = exp(-r2 * 8.5) * 0.46;
+          float rayH = exp(-abs(q.y) * 42.0) * exp(-abs(q.x) * 6.5) * 0.58;
+          float rayV = exp(-abs(q.x) * 42.0) * exp(-abs(q.y) * 6.5) * 0.58;
+          vec3 col = vec3(0.56, 0.84, 1.0) * (halo + (rayH + rayV) * 0.85)
+                   + vec3(0.96, 0.99, 1.06) * core * 0.95;
+          float alpha = clamp((core + halo + rayH + rayV) * vPulse * vPower * 0.78, 0.0, 0.82);
+          if (alpha < 0.008) discard;
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
+    });
+    const coronaPoints = new THREE.Points(coronaGeo, coronaMat);
+    coronaPoints.frustumCulled = false;
+    wandPivot.add(coronaPoints);
+
+    // Layer 3 of Lumos tip VFX: 18 delicate drifting magical sparks curling off the wand tip
+    const WISP_COUNT = 18;
+    const wispPos = new Float32Array(WISP_COUNT * 3);
+    const wispSeed = new Float32Array(WISP_COUNT * 3);
+    const wRand = mulberry32(77331);
+    for (let i = 0; i < WISP_COUNT; i++) {
+      wispPos[i * 3] = 0;
+      wispPos[i * 3 + 1] = 0;
+      wispPos[i * 3 + 2] = -0.422;
+      wispSeed[i * 3] = wRand() * Math.PI * 2;
+      wispSeed[i * 3 + 1] = 0.6 + wRand() * 0.9;
+      wispSeed[i * 3 + 2] = wRand();
+    }
+    const wispGeo = new THREE.BufferGeometry();
+    wispGeo.setAttribute('position', new THREE.Float32BufferAttribute(wispPos, 3));
+    wispGeo.setAttribute('aWisp', new THREE.Float32BufferAttribute(wispSeed, 3));
+    const wispMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        pixels: uniforms.pixels,
+        lumosPower: lumosUniform,
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aWisp;
+        uniform float clock;
+        uniform float pixels;
+        uniform float lumosPower;
+        varying float vAlpha;
+        void main() {
+          float ang = aWisp.x;
+          float sp = aWisp.y;
+          float offset = aWisp.z;
+          float life = fract(clock * 0.55 * sp + offset);
+          float rad = 0.006 + life * 0.036;
+          float swirl = ang + life * 4.2;
+          vec3 p = position + vec3(cos(swirl) * rad, sin(swirl) * rad + life * 0.055, -life * 0.015);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float dist = max(0.15, -mv.z);
+          vAlpha = sin(life * 3.14159) * lumosPower * 0.72;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * 0.014 * (1.0 - life * 0.5) / dist, 2.0, 9.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          if (vAlpha < 0.01) discard;
+          vec2 q = gl_PointCoord - 0.5;
+          float m = exp(-dot(q, q) * 24.0);
+          if (m < 0.02) discard;
+          gl_FragColor = vec4(vec3(0.68, 0.90, 1.0) * m * vAlpha, m * vAlpha);
+        }
+      `,
+    });
+    const wispPoints = new THREE.Points(wispGeo, wispMat);
+    wispPoints.frustumCulled = false;
+    wandPivot.add(wispPoints);
+
+    // Spell-cast wand-tip continuous Catmull-Rom smoothed magic ribbon + fine trailing sparks (in wandScene)
+    const HIST_MAX = 44;
+    const RIBBON_N = 160;
+    const histX = new Float32Array(HIST_MAX);
+    const histY = new Float32Array(HIST_MAX);
+    const histZ = new Float32Array(HIST_MAX);
+    const histAge = new Float32Array(HIST_MAX);
+    const smX = new Float32Array(RIBBON_N);
+    const smY = new Float32Array(RIBBON_N);
+    const smZ = new Float32Array(RIBBON_N);
+    const smAge = new Float32Array(RIBBON_N);
+    let histCount = 0;
+    let trailFadeDur = 0.95;
+    let prevTrailClock = -1;
+
+    const rPos = new Float32Array(RIBBON_N * 2 * 3);
+    const rUv = new Float32Array(RIBBON_N * 2 * 2);
+    const rAge = new Float32Array(RIBBON_N * 2);
+    const rIdx = [];
+    for (let i = 0; i < RIBBON_N; i++) {
+      const u = i / (RIBBON_N - 1);
+      rUv[i * 4] = u;
+      rUv[i * 4 + 1] = 0.0;
+      rUv[i * 4 + 2] = u;
+      rUv[i * 4 + 3] = 1.0;
+      rAge[i * 2] = 1.0;
+      rAge[i * 2 + 1] = 1.0;
+      if (i < RIBBON_N - 1) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        rIdx.push(a, b, c, b, d, c);
+      }
+    }
+    const rGeo = new THREE.BufferGeometry();
+    const rPosAttr = new THREE.BufferAttribute(rPos, 3);
+    const rAgeAttr = new THREE.BufferAttribute(rAge, 1);
+    rGeo.setAttribute('position', rPosAttr);
+    rGeo.setAttribute('uv', new THREE.BufferAttribute(rUv, 2));
+    rGeo.setAttribute('aAge', rAgeAttr);
+    rGeo.setIndex(rIdx);
+
+    const sTrailColorUniform = { value: new THREE.Vector3(0.65, 0.88, 1.0) };
+    const rMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uniforms.clock,
+        uColor: sTrailColorUniform,
+      },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute float aAge;
+        varying vec2 vUv;
+        varying float vAge;
+        void main() {
+          vUv = uv;
+          vAge = aAge;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying float vAge;
+
+        float hash2(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float noise2(vec2 x) {
+          vec2 i = floor(x);
+          vec2 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+            mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+
+        void main() {
+          if (vAge >= 0.995) discard;
+          // Cross-section coordinate: 0 at ribbon center, 1 at outer edges
+          float crossDist = abs(vUv.y - 0.5) * 2.0;
+          // Flowing wispy smoke distortion along the ribbon length
+          float wn = noise2(vec2(vUv.x * 16.0 - uTime * 3.8, vUv.y * 4.2 + uTime * 0.9)) * 0.65
+                   + noise2(vec2(vUv.x * 32.0 - uTime * 6.2, vUv.y * 7.0 - uTime * 1.4)) * 0.35;
+          float d = clamp(crossDist + (wn - 0.5) * 0.24, 0.0, 1.0);
+
+          // Delicate white-hot inner thread + airy colored mist halo
+          float core = exp(-d * d * 20.0);
+          float halo = exp(-d * d * 3.4) * (0.55 + 0.45 * wn);
+          float lifeFade = pow(clamp(1.0 - vAge, 0.0, 1.0), 1.32);
+          float tipSoft = smoothstep(0.0, 0.06, vUv.x) * (1.0 - smoothstep(0.90, 1.0, vUv.x));
+
+          vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), core * 0.68);
+          float alpha = clamp((core * 0.48 + halo * 0.46) * lifeFade * (0.35 + 0.65 * tipSoft), 0.0, 0.50);
+          if (alpha < 0.005) discard;
+          gl_FragColor = vec4(col * alpha * 1.15, alpha);
+        }
+      `,
+    });
+    const ribbonMesh = new THREE.Mesh(rGeo, rMat);
+    ribbonMesh.visible = false;
+    ribbonMesh.frustumCulled = false;
+    ribbonMesh.renderOrder = 15;
+    wandScene.add(ribbonMesh);
+
+    // Delicate trailing magic sparks shedding off the wand tip during spell gestures
+    const SPARK_N = 40;
+    const spPos = new Float32Array(SPARK_N * 3);
+    const spVel = new Float32Array(SPARK_N * 3);
+    const spAge = new Float32Array(SPARK_N);
+    const spLife = new Float32Array(SPARK_N);
+    const spSize = new Float32Array(SPARK_N);
+    for (let i = 0; i < SPARK_N; i++) {
+      spAge[i] = 1.0;
+      spLife[i] = 0.8;
+      spSize[i] = 1.0;
+    }
+    let spCursor = 0;
+    let spSpawnAcc = 0;
+    const spGeo = new THREE.BufferGeometry();
+    const spPosAttr = new THREE.BufferAttribute(spPos, 3);
+    const spAgeAttr = new THREE.BufferAttribute(spAge, 1);
+    const spSizeAttr = new THREE.BufferAttribute(spSize, 1);
+    spGeo.setAttribute('position', spPosAttr);
+    spGeo.setAttribute('aAge', spAgeAttr);
+    spGeo.setAttribute('aSize', spSizeAttr);
+    const spMat = new THREE.ShaderMaterial({
+      uniforms: {
+        pixels: uniforms.pixels,
+        uColor: sTrailColorUniform,
+        uTime: uniforms.clock,
+      },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute float aAge;
+        attribute float aSize;
+        uniform float pixels;
+        uniform float uTime;
+        varying float vAlpha;
+        void main() {
+          if (aAge >= 0.995) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 1.0;
+            vAlpha = 0.0;
+            return;
+          }
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float dist = max(0.15, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          float twinkle = 0.65 + 0.35 * sin(uTime * 18.0 + aSize * 37.0);
+          vAlpha = sin(aAge * 3.14159) * (1.0 - aAge * 0.65) * twinkle * 0.68;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.011 * aSize * (1.0 - aAge * 0.45)) / dist, 2.2, 10.5);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          if (vAlpha < 0.01) discard;
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float core = exp(-r2 * 28.0);
+          float halo = exp(-r2 * 8.0) * 0.45;
+          vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), core * 0.78);
+          float a = clamp((core + halo) * vAlpha, 0.0, 0.58);
+          if (a < 0.006) discard;
+          gl_FragColor = vec4(col * a * 1.15, a);
+        }
+      `,
+    });
+    const sparkPoints = new THREE.Points(spGeo, spMat);
+    sparkPoints.visible = false;
+    sparkPoints.frustumCulled = false;
+    sparkPoints.renderOrder = 16;
+    wandScene.add(sparkPoints);
+
+    // Castable World Spell VFX (Revelio pulse, Patronus mist burst, Leviosa swirl)
+    const spellWorldGroup = new THREE.Object3D();
+    scene.add(spellWorldGroup);
+
+    const revGeo = new THREE.SphereGeometry(1.0, 36, 24);
+    const revUniforms = { uAlpha: { value: 0.0 } };
+    const revMat = new THREE.ShaderMaterial({
+      uniforms: revUniforms,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform float uAlpha;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          if (uAlpha < 0.005) discard;
+          float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4);
+          float a = clamp((0.12 + 0.88 * rim) * uAlpha * 0.46, 0.0, 0.48);
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(vec3(0.96, 0.78, 0.36) * a * 1.15, a);
+        }
+      `,
+    });
+    const revSphere = new THREE.Mesh(revGeo, revMat);
+    revSphere.visible = false;
+    revSphere.frustumCulled = false;
+    revSphere.renderOrder = 20;
+    spellWorldGroup.add(revSphere);
+
+    const BURST_N = 120;
+    const bPos = new Float32Array(BURST_N * 3);
+    const bSeed = new Float32Array(BURST_N * 4);
+    const bRand = mulberry32(99441);
+    for (let i = 0; i < BURST_N; i++) {
+      bSeed[i * 4] = bRand() * Math.PI * 2;
+      bSeed[i * 4 + 1] = 0.35 + bRand() * 0.95;
+      bSeed[i * 4 + 2] = 0.4 + bRand() * 1.1;
+      bSeed[i * 4 + 3] = bRand();
+    }
+    const burstGeo = new THREE.BufferGeometry();
+    burstGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+    burstGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(bSeed, 4));
+    const burstUniforms = {
+      pixels: uniforms.pixels,
+      uProgress: { value: 1.0 },
+      uOrigin: { value: new THREE.Vector3() },
+      uDir: { value: new THREE.Vector3(0, 1, 0) },
+      uMode: { value: 0.0 },
+    };
+    const burstMat = new THREE.ShaderMaterial({
+      uniforms: burstUniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec4 aSeed;
+        uniform float pixels;
+        uniform float uProgress;
+        uniform vec3 uOrigin;
+        uniform vec3 uDir;
+        uniform float uMode;
+        varying float vAlpha;
+        varying float vMode;
+        varying float vTint;
+        void main() {
+          vMode = uMode;
+          vTint = aSeed.w;
+          if (uProgress >= 0.999) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 1.0;
+            vAlpha = 0.0;
+            return;
+          }
+          float ang = aSeed.x;
+          float sp = aSeed.y;
+          float sz = aSeed.z;
+          vec3 fwd = normalize(uDir);
+          vec3 upV = vec3(0.0, 0.0, 1.0);
+          vec3 rightV = cross(fwd, upV);
+          if (length(rightV) < 0.01) rightV = vec3(1.0, 0.0, 0.0);
+          else rightV = normalize(rightV);
+          vec3 locUp = normalize(cross(rightV, fwd));
+
+          vec3 p;
+          if (uMode < 0.5) {
+            float travel = uProgress * (9.0 + 17.0 * sp);
+            float spread = (0.35 + pow(uProgress, 0.72) * (3.2 + 3.8 * aSeed.w));
+            float swirl = ang + uProgress * 4.5 * sp;
+            p = uOrigin + fwd * (1.8 + travel)
+              + rightV * (cos(swirl) * spread)
+              + locUp * (sin(swirl) * spread * 0.85 + uProgress * 1.4);
+          } else {
+            float swirl = ang + uProgress * 6.5 * sp;
+            float rad = 0.6 + (1.0 - uProgress * 0.35) * (1.8 + 2.4 * aSeed.w);
+            float rise = uProgress * (4.5 + 5.5 * sp);
+            p = uOrigin + fwd * (5.5 + 4.0 * aSeed.w)
+              + vec3(cos(swirl) * rad, sin(swirl) * rad, -1.2 + rise);
+          }
+
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          float dist = max(1.0, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          float env = sin(uProgress * 3.14159) * (1.0 - smoothstep(0.65, 1.0, uProgress));
+          vAlpha = env * (uMode < 0.5 ? 0.52 : 0.72);
+          float baseSz = uMode < 0.5 ? (1.15 * sz * (0.6 + 0.9 * uProgress)) : (0.28 * sz);
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * baseSz / dist, 3.0, 56.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        varying float vMode;
+        varying float vTint;
+        void main() {
+          if (vAlpha < 0.008) discard;
+          vec2 q = gl_PointCoord - 0.5;
+          float r2 = dot(q, q);
+          float core = exp(-r2 * (vMode < 0.5 ? 10.0 : 22.0));
+          float halo = exp(-r2 * 5.0) * 0.45;
+          vec3 cPat = mix(vec3(0.46, 0.82, 1.0), vec3(0.76, 0.92, 1.0), vTint * 0.5);
+          vec3 cLev = mix(vec3(1.0, 0.82, 0.32), vec3(1.0, 0.94, 0.62), vTint);
+          vec3 col = vMode < 0.5 ? cPat : cLev;
+          float a = clamp((core + halo) * vAlpha, 0.0, 0.56);
+          if (a < 0.006) discard;
+          gl_FragColor = vec4(col * a * 1.12, a);
+        }
+      `,
+    });
+    const burstPoints = new THREE.Points(burstGeo, burstMat);
+    burstPoints.visible = false;
+    burstPoints.frustumCulled = false;
+    burstPoints.renderOrder = 22;
+    spellWorldGroup.add(burstPoints);
+
+    // C. Summoned 3D Galloping Stag Patronus when casting P (Expecto Patronum) anywhere in Hogwarts!
+    const summonedStagRoot = new THREE.Object3D();
+    summonedStagRoot.visible = false;
+    summonedStagRoot.scale.setScalar(0.85);
+    const summonedOpacity = { value: 0.0 };
+    stagAssets.onReady((bodyGeo, hornGeo) => {
+      const bMesh = new THREE.Mesh(bodyGeo, createPatronusStagShader(THREE, uniforms, false, summonedOpacity));
+      const hMesh = new THREE.Mesh(hornGeo, createPatronusStagShader(THREE, uniforms, true, summonedOpacity));
+      bMesh.frustumCulled = false;
+      hMesh.frustumCulled = false;
+      bMesh.renderOrder = 24;
+      hMesh.renderOrder = 25;
+      summonedStagRoot.add(bMesh);
+      summonedStagRoot.add(hMesh);
+    });
+    summonedStagRoot.add(createStagSpectralDust(THREE, uniforms, 600, summonedOpacity));
+    spellWorldGroup.add(summonedStagRoot);
+
+    // Expanding silver-blue Patronus Shield Wave pulsing out as the stag sweeps past front center
+    const waveUniforms = { uAlpha: { value: 0.0 } };
+    const waveGeo = new THREE.SphereGeometry(1, 32, 20);
+    const waveMat = new THREE.ShaderMaterial({
+      uniforms: waveUniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform float uAlpha;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          if (uAlpha < 0.004) discard;
+          float rim = pow(1.0 - max(0.0, dot(normalize(vN), normalize(vV))), 2.6);
+          float a = clamp((0.06 + 0.94 * rim) * uAlpha * 0.42, 0.0, 0.44);
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(vec3(0.56, 0.88, 1.08) * a * 1.15, a);
+        }
+      `,
+    });
+    const patronusWaveMesh = new THREE.Mesh(waveGeo, waveMat);
+    patronusWaveMesh.visible = false;
+    patronusWaveMesh.frustumCulled = false;
+    patronusWaveMesh.renderOrder = 23;
+    spellWorldGroup.add(patronusWaveMesh);
+
+    let summonedStagAnim = null; // { start, duration, origin, fwdH, rightH }
+
+    let gesture = null;
+    let revelioAnim = null;
+    let burstAnim = null;
+    let leviosaEnd = 0;
+    let lastClock = 0;
+    let lastCamPos = new THREE.Vector3();
+    let lastCamFwd = new THREE.Vector3(0, 1, 0);
+    const tipWorldTmp = new THREE.Vector3();
+
+    let prevFwd = null;
+    let swayYaw = 0;
+    let swayPitch = 0;
+
+    function evalGesture(name, t) {
+      const env = Math.sin(t * Math.PI);
+      if (name === 'lumos') {
+        const a = t * Math.PI * 2.0 - Math.PI * 0.5;
+        const loopX = Math.cos(a) * 0.065 * env;
+        const loopY = (Math.sin(a) * 0.065 + 0.055 * t) * env;
+        return { dx: loopX, dy: loopY, dz: -0.04 * env, rx: loopY * 2.2, ry: -loopX * 2.8 };
+      }
+      if (name === 'nox') {
+        return { dx: -0.03 * env, dy: -0.055 * env, dz: 0.02 * env, rx: -0.28 * env, ry: 0.14 * env };
+      }
+      if (name === 'revelio') {
+        if (t < 0.65) {
+          const u = t / 0.65;
+          const a = Math.PI * 1.15 - u * Math.PI * 1.45;
+          const x = Math.cos(a) * 0.085;
+          const y = Math.sin(a) * 0.075 + 0.04;
+          return { dx: x * Math.sin(u * Math.PI * 0.85), dy: y * Math.sin(u * Math.PI * 0.85), dz: -0.03 * env, rx: y * 2.0, ry: -x * 2.5 };
+        }
+        const u = (t - 0.65) / 0.35;
+        const y = 0.02 - u * 0.11;
+        return { dx: 0.01 * (1 - u), dy: y * (1 - u * 0.4), dz: -0.05 * (1 - u), rx: y * 2.4, ry: 0 };
+      }
+      if (name === 'patronus') {
+        if (t < 0.78) {
+          const u = t / 0.78;
+          const a = u * Math.PI * 3.2;
+          const r = 0.02 + u * 0.095;
+          const x = Math.cos(a) * r;
+          const y = Math.sin(a) * r;
+          return { dx: x, dy: y, dz: 0.03 * u, rx: y * 2.2, ry: -x * 2.6 };
+        }
+        const u = (t - 0.78) / 0.22;
+        const thrust = Math.sin(u * Math.PI);
+        return { dx: -0.03 * thrust, dy: 0.03 * thrust, dz: -0.11 * thrust, rx: 0.18 * thrust, ry: 0.15 * thrust };
+      }
+      if (name === 'leviosa') {
+        if (t < 0.58) {
+          const u = t / 0.58;
+          const x = -0.10 + u * 0.16;
+          const y = -Math.sin(u * Math.PI) * 0.085;
+          return { dx: x * Math.sin(u * Math.PI * 0.85), dy: y, dz: -0.02 * u, rx: y * 2.5, ry: -x * 2.4 };
+        }
+        const u = (t - 0.58) / 0.42;
+        const flick = Math.sin(u * Math.PI);
+        return { dx: 0.05 * flick, dy: 0.11 * flick, dz: -0.06 * flick, rx: 0.48 * flick, ry: -0.22 * flick };
+      }
+      return { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
+    }
+
+    function startGesture(name, duration, rgb) {
+      gesture = { name, start: lastClock, duration };
+      sTrailColorUniform.value.set(rgb[0], rgb[1], rgb[2]);
+      const fadeMap = { patronus: 1.25, revelio: 0.95, leviosa: 0.90, lumos: 0.72, nox: 0.48 };
+      trailFadeDur = fadeMap[name] || 0.85;
+      histCount = 0;
+      window.__HOGWARTS_UI__?.forceRender();
+    }
+
+    function castRevelio() {
+      startGesture('revelio', 0.95, [1.0, 0.84, 0.36]);
+      revelioAnim = { start: lastClock, duration: 1.65 };
+      revSphere.position.copy(lastCamPos);
+      revSphere.scale.setScalar(1);
+      revSphere.visible = true;
+
+      const secretCoords = {
+        greathall: [90, -108, 62],
+        aurora: [-102, -10, 143],
+        patronus: [240, 114, 14],
+        snitch: [-246, 246, 94],
+        fireflies: [-181, -270, 56],
+        library: [-66, 90, 60],
+        marauder: [-88, 96, 57],
+      };
+      if (spellHooks?.onRevelio?.(lastClock, lastCamPos)) {
+        return;
+      }
+      let nearest = null;
+      let bestDist = Infinity;
+      for (const s of SECRETS) {
+        if (discovered.has(s.id) || !secretCoords[s.id]) continue;
+        const [tx, ty, tz] = secretCoords[s.id];
+        const d = Math.hypot(tx - lastCamPos.x, ty - lastCamPos.y, tz - lastCamPos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = { s, tx, ty, tz, d };
+        }
+      }
+      if (!nearest) {
+        if (!discovered.has('lumos')) {
+          window.__HOGWARTS_UI__?.toast('✦ Revelio · 尚有一处咒语秘密：试着按下 L 键点亮魔杖');
+        } else {
+          window.__HOGWARTS_UI__?.toast(`✦ Revelio · 霍格沃茨的全部 ${SECRETS.length} 处魔法秘密均已发现！`);
+        }
+      } else {
+        const ang = ((Math.atan2(nearest.tx - lastCamPos.x, nearest.ty - lastCamPos.y) * 180) / Math.PI + 360) % 360;
+        const dirs = ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北'];
+        const dirLabel = dirs[Math.round(ang / 45) % 8];
+        window.__HOGWARTS_UI__?.toast(`✦ Revelio · ${dirLabel}方向约 ${Math.round(nearest.d)} 米处感应到未发现的魔法秘密`);
+      }
+    }
+
+    function castPatronus() {
+      startGesture('patronus', 1.15, [0.58, 0.86, 1.0]);
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      burstUniforms.uDir.value.copy(lastCamFwd);
+      burstUniforms.uMode.value = 0.0;
+      burstAnim = { start: lastClock + 0.35, duration: 2.8 };
+      const fwdH = new THREE.Vector3(lastCamFwd.x, lastCamFwd.y, 0);
+      if (fwdH.lengthSq() < 1e-4) fwdH.set(0, 1, 0);
+      fwdH.normalize();
+      // In Z-up, cross(fwdH, +Z) points to the player's right
+      const rightH = new THREE.Vector3(fwdH.y, -fwdH.x, 0);
+      summonedStagAnim = {
+        start: lastClock + 0.42,
+        duration: 5.2,
+        origin: lastCamPos.clone(),
+        fwdH,
+        rightH,
+      };
+      window.__HOGWARTS_UI__?.toast('✦ Expecto Patronum · 呼神护卫！牡鹿守护神跃出！');
+    }
+
+    function castLeviosa() {
+      startGesture('leviosa', 0.88, [1.0, 0.88, 0.42]);
+      const inGreatHall =
+        lastCamPos.x > 72 && lastCamPos.x < 108 &&
+        lastCamPos.y < -66 && lastCamPos.y > -148 &&
+        lastCamPos.z > 52 && lastCamPos.z < 88;
+      if (inGreatHall) {
+        leviosaEnd = lastClock + 3.8;
+        window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 大礼堂的悬浮蜡烛随咒语升腾起舞！');
+      } else if (spellHooks?.onLeviosa?.(lastClock, lastCamPos)) {
+        // Handled by Library flying books Leviosa dance
+      } else {
+        burstUniforms.uOrigin.value.copy(lastCamPos);
+        burstUniforms.uDir.value.copy(lastCamFwd);
+        burstUniforms.uMode.value = 1.0;
+        burstAnim = { start: lastClock + 0.28, duration: 3.0 };
+        window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 一挥一抖！');
+      }
+    }
+
+    function setWandStyle(nextStyle, silent = false) {
+      if (nextStyle !== 'none' && !WAND_PALETTES[nextStyle]) return;
+      wandStyle = nextStyle;
+      for (const [k, m] of Object.entries(wandMeshes)) {
+        m.visible = k === wandStyle;
+      }
+      try {
+        localStorage.setItem('night.wand', wandStyle);
+      } catch {}
+      const sel = document.getElementById('wandStyle');
+      if (sel) sel.value = wandStyle;
+      window.__HOGWARTS_UI__?.forceRender();
+      if (!silent) {
+        const msg = wandStyle === 'none' ? '已隐藏手持魔杖' : `已切换魔杖：${WAND_PALETTES[wandStyle].label}`;
+        window.__HOGWARTS_UI__?.toast(`✦ ${msg}`);
+      }
+    }
+
+    function syncButton() {
+      const btn = document.getElementById('lumosBtn');
+      if (btn) btn.textContent = lumosOn ? '开启' : '关闭';
+      const sel = document.getElementById('wandStyle');
+      if (sel) sel.value = wandStyle;
+    }
+
+    function toggle() {
+      lumosOn = !lumosOn;
+      syncButton();
+      if (lumosOn) {
+        startGesture('lumos', 0.82, [0.68, 0.90, 1.0]);
+        notifyDiscovery('lumos', '荧光闪烁 · 魔杖照明');
+        window.__HOGWARTS_UI__?.toast('✦ Lumos · 荧光闪烁');
+      } else {
+        startGesture('nox', 0.42, [0.55, 0.72, 0.95]);
+        window.__HOGWARTS_UI__?.toast('Nox · 魔杖微光已熄灭');
+      }
+    }
+
+    return {
+      toggle,
+      castRevelio,
+      castPatronus,
+      castLeviosa,
+      setWandStyle,
+      syncButton,
+      isOn: () => lumosOn,
+      update(clock, camPos, camForward, reflecting) {
+        lastClock = clock;
+        if (!reflecting) {
+          lastCamPos.copy(camPos);
+          if (camForward) lastCamFwd.copy(camForward);
+        }
+
+        const target = lumosOn ? 1.0 : 0.0;
+        lumosStrength += (target - lumosStrength) * 0.16;
+        if (Math.abs(target - lumosStrength) < 0.004) lumosStrength = target;
+        lumosUniform.value = lumosStrength;
+
+        const levTarget = clock < leviosaEnd ? 1.0 : 0.0;
+        if (uniforms.leviosaBoost) {
+          uniforms.leviosaBoost.value += (levTarget - uniforms.leviosaBoost.value) * 0.08;
+        }
+
+        if (camForward) {
+          lumosDirUniform.value.copy(camForward);
+          if (!reflecting) {
+            if (!prevFwd) {
+              prevFwd = camForward.clone();
+            } else {
+              const dYaw = camForward.x * prevFwd.y - camForward.y * prevFwd.x;
+              const dPitch = camForward.z - prevFwd.z;
+              swayYaw = Math.max(-0.14, Math.min(0.14, swayYaw * 0.84 + dYaw * 1.4));
+              swayPitch = Math.max(-0.10, Math.min(0.10, swayPitch * 0.84 - dPitch * 1.1));
+              prevFwd.copy(camForward);
+            }
+          }
+        }
+
+        let gOff = { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
+        let gesturing = false;
+        if (gesture) {
+          const gt = (clock - gesture.start) / gesture.duration;
+          if (gt >= 1.0) {
+            gesture = null;
+          } else if (gt >= 0) {
+            gOff = evalGesture(gesture.name, gt);
+            gesturing = true;
+          }
+        }
+
+        const breathX = Math.sin(clock * 1.35) * 0.0055;
+        const breathY = Math.cos(clock * 1.95) * 0.0065;
+        const lumosRaise = lumosStrength * 0.028;
+
+        wandPivot.position.set(
+          0.22 + breathX - swayYaw * 0.16 + gOff.dx,
+          -0.185 + breathY + lumosRaise - swayPitch * 0.14 + gOff.dy,
+          -0.46 + gOff.dz
+        );
+        wandPivot.rotation.set(
+          0.34 + lumosStrength * 0.07 + swayPitch * 0.45 + gOff.rx,
+          0.54 + swayYaw * 0.65 + gOff.ry,
+          -0.22 + Math.sin(clock * 1.1) * 0.02
+        );
+
+        if (!reflecting) {
+          wandPivot.updateMatrixWorld(true);
+          tipWorldTmp.set(0, 0, -0.422).applyMatrix4(wandPivot.matrixWorld);
+
+          const dt = prevTrailClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.004, clock - prevTrailClock));
+          prevTrailClock = clock;
+
+          // 1. Age existing ribbon history nodes
+          const ageStep = dt / trailFadeDur;
+          for (let i = 0; i < histCount; i++) {
+            histAge[i] = Math.min(1.0, histAge[i] + ageStep);
+          }
+
+          // 2. Push new wand-tip sample while spell gesture is active
+          const pushHist = (x, y, z, age0) => {
+            const cap = Math.min(histCount, HIST_MAX - 1);
+            for (let i = cap; i > 0; i--) {
+              histX[i] = histX[i - 1];
+              histY[i] = histY[i - 1];
+              histZ[i] = histZ[i - 1];
+              histAge[i] = histAge[i - 1];
+            }
+            histX[0] = x;
+            histY[0] = y;
+            histZ[0] = z;
+            histAge[0] = age0;
+            if (histCount < HIST_MAX) histCount++;
+          };
+
+          if (gesturing) {
+            if (histCount === 0 || Math.hypot(tipWorldTmp.x - histX[0], tipWorldTmp.y - histY[0], tipWorldTmp.z - histZ[0]) > 0.002) {
+              pushHist(tipWorldTmp.x, tipWorldTmp.y, tipWorldTmp.z, 0.0);
+            }
+          }
+
+          // Trim dead tail nodes
+          while (histCount > 0 && histAge[histCount - 1] >= 1.0) {
+            histCount--;
+          }
+
+          // 3. Subdivide with Catmull-Rom spline into silky-smooth camera-facing ribbon mesh
+          if (histCount >= 2) {
+            ribbonMesh.visible = true;
+            const cr = (p0, p1, p2, p3, t) => {
+              const t2 = t * t;
+              const t3 = t2 * t;
+              return 0.5 * (
+                (2.0 * p1) +
+                (-p0 + p2) * t +
+                (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+                (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+              );
+            };
+            const segs = histCount - 1;
+            const smCount = Math.min(RIBBON_N, segs * 4 + 1);
+            for (let i = 0; i < smCount; i++) {
+              const f = (i / Math.max(1, smCount - 1)) * segs;
+              const sIdx = Math.min(segs - 1, Math.floor(f));
+              const t = f - sIdx;
+              const i0 = Math.max(0, sIdx - 1);
+              const i1 = sIdx;
+              const i2 = Math.min(histCount - 1, sIdx + 1);
+              const i3 = Math.min(histCount - 1, sIdx + 2);
+              smX[i] = cr(histX[i0], histX[i1], histX[i2], histX[i3], t);
+              smY[i] = cr(histY[i0], histY[i1], histY[i2], histY[i3], t);
+              smZ[i] = cr(histZ[i0], histZ[i1], histZ[i2], histZ[i3], t);
+              smAge[i] = histAge[i1] + (histAge[i2] - histAge[i1]) * t;
+            }
+
+            for (let i = 0; i < RIBBON_N; i++) {
+              const idx = Math.min(i, smCount - 1);
+              const px = smX[idx];
+              const py = smY[idx];
+              const pz = smZ[idx];
+              const ag = i < smCount ? smAge[idx] : 1.0;
+
+              const iPrev = Math.max(0, idx - 1);
+              const iNext = Math.min(smCount - 1, idx + 1);
+              let tx = smX[iNext] - smX[iPrev];
+              let ty = smY[iNext] - smY[iPrev];
+              const tl = Math.hypot(tx, ty);
+              if (tl > 1e-5) {
+                tx /= tl;
+                ty /= tl;
+              } else {
+                tx = 1;
+                ty = 0;
+              }
+              const nx = -ty;
+              const ny = tx;
+
+              // Taper thin at tip, swell gracefully in middle, feather to 0 at tail
+              const tipEnv = 0.28 + 0.72 * Math.sin(Math.min(1.0, ag * 5.0) * Math.PI * 0.5);
+              const tailEnv = Math.pow(Math.max(0.0, 1.0 - ag), 0.75);
+              const halfW = 0.0135 * tipEnv * tailEnv;
+
+              const vL = i * 6;
+              rPos[vL] = px + nx * halfW;
+              rPos[vL + 1] = py + ny * halfW;
+              rPos[vL + 2] = pz;
+              rPos[vL + 3] = px - nx * halfW;
+              rPos[vL + 4] = py - ny * halfW;
+              rPos[vL + 5] = pz;
+
+              rAge[i * 2] = ag;
+              rAge[i * 2 + 1] = ag;
+            }
+            rPosAttr.needsUpdate = true;
+            rAgeAttr.needsUpdate = true;
+          } else {
+            ribbonMesh.visible = false;
+          }
+
+          // 4. Spawn & update delicate drifting sparks along the spell gesture
+          if (gesturing) {
+            spSpawnAcc += dt;
+            if (spSpawnAcc >= 0.028) {
+              spSpawnAcc = 0;
+              const s = spCursor;
+              spCursor = (spCursor + 1) % SPARK_N;
+              spPos[s * 3] = tipWorldTmp.x + (Math.random() - 0.5) * 0.010;
+              spPos[s * 3 + 1] = tipWorldTmp.y + (Math.random() - 0.5) * 0.010;
+              spPos[s * 3 + 2] = tipWorldTmp.z + (Math.random() - 0.5) * 0.008;
+              spVel[s * 3] = (Math.random() - 0.5) * 0.045;
+              spVel[s * 3 + 1] = 0.020 + Math.random() * 0.045;
+              spVel[s * 3 + 2] = (Math.random() - 0.5) * 0.025;
+              spAge[s] = 0.0;
+              spLife[s] = 0.65 + Math.random() * 0.55;
+              spSize[s] = 0.65 + Math.random() * 0.85;
+            }
+          }
+          let anySpark = false;
+          for (let i = 0; i < SPARK_N; i++) {
+            if (spAge[i] < 1.0) {
+              spAge[i] = Math.min(1.0, spAge[i] + dt / spLife[i]);
+              spPos[i * 3] += spVel[i * 3] * dt;
+              spPos[i * 3 + 1] += spVel[i * 3 + 1] * dt;
+              spPos[i * 3 + 2] += spVel[i * 3 + 2] * dt;
+              if (spAge[i] < 1.0) anySpark = true;
+            }
+          }
+          sparkPoints.visible = anySpark;
+          if (anySpark) {
+            spPosAttr.needsUpdate = true;
+            spAgeAttr.needsUpdate = true;
+            spSizeAttr.needsUpdate = true;
+          }
+        }
+
+        if (revelioAnim) {
+          const rt = (clock - revelioAnim.start) / revelioAnim.duration;
+          if (rt >= 1.0) {
+            revelioAnim = null;
+            revSphere.visible = false;
+            revUniforms.uAlpha.value = 0.0;
+          } else if (rt >= 0) {
+            revSphere.visible = !reflecting;
+            const radius = 2.0 + Math.pow(rt, 0.72) * 145.0;
+            revSphere.scale.setScalar(radius);
+            revUniforms.uAlpha.value = Math.sin(rt * Math.PI) * (1.0 - rt * 0.5);
+          }
+        }
+
+        if (burstAnim) {
+          const bt = (clock - burstAnim.start) / burstAnim.duration;
+          if (bt >= 1.0) {
+            burstAnim = null;
+            burstPoints.visible = false;
+            burstUniforms.uProgress.value = 1.0;
+          } else if (bt >= 0) {
+            burstPoints.visible = !reflecting;
+            burstUniforms.uProgress.value = bt;
+          }
+        }
+
+        if (summonedStagAnim) {
+          const st = (clock - summonedStagAnim.start) / summonedStagAnim.duration;
+          if (st >= 1.0) {
+            summonedStagAnim = null;
+            summonedStagRoot.visible = false;
+            summonedOpacity.value = 0.0;
+            patronusWaveMesh.visible = false;
+            waveUniforms.uAlpha.value = 0.0;
+          } else if (st >= 0) {
+            stagAssets.updatePose(clock);
+            summonedStagRoot.visible = true;
+            // 3-stage cinematic choreography:
+            // 1. Emerge on front-left in crisp 3/4 profile (0..0.20)
+            // 2. Sweep gracefully left-to-right across player's view in broadside gallop + emit shield wave (0.20..0.72)
+            // 3. Bound skyward & dissolve into silver-blue moonlight mist (0.72..1.0)
+            const fadeIn = Math.min(1.0, st / 0.16);
+            const fadeOut = st > 0.72 ? Math.max(0.0, 1.0 - (st - 0.72) / 0.28) : 1.0;
+            summonedOpacity.value = fadeIn * fadeOut;
+
+            const evalArc = (u) => {
+              // Sweeping crescent arc in front of the player
+              const fwd = 5.2 + Math.sin(u * Math.PI * 0.78) * 4.8 + u * u * 7.2;
+              const lat = -6.8 + u * 17.5 + Math.sin(u * Math.PI) * 1.2;
+              const rise = -1.05 + Math.sin(u * Math.PI * 3.2) * 0.28 + Math.pow(Math.max(0, u - 0.55) / 0.45, 1.7) * 5.2;
+              return {
+                x: summonedStagAnim.origin.x + summonedStagAnim.fwdH.x * fwd + summonedStagAnim.rightH.x * lat,
+                y: summonedStagAnim.origin.y + summonedStagAnim.fwdH.y * fwd + summonedStagAnim.rightH.y * lat,
+                z: summonedStagAnim.origin.z + rise,
+              };
+            };
+
+            const p0 = evalArc(st);
+            const p1 = evalArc(Math.min(1.0, st + 0.015));
+            const dx = p1.x - p0.x;
+            const dy = p1.y - p0.y;
+            const dz = p1.z - p0.z;
+
+            summonedStagRoot.position.set(p0.x, p0.y, p0.z);
+            summonedStagRoot.rotation.order = 'ZXY';
+            summonedStagRoot.rotation.z = Math.atan2(dy, dx) - Math.PI * 0.5;
+            summonedStagRoot.rotation.x = Math.atan2(dz, Math.max(0.001, Math.hypot(dx, dy))) * 0.55;
+            summonedStagRoot.rotation.y = 0;
+
+            // Emit protective Patronus Shield Wave as the stag sweeps across front center
+            if (st >= 0.28 && st <= 0.76) {
+              const wt = (st - 0.28) / 0.48;
+              patronusWaveMesh.visible = !reflecting;
+              if (wt < 0.04) {
+                patronusWaveMesh.position.set(p0.x, p0.y, p0.z + 1.4);
+              }
+              patronusWaveMesh.scale.setScalar(1.2 + Math.pow(wt, 0.75) * 16.5);
+              waveUniforms.uAlpha.value = Math.sin(wt * Math.PI) * (1.0 - wt * 0.45);
+            } else {
+              patronusWaveMesh.visible = false;
+              waveUniforms.uAlpha.value = 0.0;
+            }
+          }
+        }
+
+        const showVfx = lumosStrength > 0.01;
+        tipCore.visible = showVfx;
+        coronaPoints.visible = showVfx;
+        wispPoints.visible = showVfx;
+      },
+      renderOverlay(renderer, aspect) {
+        if (wandStyle === 'none') return;
+        if (document.body.classList.contains('arrival')) return;
+        wandCamera.aspect = aspect;
+        wandCamera.updateProjectionMatrix();
+        const prevAutoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(wandScene, wandCamera);
+        renderer.autoClear = prevAutoClear;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. 图书馆 · 飞舞归位的魔法书 (Hogwarts Legacy 风格精装皮革古籍 + 多层扇动书页 + V 漂浮咒联动)
+  //    The Library spawn: (-74.28, 94.60, 57.71, yaw=120°, pitch=10°)
+  //    Hall axis (120°): fwd = (0.866, -0.5), right = (0.5, 0.866)
+  // ---------------------------------------------------------------------------
+  function buildBookBoardGeometry(THREE, w, h, thickness, xOffset) {
+    // 3D beveled box mesh built cleanly with BufferGeometry (no BoxGeometry dependency)
+    const x0 = xOffset;
+    const x1 = xOffset + w;
+    const y0 = -h * 0.5;
+    const y1 = h * 0.5;
+    const z0 = -thickness * 0.5;
+    const z1 = thickness * 0.5;
+    const p = [];
+    const n = [];
+    const uv = [];
+    const idx = [];
+    const addFace = (a, b, c, d, nx, ny, nz) => {
+      const base = p.length / 3;
+      p.push(...a, ...b, ...c, ...d);
+      for (let k = 0; k < 4; k++) n.push(nx, ny, nz);
+      uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
+    addFace([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1);
+    addFace([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1);
+    addFace([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], 0, 1, 0);
+    addFace([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0);
+    addFace([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], 1, 0, 0);
+    addFace([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    geo.setIndex(idx);
+    return geo;
+  }
+
+  function buildCurvedPageGeometry(THREE, w, h, arch) {
+    // Smoothly arched single parchment leaf hinged at x = 0
+    const segX = 10;
+    const segY = 2;
+    const pos = [];
+    const nor = [];
+    const uv = [];
+    const idx = [];
+    for (let j = 0; j <= segY; j++) {
+      const v = j / segY;
+      const y = (v - 0.5) * h;
+      for (let i = 0; i <= segX; i++) {
+        const u = i / segX;
+        const x = u * w;
+        const z = Math.sin(u * Math.PI) * arch;
+        const dzdx = (Math.cos(u * Math.PI) * Math.PI * arch) / w;
+        const nl = Math.hypot(-dzdx, 1.0);
+        pos.push(x, y, z);
+        nor.push(-dzdx / nl, 0, 1.0 / nl);
+        uv.push(u, v);
+      }
+    }
+    for (let j = 0; j < segY; j++) {
+      for (let i = 0; i < segX; i++) {
+        const a = j * (segX + 1) + i;
+        const b = a + 1;
+        const c = a + (segX + 1);
+        const d = c + 1;
+        idx.push(a, b, d, a, d, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    geo.setIndex(idx);
+    return geo;
+  }
+
+  function createLibraryFlyingBooksEasterEgg(THREE, scene, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_LibraryBooks';
+
+    // Grand Library reading hall center (aligned with spawn (-74.28, 94.60, yaw=120°))
+    const CX = -66.2;
+    const CY = 90.0;
+    const FX = 0.8660254;
+    const FY = -0.5;
+    const RX = 0.5;
+    const RY = 0.8660254;
+
+    const coverGeoR = buildBookBoardGeometry(THREE, 0.24, 0.34, 0.016, 0.0);
+    const coverGeoL = buildBookBoardGeometry(THREE, 0.24, 0.34, 0.016, -0.24);
+    const spineGeo = buildBookBoardGeometry(THREE, 0.056, 0.346, 0.030, -0.028);
+    const pageGeoR1 = buildCurvedPageGeometry(THREE, 0.222, 0.316, 0.022);
+    const pageGeoR2 = buildCurvedPageGeometry(THREE, 0.218, 0.312, 0.032);
+    const pageGeoL1 = buildCurvedPageGeometry(THREE, -0.222, 0.316, 0.022);
+    const pageGeoL2 = buildCurvedPageGeometry(THREE, -0.218, 0.312, 0.032);
+
+    const palettes = [
+      [0.44, 0.11, 0.12], // Gryffindor aged burgundy leather
+      [0.10, 0.28, 0.18], // Slytherin forest emerald leather
+      [0.11, 0.18, 0.38], // Ravenclaw midnight navy leather
+      [0.34, 0.22, 0.12], // Antique walnut tome
+      [0.38, 0.14, 0.22], // Restricted-section plum leather
+    ];
+
+    const leviosaBoostUniform = { value: 0.0 };
+
+    function makeLeatherMat(rgb) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uBase: { value: new THREE.Vector3(rgb[0], rgb[1], rgb[2]) },
+          uBoost: leviosaBoostUniform,
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vP;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vP = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uBase;
+          uniform float uBoost;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vP;
+          void main() {
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vP);
+            vec3 L = normalize(vec3(0.35, -0.25, 0.90));
+            float ndl = max(0.0, dot(N, L));
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.2);
+
+            // Embossed gilded frame & corner clasps
+            float edgeX = min(vUv.x, 1.0 - vUv.x);
+            float edgeY = min(vUv.y, 1.0 - vUv.y);
+            float border = smoothstep(0.085, 0.065, min(edgeX, edgeY)) * smoothstep(0.032, 0.052, min(edgeX, edgeY));
+            float corner = smoothstep(0.14, 0.10, max(edgeX, edgeY));
+            float goldMask = clamp(border * 0.85 + corner * 0.95, 0.0, 1.0);
+
+            vec3 leather = uBase * (0.42 + 0.72 * ndl);
+            vec3 gold = vec3(0.95, 0.76, 0.34) * (0.55 + 0.65 * ndl);
+            vec3 col = mix(leather, gold, goldMask * 0.82);
+            // Warm arcane rim aura (brightens on Leviosa)
+            col += vec3(0.96, 0.78, 0.38) * rim * (0.34 + 0.38 * uBoost);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+    }
+
+    const pageMat = new THREE.ShaderMaterial({
+      uniforms: { uBoost: leviosaBoostUniform },
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vP;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vP = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uBoost;
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vP;
+        void main() {
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vP);
+          float ndl = 0.55 + 0.45 * abs(dot(N, normalize(vec3(0.2, -0.3, 0.9))));
+          // Aged cream parchment with faint printed ink lines and gilded outer edge
+          float margin = step(0.12, vUv.x) * step(vUv.x, 0.88) * step(0.10, vUv.y) * step(vUv.y, 0.90);
+          float lines = smoothstep(0.65, 0.92, sin(vUv.y * 92.0)) * margin * 0.18;
+          vec3 parch = mix(vec3(0.90, 0.82, 0.65), vec3(0.45, 0.34, 0.22), lines);
+          float giltEdge = smoothstep(0.92, 0.99, vUv.x);
+          parch = mix(parch, vec3(0.98, 0.82, 0.40), giltEdge * 0.65);
+          float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.0);
+          vec3 col = parch * ndl + vec3(1.0, 0.86, 0.48) * rim * (0.22 + 0.28 * uBoost);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+
+    const spineMat = makeLeatherMat([0.24, 0.14, 0.08]);
+    const coverMats = palettes.map((c) => makeLeatherMat(c));
+
+    // 7 distinct flying tomes along graceful non-overlapping flight paths in the Library
+    const BOOK_SPECS = [
+      { fwdOff: -1.8, latOff: -1.6, zBase: 60.1, rx: 3.4, ry: 2.1, rz: 0.65, speed: 0.34, phase: 0.4, scale: 1.24, pal: 0 },
+      { fwdOff: 0.8, latOff: 1.8, zBase: 60.8, rx: 4.2, ry: 2.6, rz: 0.80, speed: -0.29, phase: 1.9, scale: 1.32, pal: 1 },
+      { fwdOff: 3.2, latOff: -0.8, zBase: 61.6, rx: 3.8, ry: 2.8, rz: 0.72, speed: 0.31, phase: 3.2, scale: 1.18, pal: 2 },
+      { fwdOff: -0.5, latOff: 0.4, zBase: 59.4, rx: 2.9, ry: 1.9, rz: 0.55, speed: -0.37, phase: 4.7, scale: 1.15, pal: 3 },
+      { fwdOff: 2.2, latOff: 1.2, zBase: 62.4, rx: 4.6, ry: 2.9, rz: 0.85, speed: 0.26, phase: 5.5, scale: 1.36, pal: 4 },
+      { fwdOff: -2.4, latOff: 1.5, zBase: 61.2, rx: 3.2, ry: 2.2, rz: 0.60, speed: 0.33, phase: 2.6, scale: 1.20, pal: 0 },
+      { fwdOff: 4.5, latOff: -1.9, zBase: 60.5, rx: 3.6, ry: 2.4, rz: 0.70, speed: -0.28, phase: 0.9, scale: 1.26, pal: 2 },
+    ];
+
+    const books = BOOK_SPECS.map((sp) => {
+      const root = new THREE.Object3D();
+      root.scale.setScalar(sp.scale);
+
+      const spine = new THREE.Mesh(spineGeo, spineMat);
+      root.add(spine);
+
+      const wingR = new THREE.Object3D();
+      wingR.position.set(0.022, 0, 0);
+      wingR.add(new THREE.Mesh(coverGeoR, coverMats[sp.pal]));
+      const pageR1 = new THREE.Mesh(pageGeoR1, pageMat);
+      pageR1.position.set(0, 0, 0.012);
+      const pageR2 = new THREE.Mesh(pageGeoR2, pageMat);
+      pageR2.position.set(0, 0, 0.018);
+      wingR.add(pageR1);
+      wingR.add(pageR2);
+      root.add(wingR);
+
+      const wingL = new THREE.Object3D();
+      wingL.position.set(-0.022, 0, 0);
+      wingL.add(new THREE.Mesh(coverGeoL, coverMats[sp.pal]));
+      const pageL1 = new THREE.Mesh(pageGeoL1, pageMat);
+      pageL1.position.set(0, 0, 0.012);
+      const pageL2 = new THREE.Mesh(pageGeoL2, pageMat);
+      pageL2.position.set(0, 0, 0.018);
+      wingL.add(pageL1);
+      wingL.add(pageL2);
+      root.add(wingL);
+
+      group.add(root);
+      return { sp, root, wingL, wingR, pageL1, pageL2, pageR1, pageR2 };
+    });
+
+    // Soft golden arcane dust motes drifting around the flying books
+    const DUST_N = 140;
+    const rand = mulberry32(19930901);
+    const dPos = new Float32Array(DUST_N * 3);
+    const dSeed = new Float32Array(DUST_N * 3);
+    for (let i = 0; i < DUST_N; i++) {
+      const lf = (rand() - 0.5) * 14.0;
+      const lr = (rand() - 0.5) * 8.5;
+      dPos[i * 3] = CX + FX * lf + RX * lr;
+      dPos[i * 3 + 1] = CY + FY * lf + RY * lr;
+      dPos[i * 3 + 2] = 58.2 + rand() * 5.8;
+      dSeed[i * 3] = rand() * Math.PI * 2;
+      dSeed[i * 3 + 1] = 0.5 + rand() * 0.9;
+      dSeed[i * 3 + 2] = 0.6 + rand() * 0.9;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+    dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dSeed, 3));
+    const dustMat = new THREE.ShaderMaterial({
+      uniforms: {
+        clock: uniforms.clock,
+        pixels: uniforms.pixels,
+        uBoost: leviosaBoostUniform,
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed;
+        uniform float clock;
+        uniform float pixels;
+        uniform float uBoost;
+        varying float vAlpha;
+        void main() {
+          float ph = aSeed.x;
+          float sp = aSeed.y;
+          vec3 p = position;
+          p.x += sin(clock * 0.35 * sp + ph) * 0.45;
+          p.y += cos(clock * 0.31 * sp + ph * 1.4) * 0.45;
+          p.z += sin(clock * 0.48 * sp + ph * 2.1) * 0.32 + uBoost * 0.35;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          float dist = max(1.0, -mv.z);
+          gl_Position = projectionMatrix * mv;
+          float tw = 0.28 + 0.72 * pow(0.5 + 0.5 * sin(clock * 2.1 * sp + ph * 3.0), 2.0);
+          vAlpha = tw * (0.34 + 0.28 * uBoost) * smoothstep(26.0, 5.0, dist);
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.026 * aSeed.z) / dist, 1.5, 6.5);
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          vec2 q = gl_PointCoord - 0.5;
+          float m = exp(-dot(q, q) * 24.0);
+          if (m < 0.02) discard;
+          gl_FragColor = vec4(vec3(1.05, 0.84, 0.42) * m * vAlpha, m * vAlpha);
+        }
+      `,
+    });
+    const dustPts = new THREE.Points(dustGeo, dustMat);
+    dustPts.frustumCulled = false;
+    dustPts.renderOrder = 8;
+    group.add(dustPts);
+
+    scene.add(group);
+
+    let leviosaEnd = 0;
+
+    function evalBookPos(sp, t, boost) {
+      const rate = sp.speed * (1.0 + boost * 1.35);
+      const a = t * rate + sp.phase;
+      // Graceful figure-8 / hovering Library orbit
+      const lf = sp.fwdOff + Math.cos(a) * sp.rx;
+      const lr = sp.latOff + Math.sin(a * 1.5 + sp.phase * 0.5) * sp.ry;
+      const lz = sp.zBase + Math.sin(a * 2.0) * sp.rz + boost * 0.45 * Math.sin(t * 2.8 + sp.phase);
+      return {
+        x: CX + FX * lf + RX * lr,
+        y: CY + FY * lf + RY * lr,
+        z: lz,
+      };
+    }
+
+    return {
+      group,
+      isInside(camPos) {
+        return Math.hypot(camPos.x - CX, camPos.y - CY) < 18 && camPos.z > 53 && camPos.z < 68;
+      },
+      triggerLeviosa(clock) {
+        leviosaEnd = clock + 4.2;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled || reflecting) {
+          group.visible = false;
+          return false;
+        }
+        const dist = Math.hypot(camPos.x - CX, camPos.y - CY);
+        group.visible = dist < 34 && camPos.z > 51 && camPos.z < 72;
+        if (!group.visible) return false;
+
+        const targetBoost = clock < leviosaEnd ? 1.0 : 0.0;
+        leviosaBoostUniform.value += (targetBoost - leviosaBoostUniform.value) * 0.08;
+        const b = leviosaBoostUniform.value;
+
+        for (const bk of books) {
+          const p0 = evalBookPos(bk.sp, clock, b);
+          const p1 = evalBookPos(bk.sp, clock + 0.05, b);
+          const dx = p1.x - p0.x;
+          const dy = p1.y - p0.y;
+          const dz = p1.z - p0.z;
+
+          bk.root.position.set(p0.x, p0.y, p0.z);
+          bk.root.rotation.order = 'ZXY';
+          bk.root.rotation.z = Math.atan2(dy, dx) - Math.PI * 0.5;
+          bk.root.rotation.x = Math.atan2(dz, Math.max(0.01, Math.hypot(dx, dy))) * 0.65 + 0.14;
+          bk.root.rotation.y = Math.sin(clock * 0.9 + bk.sp.phase) * 0.16;
+
+          // Organic bird-like cover flap with staggered inner parchment page ripple
+          const flapFreq = (4.2 + (bk.sp.pal % 3) * 0.55) * (1.0 + b * 0.75);
+          const flapWave = Math.sin(clock * flapFreq + bk.sp.phase * 2.3);
+          const coverAng = 0.24 + flapWave * 0.52;
+          const pageLag1 = 0.34 + Math.sin(clock * flapFreq + bk.sp.phase * 2.3 - 0.35) * 0.44;
+          const pageLag2 = 0.46 + Math.sin(clock * flapFreq + bk.sp.phase * 2.3 - 0.72) * 0.34;
+
+          bk.wingR.rotation.y = -coverAng;
+          bk.wingL.rotation.y = coverAng;
+          bk.pageR1.rotation.y = -(pageLag1 - coverAng);
+          bk.pageR2.rotation.y = -(pageLag2 - coverAng);
+          bk.pageL1.rotation.y = pageLag1 - coverAng;
+          bk.pageL2.rotation.y = pageLag2 - coverAng;
+        }
+
+        return dist < 15;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. 西翼石廊 · 活点地图金光足迹 (MinaLima 手绘鞋跟/前掌轮廓 + 先跟后掌踩踏 + 墨水晕染消散 + K 键显影)
+  //    West Wing spawn: (-89.64, 93.95, 57.80, yaw=30°)
+  //    Exact walkable corridor path from Track 1 curving around West Wing toward Library
+  // ---------------------------------------------------------------------------
+  function sampleFloorZ(chunks, x, y, maxZ, fallbackZ) {
+    let bestZ = -Infinity;
+    for (const chunk of chunks) {
+      const geo = chunk.geometry;
+      if (!geo || !geo.boundingBox) continue;
+      const bb = geo.boundingBox;
+      if (x < bb.min.x - 0.5 || x > bb.max.x + 0.5 || y < bb.min.y - 0.5 || y > bb.max.y + 0.5) continue;
+      if (bb.min.z > maxZ || bb.max.z < fallbackZ - 3.0) continue;
+      const pos = geo.attributes.position;
+      const idx = geo.index;
+      if (!pos || !idx) continue;
+      const arr = pos.array;
+      const ind = idx.array;
+      for (let t = 0; t < ind.length; t += 3) {
+        const i0 = ind[t] * 3;
+        const i1 = ind[t + 1] * 3;
+        const i2 = ind[t + 2] * 3;
+        const ax = arr[i0], ay = arr[i0 + 1], az = arr[i0 + 2];
+        const bx = arr[i1], by = arr[i1 + 1], bz = arr[i1 + 2];
+        const cx = arr[i2], cy = arr[i2 + 1], cz = arr[i2 + 2];
+        if (az > maxZ && bz > maxZ && cz > maxZ) continue;
+        if (Math.max(ax, bx, cx) < x || Math.min(ax, bx, cx) > x) continue;
+        if (Math.max(ay, by, cy) < y || Math.min(ay, by, cy) > y) continue;
+        // 2D barycentric test in XY
+        const v0x = cx - ax, v0y = cy - ay;
+        const v1x = bx - ax, v1y = by - ay;
+        const v2x = x - ax, v2y = y - ay;
+        const d00 = v0x * v0x + v0y * v0y;
+        const d01 = v0x * v1x + v0y * v1y;
+        const d02 = v0x * v2x + v0y * v2y;
+        const d11 = v1x * v1x + v1y * v1y;
+        const d12 = v1x * v2x + v1y * v2y;
+        const denom = d00 * d11 - d01 * d01;
+        if (Math.abs(denom) < 1e-6) continue;
+        const u = (d11 * d02 - d01 * d12) / denom;
+        const v = (d00 * d12 - d01 * d02) / denom;
+        if (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001) {
+          const z = az + u * (cz - az) + v * (bz - az);
+          if (z <= maxZ && z > bestZ) bestZ = z;
+        }
+      }
+    }
+    return bestZ > fallbackZ - 2.5 ? bestZ : fallbackZ;
+  }
+
+  function createMaraudersMapFootprintsEasterEgg(THREE, scene, chunks, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_MarauderFootprints';
+
+    // Exact walkable corridor waypoints through West Wing toward the Library arch
+    const rawPts = [
+      [-92.2, 89.6],
+      [-90.9, 91.9],
+      [-89.6, 94.0],
+      [-88.3, 96.2],
+      [-87.05, 98.28],
+      [-85.51, 99.77],
+      [-83.86, 99.93],
+      [-81.94, 99.03],
+      [-79.95, 97.94],
+    ];
+
+    // Dense Catmull-Rom corridor centerline with exact sampled stone floor Z
+    const dense = [];
+    let accLen = 0;
+    const SUB = 10;
+    for (let s = 0; s < rawPts.length - 1; s++) {
+      const p0 = rawPts[Math.max(0, s - 1)];
+      const p1 = rawPts[s];
+      const p2 = rawPts[s + 1];
+      const p3 = rawPts[Math.min(rawPts.length - 1, s + 2)];
+      const cr = (a, b, c, d, t) =>
+        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+      for (let k = 0; k < SUB; k++) {
+        const t = k / SUB;
+        const x = cr(p0[0], p1[0], p2[0], p3[0], t);
+        const y = cr(p0[1], p1[1], p2[1], p3[1], t);
+        if (dense.length > 0) {
+          const prev = dense[dense.length - 1];
+          accLen += Math.hypot(x - prev.x, y - prev.y);
+        }
+        dense.push({ x, y, dist: accLen });
+      }
+    }
+    const totalLen = accLen;
+
+    function sampleCorridor(dist, latOffset) {
+      const d = ((dist % totalLen) + totalLen) % totalLen;
+      let j = 0;
+      while (j < dense.length - 2 && dense[j + 1].dist < d) j++;
+      const a = dense[j];
+      const b = dense[j + 1];
+      const f = (d - a.dist) / Math.max(1e-4, b.dist - a.dist);
+      const cx = a.x + (b.x - a.x) * f;
+      const cy = a.y + (b.y - a.y) * f;
+      const tx = b.x - a.x;
+      const ty = b.y - a.y;
+      const tl = Math.hypot(tx, ty) || 1;
+      const nx = -ty / tl;
+      const ny = tx / tl;
+      const fx = cx + nx * latOffset;
+      const fy = cy + ny * latOffset;
+      return {
+        x: fx,
+        y: fy,
+        z: sampleFloorZ(chunks, fx, fy, 57.3, 56.06) + 0.036,
+        angle: Math.atan2(ty, tx) - Math.PI * 0.5,
+      };
+    }
+
+    const revelioBoostUniform = { value: 0.0 };
+    const footGeo = new THREE.PlaneGeometry(0.18, 0.36, 1, 1);
+    const pawGeo = new THREE.PlaneGeometry(0.12, 0.13, 1, 1);
+
+    // 1. Authentic MinaLima hand-inked shoeprint shader (light shoes for Harry, heavier boots for Filch)
+    function makeFootMat(side, heavy) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uAge: { value: 10.0 },
+          uSide: { value: side },
+          uHeavy: { value: heavy ? 1.0 : 0.0 },
+          uBoost: revelioBoostUniform,
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uAge;
+          uniform float uSide;
+          uniform float uHeavy;
+          uniform float uBoost;
+          varying vec2 vUv;
+
+          float hash2(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.5);
+            return fract(p.x * p.y);
+          }
+          float noise2(vec2 x) {
+            vec2 i = floor(x);
+            vec2 f = fract(x);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+              mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+
+          void main() {
+            if (uAge < 0.0 || uAge > 5.0) discard;
+            float x = (vUv.x - 0.5) * 2.0 * uSide;
+            float y = vUv.y;
+            float inkN = noise2(vUv * 13.0) * 0.65 + noise2(vUv * 29.0) * 0.35;
+
+            // Heel (broader squared boot heel when uHeavy > 0.5)
+            float hw = mix(0.41, 0.52, uHeavy);
+            vec2 hq = vec2((x - 0.02) / hw, (y - 0.205) / 0.125);
+            float dHeel = mix(length(hq) - 1.0, max(abs(hq.x), abs(hq.y)) - 0.92, uHeavy * 0.55);
+
+            // Sculpted anatomical forefoot / sole
+            float archCurve = -0.10 * sin((y - 0.42) * 3.14159 / 0.50);
+            float widthMod = mix(0.54, 0.62, uHeavy) - 0.14 * smoothstep(0.68, 0.92, y) - 0.12 * smoothstep(0.56, 0.42, y);
+            vec2 sq = vec2((x - archCurve) / widthMod, (y - 0.675) / 0.235);
+            float dSole = length(sq) - 1.0;
+
+            float sdf = min(dHeel, dSole) + (inkN - 0.5) * 0.14;
+
+            // Heel-to-toe rolling stamp animation
+            float rollFront = clamp(uAge / 0.25, 0.0, 1.25);
+            float stampMask = smoothstep(y - 0.14, y + 0.04, rollFront);
+
+            float lifeT = clamp((uAge - 0.35) / 4.65, 0.0, 1.0);
+            float erode = lifeT * 0.85 + (inkN - 0.5) * lifeT * 0.55;
+            float shape = 1.0 - smoothstep(-0.08 - erode * 0.35, 0.12 - erode * 0.35, sdf + erode * 0.45);
+            float rimGlow = exp(-abs(sdf) * 7.0) * 0.48;
+
+            float fade = pow(1.0 - lifeT, 1.35) * stampMask;
+            float alpha = clamp((shape * 0.66 + rimGlow * shape * 0.42) * fade * (0.58 + 0.42 * uBoost), 0.0, 0.64);
+            if (alpha < 0.008) discard;
+
+            vec3 inkCol = mix(vec3(0.92, 0.68, 0.26), vec3(1.08, 0.92, 0.52), rimGlow + uBoost * 0.35);
+            gl_FragColor = vec4(inkCol * alpha * 1.12, alpha);
+          }
+        `,
+      });
+    }
+
+    // 2. Mrs. Norris heart-pad + 4-toe cat pawprint SDF shader
+    function makeCatPawMat() {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uAge: { value: 10.0 },
+          uBoost: revelioBoostUniform,
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uAge;
+          uniform float uBoost;
+          varying vec2 vUv;
+
+          float sdEllipse(vec2 p, vec2 c, vec2 r, float ang) {
+            vec2 q = p - c;
+            float ca = cos(ang), sa = sin(ang);
+            q = vec2(ca * q.x - sa * q.y, sa * q.x + ca * q.y);
+            return length(q / r) - 1.0;
+          }
+
+          void main() {
+            if (uAge < 0.0 || uAge > 4.2) discard;
+            vec2 p = vUv * 2.0 - 1.0;
+            // Main metacarpal pad + 4 delicate oval toe pads
+            float dMain = sdEllipse(p, vec2(0.0, -0.26), vec2(0.36, 0.28), 0.0);
+            float dT1 = sdEllipse(p, vec2(-0.50, 0.14), vec2(0.14, 0.22), -0.38);
+            float dT2 = sdEllipse(p, vec2(-0.18, 0.42), vec2(0.14, 0.24), -0.12);
+            float dT3 = sdEllipse(p, vec2(0.18, 0.42), vec2(0.14, 0.24), 0.12);
+            float dT4 = sdEllipse(p, vec2(0.50, 0.14), vec2(0.14, 0.22), 0.38);
+            float sdf = min(dMain, min(min(dT1, dT2), min(dT3, dT4)));
+
+            float lifeT = clamp((uAge - 0.22) / 3.98, 0.0, 1.0);
+            float shape = 1.0 - smoothstep(-0.12, 0.16, sdf + lifeT * 0.45);
+            float fade = pow(1.0 - lifeT, 1.32) * smoothstep(0.0, 0.12, uAge);
+            float alpha = clamp(shape * fade * (0.64 + 0.38 * uBoost), 0.0, 0.64);
+            if (alpha < 0.008) discard;
+            vec3 col = mix(vec3(0.95, 0.72, 0.30), vec3(1.10, 0.94, 0.56), uBoost * 0.42);
+            gl_FragColor = vec4(col * alpha * 1.12, alpha);
+          }
+        `,
+      });
+    }
+
+    // 3. MinaLima double-folded swallowtail parchment scroll name banner (512x128 CanvasTexture on curved 3D ribbon)
+    function createParchmentBanner(name, scale = 1.0) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 128);
+
+      const cx = 256;
+      const cy = 64;
+      const w = Math.min(410, Math.max(250, name.length * 24 + 92));
+      const h = 62;
+
+      const drawTail = (dir) => {
+        ctx.fillStyle = '#9a6e34';
+        ctx.strokeStyle = 'rgba(72, 42, 16, 0.88)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx + dir * (w * 0.5 - 12), cy - h * 0.22);
+        ctx.lineTo(cx + dir * (w * 0.5 + 38), cy - h * 0.22);
+        ctx.lineTo(cx + dir * (w * 0.5 + 22), cy + h * 0.16);
+        ctx.lineTo(cx + dir * (w * 0.5 + 38), cy + h * 0.56);
+        ctx.lineTo(cx + dir * (w * 0.5 - 12), cy + h * 0.56);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(58, 34, 12, 0.66)';
+        ctx.beginPath();
+        ctx.moveTo(cx + dir * (w * 0.5), cy + h * 0.44);
+        ctx.lineTo(cx + dir * (w * 0.5 - 16), cy + h * 0.56);
+        ctx.lineTo(cx + dir * (w * 0.5 - 16), cy + h * 0.34);
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawTail(-1);
+      drawTail(1);
+
+      const grad = ctx.createLinearGradient(cx - w * 0.5, cy, cx + w * 0.5, cy);
+      grad.addColorStop(0, '#c49b56');
+      grad.addColorStop(0.18, '#e8cf96');
+      grad.addColorStop(0.5, '#f4e2b8');
+      grad.addColorStop(0.82, '#e6cb90');
+      grad.addColorStop(1, '#c09652');
+
+      ctx.shadowColor = 'rgba(235, 188, 92, 0.45)';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#5a3614';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(cx - w * 0.5, cy - h * 0.48);
+      ctx.quadraticCurveTo(cx, cy - h * 0.48 - 11, cx + w * 0.5, cy - h * 0.48);
+      ctx.lineTo(cx + w * 0.5, cy + h * 0.48);
+      ctx.quadraticCurveTo(cx, cy + h * 0.48 - 11, cx - w * 0.5, cy + h * 0.48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(116, 74, 28, 0.58)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - w * 0.5 + 10, cy - h * 0.48 + 8);
+      ctx.quadraticCurveTo(cx, cy - h * 0.48 - 2, cx + w * 0.5 - 10, cy - h * 0.48 + 8);
+      ctx.moveTo(cx - w * 0.5 + 10, cy + h * 0.48 - 8);
+      ctx.quadraticCurveTo(cx, cy + h * 0.48 - 18, cx + w * 0.5 - 10, cy + h * 0.48 - 8);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(104, 64, 24, 0.78)';
+      ctx.beginPath();
+      ctx.arc(cx - w * 0.5 + 20, cy - 2, 3.6, 0, Math.PI * 2);
+      ctx.arc(cx + w * 0.5 - 20, cy - 2, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#331c09';
+      ctx.font = 'italic 600 34px Georgia, "Times New Roman", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(name, cx, cy - 3);
+
+      const tex = new THREE.CanvasTexture(c);
+      // Curved 12-segment 3D ribbon mesh standing upright in Z-up
+      const geo = new THREE.PlaneGeometry(0.86 * scale, 0.215 * scale, 12, 1);
+      const posAttr = geo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const x = posAttr.getX(i);
+        const y = posAttr.getY(i);
+        const arch = Math.cos((x / (0.43 * scale)) * Math.PI * 0.5) * 0.04;
+        // Rotate plane from XY to XZ (upright in Z-up)
+        posAttr.setXYZ(i, x, arch, y);
+      }
+      posAttr.needsUpdate = true;
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTex: { value: tex },
+          uBoost: revelioBoostUniform,
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uTex;
+          uniform float uBoost;
+          varying vec2 vUv;
+          void main() {
+            vec4 tex = texture2D(uTex, vUv);
+            if (tex.a < 0.02) discard;
+            float op = mix(0.46, 0.96, uBoost);
+            vec3 col = tex.rgb * (0.86 + 0.24 * uBoost);
+            gl_FragColor = vec4(col, tex.a * op);
+          }
+        `,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 14;
+      group.add(mesh);
+      return mesh;
+    }
+
+    // 4. Antique Marauder's Map compass-rose architectural ink overlay on corridor floor (reveals on K)
+    const compassPos = sampleCorridor(totalLen * 0.34, 0.0);
+    const compassGeo = new THREE.PlaneGeometry(4.8, 4.8, 1, 1);
+    const compassMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uniforms.clock,
+        uBoost: revelioBoostUniform,
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uBoost;
+        varying vec2 vUv;
+        void main() {
+          if (uBoost < 0.01) discard;
+          vec2 q = (vUv - 0.5) * 2.0;
+          float r = length(q);
+          if (r > 1.0) discard;
+          float ang = atan(q.y, q.x);
+          float ring1 = exp(-abs(r - 0.88) * 55.0);
+          float ring2 = exp(-abs(r - 0.72) * 55.0) * step(0.0, sin(ang * 24.0 + uTime * 0.5));
+          float ring3 = exp(-abs(r - 0.24) * 55.0);
+          float spokes = exp(-abs(sin(ang * 4.0)) * 38.0) * smoothstep(0.22, 0.28, r) * (1.0 - smoothstep(0.84, 0.92, r));
+          float ink = clamp((ring1 + ring2 * 0.7 + ring3 + spokes * 0.85) * uBoost * 0.42, 0.0, 0.46);
+          if (ink < 0.006) discard;
+          gl_FragColor = vec4(vec3(0.95, 0.76, 0.36) * ink * 1.15, ink);
+        }
+      `,
+    });
+    const compassMesh = new THREE.Mesh(compassGeo, compassMat);
+    compassMesh.position.set(compassPos.x, compassPos.y, compassPos.z - 0.008);
+    compassMesh.frustumCulled = false;
+    compassMesh.renderOrder = 8;
+    group.add(compassMesh);
+
+    // Dynamic pooled step slots for 3 characters (Harry Potter, Argus Filch, Mrs. Norris)
+    function createStepPool(count, isPaw, heavy) {
+      const pool = [];
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 === 0 ? -1.0 : 1.0;
+        const mat = isPaw ? makeCatPawMat() : makeFootMat(side, heavy);
+        const mesh = new THREE.Mesh(isPaw ? pawGeo : footGeo, mat);
+        mesh.visible = false;
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 9;
+        group.add(mesh);
+        pool.push({ mesh, mat, age: 10.0 });
+      }
+      return { pool, cursor: 0 };
+    }
+
+    const harryPool = createStepPool(12, false, false);
+    const filchPool = createStepPool(12, false, true);
+    const norrisPool = createStepPool(14, true, false);
+
+    function stampPool(p, pos, angle, side) {
+      const slot = p.pool[p.cursor];
+      p.cursor = (p.cursor + 1) % p.pool.length;
+      slot.mesh.position.set(pos.x, pos.y, pos.z);
+      slot.mesh.rotation.z = angle;
+      if (slot.mat.uniforms.uSide) slot.mat.uniforms.uSide.value = side;
+      slot.age = 0.0;
+      slot.mat.uniforms.uAge.value = 0.0;
+      slot.mesh.visible = true;
+    }
+
+    const harryBanner = createParchmentBanner('Harry Potter', 1.0);
+    const filchBanner = createParchmentBanner('Argus Filch', 1.0);
+    const norrisBanner = createParchmentBanner('Mrs. Norris', 0.88);
+
+    scene.add(group);
+
+    let revelioEnd = 0;
+    let revelioWasActive = false;
+    let prevClock = -1;
+
+    // Independent character simulation state
+    let harryDist = 2.4;
+    let harryStepAcc = 0;
+    let harrySide = 1;
+    let harryFreezeTimer = 0;
+    let harryFreezeCooldown = 0;
+    let harryDartTimer = 0;
+
+    let filchDist = totalLen * 0.52;
+    let filchStepAcc = 0;
+    let filchSide = 1;
+    let norrisStepAcc = 0;
+    let norrisSide = 1;
+
+    return {
+      group,
+      isNear(camPos) {
+        return Math.hypot(camPos.x + 87.5, camPos.y - 96.5) < 16 && camPos.z > 53 && camPos.z < 64;
+      },
+      triggerRevelio(clock) {
+        revelioEnd = clock + 5.4;
+        revelioWasActive = true;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled || reflecting) {
+          group.visible = false;
+          return false;
+        }
+        const distToCorridor = Math.hypot(camPos.x + 87.5, camPos.y - 96.5);
+        group.visible = distToCorridor < 32 && camPos.z > 52 && camPos.z < 66;
+        if (!group.visible) return false;
+
+        const dt = prevClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.004, clock - prevClock));
+        prevClock = clock;
+
+        const revActive = clock < revelioEnd;
+        if (revelioWasActive && !revActive) {
+          revelioWasActive = false;
+          window.__HOGWARTS_UI__?.toast('✦ 恶作剧完毕 (Mischief Managed)');
+        }
+        const targetBoost = revActive ? 1.0 : 0.0;
+        revelioBoostUniform.value += (targetBoost - revelioBoostUniform.value) * 0.09;
+
+        // 1. Harry Potter (freezes & plants paired stance when passing near the player, then darts briskly!)
+        const hCenter = sampleCorridor(harryDist, -0.45);
+        const distPlayerToHarry = Math.hypot(camPos.x - hCenter.x, camPos.y - hCenter.y);
+        if (harryFreezeCooldown > 0) harryFreezeCooldown -= dt;
+        if (harryFreezeTimer <= 0 && harryFreezeCooldown <= 0 && distPlayerToHarry < 4.2) {
+          harryFreezeTimer = 1.85;
+          harryFreezeCooldown = 12.0;
+          // Plant paired sudden-stop stance
+          const leftStop = sampleCorridor(harryDist, -0.58);
+          const rightStop = sampleCorridor(harryDist, -0.32);
+          stampPool(harryPool, leftStop, leftStop.angle + 0.18, -1);
+          stampPool(harryPool, rightStop, rightStop.angle + 0.24, 1);
+        }
+
+        if (harryFreezeTimer > 0) {
+          harryFreezeTimer -= dt;
+          if (harryFreezeTimer <= 0) harryDartTimer = 2.4;
+        } else {
+          const speedMult = harryDartTimer > 0 ? 1.75 : 1.0;
+          if (harryDartTimer > 0) harryDartTimer -= dt;
+          harryDist = (harryDist + dt * 1.25 * speedMult) % totalLen;
+          harryStepAcc += dt * speedMult;
+          if (harryStepAcc >= 0.48) {
+            harryStepAcc = 0;
+            const p = sampleCorridor(harryDist, -0.45 + harrySide * 0.135);
+            stampPool(harryPool, p, p.angle, harrySide);
+            harrySide *= -1;
+          }
+        }
+
+        // 2. Argus Filch (steady heavy boots patrolling right side) + Mrs. Norris (4-toe cat paws trailing behind)
+        filchDist = (filchDist + dt * 0.96) % totalLen;
+        filchStepAcc += dt;
+        if (filchStepAcc >= 0.62) {
+          filchStepAcc = 0;
+          const p = sampleCorridor(filchDist, 0.42 + filchSide * 0.15);
+          stampPool(filchPool, p, p.angle, filchSide);
+          filchSide *= -1;
+        }
+
+        const norrisDist = (filchDist - 1.65 + totalLen) % totalLen;
+        norrisStepAcc += dt;
+        if (norrisStepAcc >= 0.26) {
+          norrisStepAcc = 0;
+          const p = sampleCorridor(norrisDist, 0.78 + norrisSide * 0.065);
+          stampPool(norrisPool, p, p.angle, norrisSide);
+          norrisSide *= -1;
+        }
+
+        // 3. Age all pooled footprints
+        for (const p of [harryPool, filchPool, norrisPool]) {
+          for (const slot of p.pool) {
+            if (slot.mesh.visible) {
+              slot.age += dt;
+              slot.mat.uniforms.uAge.value = slot.age;
+              if (slot.age > 5.0) slot.mesh.visible = false;
+            }
+          }
+        }
+
+        // 4. Float & face MinaLima parchment banners gently toward the player
+        const faceYaw = (bx, by) => Math.atan2(camPos.y - by, camPos.x - bx) - Math.PI * 0.5;
+        const hPos = sampleCorridor(harryDist, -0.45);
+        harryBanner.position.set(hPos.x, hPos.y, hPos.z + 0.52 + Math.sin(clock * 2.1) * 0.035);
+        harryBanner.rotation.z = faceYaw(hPos.x, hPos.y);
+
+        const fPos = sampleCorridor(filchDist, 0.42);
+        filchBanner.position.set(fPos.x, fPos.y, fPos.z + 0.52 + Math.sin(clock * 1.8 + 1.2) * 0.035);
+        filchBanner.rotation.z = faceYaw(fPos.x, fPos.y);
+
+        const nPos = sampleCorridor(norrisDist, 0.78);
+        norrisBanner.position.set(nPos.x, nPos.y, nPos.z + 0.34 + Math.sin(clock * 2.5 + 2.4) * 0.03);
+        norrisBanner.rotation.z = faceYaw(nPos.x, nPos.y);
+
+        return distToCorridor < 13;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9. 霍格沃茨城堡夜空 · 庆典烟花秀 (11秒四幕齐射 + 四学院原著极简描边院徽 + 伴生小烟花 + 魔法窜天猴)
+  //    发射区高悬主城堡尖塔上方 (CX=40, CY=-65, z=165..225)，原生融入主引擎黑湖实时镜面倒影！
+  // ---------------------------------------------------------------------------
+  function createCastleFireworksEasterEgg(THREE, scene, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_CastleFireworks';
+
+    // Castle skyline center shifted rightward (Grand Staircase -> Astronomy Tower -> Greenhouses)
+    // Clears the Full Moon on the far left while filling the right sky above Greenhouses!
+    const CX = -18.0;
+    const CY = 8.0;
+    const AX = -0.62;
+    const AY = 0.78;
+    const LAUNCH_Z = 82.0;
+    const S = 3.25; // Grand photographic scale across 280-360m Hogwarts Castle skyline
+
+    function skyCoord(lat, zHeight, depthOff = 0) {
+      return [
+        CX + AX * lat * S * 1.15 - AY * depthOff * S,
+        CY + AY * lat * S * 1.15 + AX * depthOff * S,
+        112.0 + (zHeight - 16.0) * 3.6,
+      ];
+    }
+
+    // Load 4 canon House crest textures via CanvasTexture (zero TextureLoader dependency!)
+    function loadCrestCanvasTex(url) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 512, 512);
+      const tex = new THREE.CanvasTexture(c);
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, 512, 512);
+        tex.needsUpdate = true;
+      };
+      img.src = url;
+      return tex;
+    }
+
+    const CREST_TEX = [
+      loadCrestCanvasTex('assets/crest_gryffindor.jpg'),
+      loadCrestCanvasTex('assets/crest_slytherin.jpg'),
+      loadCrestCanvasTex('assets/crest_ravenclaw.jpg'),
+      loadCrestCanvasTex('assets/crest_hufflepuff.jpg'),
+    ];
+
+    const HOUSE_PALETTES = [
+      { outer: [1.0, 0.22, 0.18], inner: [1.0, 0.82, 0.30] },  // Gryffindor scarlet & gold
+      { outer: [0.16, 0.94, 0.48], inner: [0.88, 1.0, 0.92] }, // Slytherin emerald & silver
+      { outer: [0.24, 0.56, 1.0], inner: [0.92, 0.68, 0.34] }, // Ravenclaw book-canon blue & bronze
+      { outer: [1.0, 0.78, 0.18], inner: [1.0, 0.94, 0.64] },  // Hufflepuff honey-gold & amber
+    ];
+
+    // 10-segment curved luminous Gaussian glow ribbon pool (native Z-up!)
+    const MAX_SPARKS = 1150;
+    const HIST = 10;
+    const RIBBON_VERTS = MAX_SPARKS * HIST * 2;
+    const RIBBON_TRIS = MAX_SPARKS * (HIST - 1) * 2;
+
+    const rPos = new Float32Array(RIBBON_VERTS * 3);
+    const rCol = new Float32Array(RIBBON_VERTS * 3);
+    const rAlpha = new Float32Array(RIBBON_VERTS);
+    const rV = new Float32Array(RIBBON_VERTS);
+    const rIdx = new Uint32Array(RIBBON_TRIS * 3);
+
+    let idxPtr = 0;
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      const baseV = i * HIST * 2;
+      for (let k = 0; k < HIST; k++) {
+        rV[baseV + k * 2] = 0.0;
+        rV[baseV + k * 2 + 1] = 1.0;
+        if (k < HIST - 1) {
+          const a = baseV + k * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          rIdx[idxPtr++] = a; rIdx[idxPtr++] = b; rIdx[idxPtr++] = c;
+          rIdx[idxPtr++] = b; rIdx[idxPtr++] = d; rIdx[idxPtr++] = c;
+        }
+      }
+    }
+
+    const rGeo = new THREE.BufferGeometry();
+    const rPosAttr = new THREE.BufferAttribute(rPos, 3);
+    const rColAttr = new THREE.BufferAttribute(rCol, 3);
+    const rAlAttr = new THREE.BufferAttribute(rAlpha, 1);
+    rGeo.setAttribute('position', rPosAttr);
+    rGeo.setAttribute('aColor', rColAttr);
+    rGeo.setAttribute('aAlpha', rAlAttr);
+    rGeo.setAttribute('aV', new THREE.BufferAttribute(rV, 1));
+    rGeo.setIndex(new THREE.BufferAttribute(rIdx, 1));
+
+    const rMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aColor;
+        attribute float aAlpha;
+        attribute float aV;
+        varying vec3 vCol;
+        varying float vAlpha;
+        varying float vV;
+        void main() {
+          vCol = aColor;
+          vAlpha = aAlpha;
+          vV = aV;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vCol;
+        varying float vAlpha;
+        varying float vV;
+        void main() {
+          if (vAlpha < 0.008) discard;
+          float edgeDist = abs(vV - 0.5) * 2.0;
+          float core = exp(-edgeDist * edgeDist * 14.0);
+          float halo = exp(-edgeDist * edgeDist * 2.8) * 0.65;
+          vec3 c = mix(vCol, vec3(1.0, 0.98, 0.90), core * 0.62);
+          float a = clamp(1.0 - exp(-(core * 0.90 + halo * 0.62) * vAlpha * 1.15), 0.0, 0.78);
+          if (a < 0.008) discard;
+          gl_FragColor = vec4(c * a * 1.25, a);
+        }
+      `,
+    });
+    const ribbonMesh = new THREE.Mesh(rGeo, rMat);
+    ribbonMesh.frustumCulled = false;
+    ribbonMesh.renderOrder = 14;
+    group.add(ribbonMesh);
+
+    // Leading glow star tips & micro-crackle / rocket comet particles
+    const tipPos = new Float32Array(MAX_SPARKS * 3);
+    const tipCol = new Float32Array(MAX_SPARKS * 3);
+    const tipAlpha = new Float32Array(MAX_SPARKS);
+    const tipSize = new Float32Array(MAX_SPARKS);
+
+    const MAX_MICRO = 2000;
+    const mPos = new Float32Array(MAX_MICRO * 3);
+    const mCol = new Float32Array(MAX_MICRO * 3);
+    const mAlpha = new Float32Array(MAX_MICRO);
+    const mSize = new Float32Array(MAX_MICRO);
+    const mVX = new Float32Array(MAX_MICRO);
+    const mVY = new Float32Array(MAX_MICRO);
+    const mVZ = new Float32Array(MAX_MICRO);
+    const mAge = new Float32Array(MAX_MICRO);
+    const mLife = new Float32Array(MAX_MICRO);
+    const mAlive = new Uint8Array(MAX_MICRO);
+    let microCursor = 0;
+
+    function spawnMicro(x, y, z, vx, vy, vz, r, g, b, life, sz = 2.6) {
+      const i = microCursor;
+      microCursor = (microCursor + 1) % MAX_MICRO;
+      mPos[i * 3] = x; mPos[i * 3 + 1] = y; mPos[i * 3 + 2] = z;
+      mVX[i] = vx; mVY[i] = vy; mVZ[i] = vz;
+      mCol[i * 3] = r; mCol[i * 3 + 1] = g; mCol[i * 3 + 2] = b;
+      mSize[i] = sz;
+      mAge[i] = 0;
+      mLife[i] = life;
+      mAlive[i] = 1;
+    }
+
+    function createBloomPts(posArr, colArr, alArr, szArr) {
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(posArr, 3);
+      const colAttr = new THREE.BufferAttribute(colArr, 3);
+      const alAttr = new THREE.BufferAttribute(alArr, 1);
+      const szAttr = new THREE.BufferAttribute(szArr, 1);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('aColor', colAttr);
+      geo.setAttribute('aAlpha', alAttr);
+      geo.setAttribute('aSize', szAttr);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { pixels: uniforms.pixels },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aAlpha;
+          attribute float aSize;
+          uniform float pixels;
+          varying vec3 vCol;
+          varying float vAlpha;
+          void main() {
+            vCol = aColor;
+            vAlpha = aAlpha;
+            if (vAlpha < 0.01) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 1.0;
+              return;
+            }
+            vec4 mv = viewMatrix * vec4(position, 1.0);
+            float dist = max(1.0, -mv.z);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp(projectionMatrix[1][1] * pixels * aSize / dist, 2.5, 28.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vCol;
+          varying float vAlpha;
+          void main() {
+            if (vAlpha < 0.01) discard;
+            vec2 q = gl_PointCoord - 0.5;
+            float r2 = dot(q, q);
+            float core = exp(-r2 * 40.0);
+            float mid = exp(-r2 * 10.5) * 0.62;
+            float bloom = exp(-r2 * 3.5) * 0.22;
+            vec3 c = mix(vCol, vec3(1.0, 0.99, 0.92), core * 0.78);
+            float a = clamp(1.0 - exp(-(core + mid + bloom) * vAlpha * 1.1), 0.0, 0.82);
+            if (a < 0.008) discard;
+            gl_FragColor = vec4(c * a * 1.22, a);
+          }
+        `,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      pts.renderOrder = 15;
+      group.add(pts);
+      return { posAttr, colAttr, alAttr, szAttr };
+    }
+
+    const skyTips = createBloomPts(tipPos, tipCol, tipAlpha, tipSize);
+    const skyMicro = createBloomPts(mPos, mCol, mAlpha, mSize);
+
+    // Per-spark curved trail state (Z-up: gravity pulls along -Z!)
+    const hX = new Float32Array(MAX_SPARKS * HIST);
+    const hY = new Float32Array(MAX_SPARKS * HIST);
+    const hZ = new Float32Array(MAX_SPARKS * HIST);
+    const sVX = new Float32Array(MAX_SPARKS);
+    const sVY = new Float32Array(MAX_SPARKS);
+    const sVZ = new Float32Array(MAX_SPARKS);
+    const sR = new Float32Array(MAX_SPARKS);
+    const sG = new Float32Array(MAX_SPARKS);
+    const sB = new Float32Array(MAX_SPARKS);
+    const sAge = new Float32Array(MAX_SPARKS);
+    const sLife = new Float32Array(MAX_SPARKS);
+    const sDrag = new Float32Array(MAX_SPARKS);
+    const sGrav = new Float32Array(MAX_SPARKS);
+    const sWidth = new Float32Array(MAX_SPARKS);
+    const sBrocade = new Uint8Array(MAX_SPARKS);
+    const sCrackle = new Uint8Array(MAX_SPARKS);
+    const sAlive = new Uint8Array(MAX_SPARKS);
+    const sSampleAcc = new Float32Array(MAX_SPARKS);
+    let sparkCursor = 0;
+
+    function spawnSpark(x, y, z, vx, vy, vz, r, g, b, life, drag, grav, width, brocade = 0, crackle = 0) {
+      const i = sparkCursor;
+      sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+      const hb = i * HIST;
+      for (let k = 0; k < HIST; k++) {
+        hX[hb + k] = x; hY[hb + k] = y; hZ[hb + k] = z;
+      }
+      sVX[i] = vx; sVY[i] = vy; sVZ[i] = vz;
+      sR[i] = r; sG[i] = g; sB[i] = b;
+      sAge[i] = 0;
+      sLife[i] = life;
+      sDrag[i] = drag;
+      sGrav[i] = grav;
+      sWidth[i] = width;
+      sBrocade[i] = brocade;
+      sCrackle[i] = crackle;
+      sAlive[i] = 1;
+      sSampleAcc[i] = 0;
+    }
+
+    const flashes = [];
+    const crests = [];
+    const quadGeo = new THREE.PlaneGeometry(1, 1);
+
+    function spawnSmokeFlash(x, y, z, r, g, b, maxScale = 95) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uCol: { value: new THREE.Vector3(r, g, b) },
+          uAlpha: { value: 0.36 },
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform vec3 uCol;
+          uniform float uAlpha;
+          varying vec2 vUv;
+          void main() {
+            vec2 q = (vUv - 0.5) * 2.0;
+            float m = exp(-dot(q, q) * 4.4);
+            if (m < 0.01) discard;
+            float a = m * uAlpha;
+            gl_FragColor = vec4(uCol * a, a);
+          }
+        `,
+      });
+      const mesh = new THREE.Mesh(quadGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 13;
+      group.add(mesh);
+      flashes.push({ mesh, mat, age: 0, dur: 0.72, maxScale });
+    }
+
+    function spawnCrestOutline(x, y, z, houseIdx) {
+      const h = houseIdx % 4;
+      const pal = HOUSE_PALETTES[h];
+      const tint = new THREE.Vector3(
+        pal.outer[0] * 0.55 + pal.inner[0] * 0.45,
+        pal.outer[1] * 0.55 + pal.inner[1] * 0.45,
+        pal.outer[2] * 0.55 + pal.inner[2] * 0.45
+      );
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTex: { value: CREST_TEX[h] },
+          uTint: { value: tint },
+          uAlpha: { value: 0.0 },
+          uDissolve: { value: 0.0 },
+          uTime: uniforms.clock,
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform sampler2D uTex;
+          uniform vec3 uTint;
+          uniform float uAlpha;
+          uniform float uDissolve;
+          uniform float uTime;
+          varying vec2 vUv;
+
+          float hash2(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.5);
+            return fract(p.x * p.y);
+          }
+          float noise2(vec2 x) {
+            vec2 i = floor(x);
+            vec2 f = fract(x);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+              mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+          float lumAt(vec2 uv) {
+            vec3 c = texture2D(uTex, uv).rgb;
+            return dot(c, vec3(0.299, 0.587, 0.114));
+          }
+
+          void main() {
+            if (uAlpha < 0.006) discard;
+            float px = 0.0042;
+            float tl = lumAt(vUv + vec2(-px,  px));
+            float tc = lumAt(vUv + vec2(0.0,  px));
+            float tr = lumAt(vUv + vec2( px,  px));
+            float ml = lumAt(vUv + vec2(-px, 0.0));
+            float mr = lumAt(vUv + vec2( px, 0.0));
+            float bl = lumAt(vUv + vec2(-px, -px));
+            float bc = lumAt(vUv + vec2(0.0, -px));
+            float br = lumAt(vUv + vec2( px, -px));
+
+            float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+            float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+            float sobel = length(vec2(gx, gy));
+            float line = smoothstep(0.32, 0.72, sobel);
+            if (line < 0.01) discard;
+
+            float n = noise2(vUv * 6.5 + vec2(0.0, -uTime * 0.45)) * 0.65
+                    + noise2(vUv * 13.0 + vec2(uTime * 0.3, -uTime * 0.8)) * 0.35;
+            float smokeFade = smoothstep(uDissolve - 0.16, uDissolve + 0.24, n + 0.16);
+            vec2 q = (vUv - 0.5) * 2.0;
+            float edge = 1.0 - smoothstep(0.78, 1.0, length(q));
+
+            vec3 lineCol = mix(uTint, vec3(1.0, 0.96, 0.84), line * 0.50);
+            float a = line * edge * smokeFade * uAlpha * 0.54;
+            if (a < 0.006) discard;
+            gl_FragColor = vec4(lineCol * a * 1.32, a);
+          }
+        `,
+      });
+      const mesh = new THREE.Mesh(quadGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 16;
+      group.add(mesh);
+      crests.push({ mesh, mat, age: 0, dur: 4.8 });
+    }
+
+    function fibDir(i, n, jitter = 0.14) {
+      const z = 1 - (i / Math.max(1, n - 1)) * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - z * z));
+      const th = i * 2.39996323;
+      const x = Math.cos(th) * rad + (Math.random() - 0.5) * jitter;
+      const y = Math.sin(th) * rad + (Math.random() - 0.5) * jitter;
+      const vz = z + (Math.random() - 0.5) * jitter;
+      const l = Math.hypot(x, y, vz) || 1;
+      return [x / l, y / l, vz / l];
+    }
+
+    const rockets = [];
+    const scheduled = []; // { fireAt, fn }
+
+    function scheduleEvent(clock, delaySec, fn) {
+      scheduled.push({ fireAt: clock + delaySec, fn });
+    }
+
+    function launchShell(lat, zH, depthOff, mode, houseIdx = 0) {
+      const [tx, ty, tz] = skyCoord(lat, zH, depthOff);
+      const [sx, sy] = skyCoord(lat * 0.35 + (Math.random() - 0.5) * 8, 28, depthOff);
+      rockets.push({
+        kind: 'shell',
+        sx, sy, sz: LAUNCH_Z,
+        tx, ty, tz,
+        age: 0, dur: 0.92 + Math.random() * 0.22,
+        arcLat: (Math.random() - 0.5) * 9.0,
+        mode, houseIdx,
+      });
+    }
+
+    function launchWeasleyRocket(lat, zH, depthOff) {
+      const [tx, ty, tz] = skyCoord(lat, zH, depthOff);
+      const [sx, sy] = skyCoord(lat * 0.35 + (Math.random() - 0.5) * 6, 28, depthOff);
+      rockets.push({
+        kind: 'weasley',
+        gen: 0,
+        sx, sy, sz: LAUNCH_Z,
+        tx, ty, tz,
+        age: 0, dur: 0.94 + Math.random() * 0.18,
+        spiralPhase: Math.random() * Math.PI * 2,
+        spiralDir: Math.random() < 0.5 ? 1 : -1,
+        col: [1.0, 0.80, 0.34],
+      });
+    }
+
+    function spawnCompanionMinis(clock, cx, cy, cz, colA, colB, count = 2) {
+      for (let m = 0; m < count; m++) {
+        const delay = 0.22 + m * 0.24 + Math.random() * 0.14;
+        const side = m % 2 === 0 ? -1 : 1;
+        const off = side * (22 + Math.random() * 18);
+        const mx = cx + AX * off;
+        const my = cy + AY * off;
+        const mz = Math.max(150, Math.min(235, cz - 10 + (Math.random() - 0.5) * 24));
+        const col = m % 2 === 0 ? colA : colB;
+        scheduleEvent(clock, delay, () => {
+          spawnSmokeFlash(mx, my, mz, col[0], col[1], col[2], 42);
+          const n = 24;
+          for (let i = 0; i < n; i++) {
+            const [dx, dy, dz] = fibDir(i, n, 0.18);
+            const sp = (9.5 + Math.random() * 3.2) * S;
+            spawnSpark(mx, my, mz, dx * sp, dy * sp, dz * sp + 4.5, col[0], col[1], col[2], 1.15 + Math.random() * 0.35, 0.942, 4.6 * S, 0.68, 0, i % 3 === 0 ? 1 : 0);
+          }
+        });
+      }
+    }
+
+    function detonateWillow(clock, x, y, z) {
+      spawnSmokeFlash(x, y, z, 1.0, 0.76, 0.32, 105);
+      const count = 88;
+      for (let i = 0; i < count; i++) {
+        const [dx, dy, dz] = fibDir(i, count, 0.16);
+        const sp = (23.5 + Math.random() * 6.5) * S;
+        spawnSpark(x, y, z, dx * sp, dy * sp, dz * sp + 9.0, 1.0, 0.80, 0.34, 2.5 + Math.random() * 0.75, 0.942, 6.0 * S, 0.92, 1, i % 3 === 0 ? 1 : 0);
+      }
+      spawnCompanionMinis(clock, x, y, z, [1.0, 0.84, 0.42], [1.0, 0.94, 0.72], 2);
+    }
+
+    function detonateHouseBurst(clock, x, y, z, houseIdx) {
+      const h = houseIdx % 4;
+      const pal = HOUSE_PALETTES[h];
+      spawnSmokeFlash(x, y, z, pal.outer[0], pal.outer[1], pal.outer[2], 95);
+      spawnCrestOutline(x, y, z, h);
+
+      const nOuter = 64;
+      for (let i = 0; i < nOuter; i++) {
+        const [dx, dy, dz] = fibDir(i, nOuter, 0.14);
+        const sp = (22.0 + Math.random() * 4.5) * S;
+        spawnSpark(x, y, z, dx * sp, dy * sp, dz * sp + 8.0, pal.outer[0], pal.outer[1], pal.outer[2], 2.9 + Math.random() * 0.7, 0.942, 4.2 * S, 0.88, 0, i % 4 === 0 ? 1 : 0);
+      }
+      const nInner = 40;
+      for (let i = 0; i < nInner; i++) {
+        const [dx, dy, dz] = fibDir(i, nInner, 0.16);
+        const sp = (13.8 + Math.random() * 3.0) * S;
+        spawnSpark(x, y, z, dx * sp, dy * sp, dz * sp + 6.5, pal.inner[0], pal.inner[1], pal.inner[2], 3.2 + Math.random() * 0.7, 0.940, 4.6 * S, 0.86, 0, i % 3 === 0 ? 1 : 0);
+      }
+      spawnCompanionMinis(clock, x, y, z, pal.outer, pal.inner, 3);
+    }
+
+    function detonatePetiteWeasley(x, y, z, col) {
+      spawnSmokeFlash(x, y, z, col[0], col[1], col[2], 58);
+      const n = 38;
+      for (let i = 0; i < n; i++) {
+        const [dx, dy, dz] = fibDir(i, n, 0.18);
+        const sp = (13.2 + Math.random() * 4.2) * S;
+        spawnSpark(x, y, z, dx * sp, dy * sp, dz * sp + 5.5, col[0], col[1], col[2], 1.45 + Math.random() * 0.4, 0.942, 5.0 * S, 0.74, 0, 1);
+      }
+    }
+
+    let showEndClock = 0;
+    let prevClock = -1;
+    let lastClock = 0;
+    let hasActiveFX = false;
+
+    function spawnLowFountain(clock, lat, depthOff, col) {
+      // Mid-low festive golden/colored comet fan bursting right above castle rooflines & Greenhouses
+      const [bx, by, bz] = skyCoord(lat, 18, depthOff);
+      spawnSmokeFlash(bx, by, bz + 12, col[0], col[1], col[2], 62);
+      const n = 28;
+      for (let i = 0; i < n; i++) {
+        const fanAng = ((i / (n - 1)) - 0.5) * 1.45;
+        const sp = (14.5 + Math.random() * 6.5) * S;
+        const vx = AX * Math.sin(fanAng) * sp + (Math.random() - 0.5) * 10;
+        const vy = AY * Math.sin(fanAng) * sp + (Math.random() - 0.5) * 10;
+        const vz = Math.cos(fanAng) * sp * 0.92 + 12.0;
+        spawnSpark(bx, by, bz, vx, vy, vz, col[0], col[1], col[2], 1.35 + Math.random() * 0.45, 0.942, 6.2 * S, 0.78, 1, i % 3 === 0 ? 1 : 0);
+      }
+    }
+
+    function triggerGrandFinale(clock = lastClock) {
+      showEndClock = Math.max(showEndClock, clock + 20.0);
+
+      // Act 1 (0.0s - 2.8s): Full Castle Skyline (Great Hall mid-low below Moon -> Astronomy -> Greenhouses!)
+      scheduleEvent(clock, 0.0, () => {
+        launchShell(-25, 22, 2, 'house', 0);  // Gryffindor mid-low right above Great Hall (below Moon!)
+        launchShell(-10, 36, 0, 'house', 0);  // Gryffindor high above Grand Staircase
+        launchShell(24, 34, 0, 'house', 2);   // Ravenclaw above Greenhouses right sky
+        spawnLowFountain(clock, -24, 4, [1.0, 0.80, 0.34]); // Great Hall roofline golden fountain
+        spawnLowFountain(clock, 4, 4, [1.0, 0.80, 0.34]);
+        spawnLowFountain(clock + 0.1, 28, 4, [1.0, 0.84, 0.40]);
+      });
+      scheduleEvent(clock, 0.75, () => {
+        launchShell(-18, 25, 2, 'willow', 0); // Golden willow framing Great Hall & Grand Staircase
+        launchShell(6, 40, -2, 'house', 1);   // Slytherin (Astronomy Tower)
+        launchShell(34, 28, 2, 'house', 3);   // Hufflepuff (mid-altitude right above Greenhouses)
+      });
+      scheduleEvent(clock, 1.55, () => {
+        launchShell(-28, 21, 3, 'willow', 0); // Low golden willow on Great Hall wing (cleanly under Moon)
+        launchShell(-4, 26, 3, 'willow', 0);  // Mid-low golden willow center
+        launchShell(18, 25, 3, 'house', 0);   // Mid-low crimson burst above Greenhouses courtyard
+        spawnLowFountain(clock + 1.55, -20, 4, [1.0, 0.78, 0.30]);
+        spawnLowFountain(clock + 1.55, 16, 4, [1.0, 0.82, 0.36]);
+      });
+
+      // Act 2 (2.6s - 5.4s): Five-Point Weasley Multiplying Rockets spanning Great Hall to Greenhouses!
+      scheduleEvent(clock, 2.60, () => launchWeasleyRocket(-24, 21, 2)); // Great Hall wing (under Moon)
+      scheduleEvent(clock, 2.85, () => launchWeasleyRocket(-6, 26, 2));
+      scheduleEvent(clock, 3.10, () => launchWeasleyRocket(12, 27, 2));
+      scheduleEvent(clock, 3.35, () => launchWeasleyRocket(28, 24, 2));
+      scheduleEvent(clock, 4.10, () => {
+        spawnLowFountain(clock + 4.10, -26, 4, [1.0, 0.82, 0.34]);
+        spawnLowFountain(clock + 4.10, -4, 4, [1.0, 0.82, 0.34]);
+        spawnLowFountain(clock + 4.10, 14, 4, [0.32, 0.76, 1.0]);
+        spawnLowFountain(clock + 4.10, 32, 4, [1.0, 0.78, 0.30]);
+      });
+
+      // Act 3 (5.2s - 8.4s): Sweeping 2-Tier Fan of 8 Gold Brocade Willows from Great Hall to Greenhouses!
+      const willowWave = [
+        [-26, 22, 2], // Great Hall low willow (under Moon)
+        [-14, 34, -2],
+        [0, 40, -3],
+        [14, 42, -3],
+        [28, 37, -2],
+        [38, 30, -1],
+        [-18, 24, 3],
+        [22, 24, 3],
+      ];
+      willowWave.forEach(([lat, zh, dep], idx) => {
+        scheduleEvent(clock, 5.2 + idx * 0.34, () => launchShell(lat, zh, dep, 'willow', 0));
+      });
+
+      // Act 4 (8.4s - 12.0s): Roaring Full-Skyline All-Four-Houses + Multi-Tier Golden Willow Grand Finale!
+      scheduleEvent(clock, 8.4, () => {
+        launchShell(-25, 22, 2, 'house', 0);  // Great Hall crimson & gold (below Moon)
+        launchShell(-10, 36, 0, 'house', 3);  // Grand Staircase Hufflepuff
+        launchShell(10, 41, -1, 'house', 1);  // Astronomy Slytherin
+        launchShell(30, 35, 0, 'house', 2);   // Greenhouses Ravenclaw
+        spawnLowFountain(clock + 8.4, -24, 4, [1.0, 0.82, 0.34]);
+        spawnLowFountain(clock + 8.4, -4, 4, [1.0, 0.82, 0.34]);
+        spawnLowFountain(clock + 8.4, 18, 4, [1.0, 0.82, 0.34]);
+        spawnLowFountain(clock + 8.4, 34, 4, [1.0, 0.82, 0.34]);
+      });
+      scheduleEvent(clock, 9.2, () => {
+        launchShell(-20, 24, 3, 'willow', 0);
+        launchShell(-2, 26, 3, 'house', 3);
+        launchShell(20, 26, 3, 'house', 0);
+        launchShell(36, 29, 1, 'house', 1);
+      });
+      scheduleEvent(clock, 10.0, () => {
+        launchShell(-26, 23, 2, 'willow', 0);
+        launchShell(-8, 42, -2, 'willow', 0);
+        launchShell(12, 44, -3, 'willow', 0);
+        launchShell(32, 39, -2, 'willow', 0);
+      });
+      scheduleEvent(clock, 10.9, () => {
+        spawnLowFountain(clock + 10.9, -22, 4, [1.0, 0.88, 0.45]);
+        spawnLowFountain(clock + 10.9, 2, 4, [1.0, 0.88, 0.45]);
+        spawnLowFountain(clock + 10.9, 24, 4, [1.0, 0.88, 0.45]);
+        launchShell(-14, 30, 2, 'willow', 0);
+        launchShell(6, 33, 2, 'willow', 0);
+        launchShell(26, 31, 2, 'willow', 0);
+      });
+    }
+
+    const tmpCamDir = new THREE.Vector3();
+    const tmpSeg = new THREE.Vector3();
+    const tmpSide = new THREE.Vector3();
+
+    scene.add(group);
+
+    return {
+      group,
+      triggerGrandFinale,
+      update(clock, camPos, camForward, reflecting, enabled) {
+        lastClock = clock;
+        if (!enabled) {
+          group.visible = false;
+          return;
+        }
+        const activeWindow = clock < showEndClock || rockets.length > 0 || scheduled.length > 0 || flashes.length > 0 || crests.length > 0 || hasActiveFX;
+        group.visible = activeWindow;
+        if (!activeWindow) return;
+
+        // Only advance physics once per frame (not during Black Lake reflection pass!)
+        if (!reflecting) {
+          const dt = prevClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.004, clock - prevClock));
+          prevClock = clock;
+
+          // Fire scheduled symphony cues
+          for (let i = scheduled.length - 1; i >= 0; i--) {
+            if (clock >= scheduled[i].fireAt) {
+              const fn = scheduled[i].fn;
+              scheduled.splice(i, 1);
+              fn();
+            }
+          }
+
+          // 1. Update rising shells & Weasley rockets
+          for (let i = rockets.length - 1; i >= 0; i--) {
+            const r = rockets[i];
+            r.age += dt;
+            const t = Math.min(1, r.age / r.dur);
+            const ease = 1 - Math.pow(1 - t, 1.75);
+            let rx, ry, rz;
+
+            if (r.kind === 'shell') {
+              const arc = Math.sin(t * Math.PI) * r.arcLat;
+              rx = r.sx + (r.tx - r.sx) * t + AX * arc;
+              ry = r.sy + (r.ty - r.sy) * t + AY * arc;
+              rz = r.sz + (r.tz - r.sz) * ease;
+              spawnMicro(rx, ry, rz, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, -8.5, 1.0, 0.84, 0.44, 0.38, 3.0);
+              if (t >= 1) {
+                if (r.mode === 'willow') detonateWillow(clock, rx, ry, rz);
+                else detonateHouseBurst(clock, rx, ry, rz, r.houseIdx);
+                rockets.splice(i, 1);
+              }
+            } else {
+              const spiralRad = (r.gen === 0 ? 5.2 : 2.2) * Math.sin(t * Math.PI);
+              const ang = t * Math.PI * 3.0 * r.spiralDir + r.spiralPhase;
+              rx = r.sx + (r.tx - r.sx) * t + Math.cos(ang) * spiralRad;
+              ry = r.sy + (r.ty - r.sy) * t + Math.sin(ang) * spiralRad;
+              rz = r.sz + (r.tz - r.sz) * ease;
+              spawnMicro(rx, ry, rz, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5, -7.5, r.col[0], r.col[1], r.col[2], 0.46, 3.2);
+              if (t >= 1) {
+                if (r.gen === 0) {
+                  const splitCols = [[1.0, 0.80, 0.32], [1.0, 0.28, 0.24], [0.32, 0.70, 1.0]];
+                  for (let k = 0; k < 3; k++) {
+                    const spread = (k - 1) * 34.0 + (Math.random() - 0.5) * 8.0;
+                    rockets.push({
+                      kind: 'weasley',
+                      gen: 1,
+                      sx: rx, sy: ry, sz: rz,
+                      tx: rx + AX * spread,
+                      ty: ry + AY * spread,
+                      tz: rz + 26.0 + (k === 1 ? 10.0 : 0),
+                      age: 0, dur: 0.54 + Math.random() * 0.14,
+                      spiralPhase: Math.random() * Math.PI * 2,
+                      spiralDir: k === 1 ? -1 : 1,
+                      col: splitCols[k],
+                    });
+                  }
+                  spawnSmokeFlash(rx, ry, rz, 1.0, 0.86, 0.48, 48);
+                } else {
+                  detonatePetiteWeasley(rx, ry, rz, r.col);
+                }
+                rockets.splice(i, 1);
+              }
+            }
+          }
+
+          // 2. Update detonation flashes & minimal glowing House crest outlines
+          for (let i = flashes.length - 1; i >= 0; i--) {
+            const f = flashes[i];
+            f.age += dt;
+            const t = f.age / f.dur;
+            if (t >= 1) {
+              group.remove(f.mesh); f.mat.dispose();
+              flashes.splice(i, 1);
+            } else {
+              f.mesh.lookAt(camPos);
+              f.mesh.scale.setScalar(12 + Math.pow(t, 0.5) * f.maxScale);
+              f.mat.uniforms.uAlpha.value = Math.pow(1 - t, 2.0) * 0.17;
+            }
+          }
+
+          for (let i = crests.length - 1; i >= 0; i--) {
+            const c = crests[i];
+            c.age += dt;
+            const t = c.age / c.dur;
+            if (t >= 1) {
+              group.remove(c.mesh); c.mat.dispose();
+              crests.splice(i, 1);
+            } else {
+              const fadeIn = Math.min(1, t / 0.10);
+              const fadeOut = t > 0.68 ? Math.max(0, 1 - (t - 0.68) / 0.32) : 1.0;
+              const dissolve = t > 0.64 ? ((t - 0.64) / 0.36) * 1.15 : 0.0;
+              c.mesh.up.set(0, 0, 1);
+              c.mesh.lookAt(camPos);
+              c.mesh.scale.setScalar(30 + Math.pow(t, 0.55) * 34);
+              c.mat.uniforms.uAlpha.value = fadeIn * fadeOut;
+              c.mat.uniforms.uDissolve.value = dissolve;
+            }
+          }
+
+          // 3. Update curved willow ribbons (Z-up!)
+          if (camForward) tmpCamDir.copy(camForward);
+          else tmpCamDir.set(-0.78, -0.62, 0.15).normalize();
+
+          let anyAlive = false;
+          for (let i = 0; i < MAX_SPARKS; i++) {
+            const hb = i * HIST;
+            const vb = i * HIST * 2;
+            if (!sAlive[i]) {
+              for (let k = 0; k < HIST; k++) {
+                const vL = (vb + k * 2) * 3;
+                rPos[vL] = rPos[vL + 1] = rPos[vL + 2] = 0;
+                rPos[vL + 3] = rPos[vL + 4] = rPos[vL + 5] = 0;
+                rAlpha[vb + k * 2] = 0;
+                rAlpha[vb + k * 2 + 1] = 0;
+              }
+              tipAlpha[i] = 0;
+              continue;
+            }
+            sAge[i] += dt;
+            if (sAge[i] >= sLife[i]) {
+              sAlive[i] = 0;
+              tipAlpha[i] = 0;
+              for (let k = 0; k < HIST; k++) {
+                const vL = (vb + k * 2) * 3;
+                rPos[vL] = rPos[vL + 1] = rPos[vL + 2] = 0;
+                rPos[vL + 3] = rPos[vL + 4] = rPos[vL + 5] = 0;
+                rAlpha[vb + k * 2] = 0;
+                rAlpha[vb + k * 2 + 1] = 0;
+              }
+              continue;
+            }
+            anyAlive = true;
+
+            const drag = Math.pow(sDrag[i], dt * 60);
+            const breeze = Math.sin(hZ[hb] * 0.05 + clock * 1.1 + i * 0.13) * 2.2;
+            sVX[i] = sVX[i] * drag + AX * breeze * dt;
+            sVY[i] = sVY[i] * drag + AY * breeze * dt;
+            sVZ[i] = sVZ[i] * drag - sGrav[i] * dt;
+
+            const nx = hX[hb] + sVX[i] * dt;
+            const ny = hY[hb] + sVY[i] * dt;
+            const nz = hZ[hb] + sVZ[i] * dt;
+
+            sSampleAcc[i] += dt;
+            if (sSampleAcc[i] >= 0.022) {
+              sSampleAcc[i] = 0;
+              for (let k = HIST - 1; k > 0; k--) {
+                hX[hb + k] = hX[hb + k - 1];
+                hY[hb + k] = hY[hb + k - 1];
+                hZ[hb + k] = hZ[hb + k - 1];
+              }
+            }
+            hX[hb] = nx; hY[hb] = ny; hZ[hb] = nz;
+
+            const lifeT = sAge[i] / sLife[i];
+            if (sCrackle[i] && lifeT > 0.56 && lifeT < 0.84 && Math.random() < dt * 3.5) {
+              sCrackle[i] = 0;
+              for (let c = 0; c < 4; c++) {
+                spawnMicro(nx, ny, nz, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, 1.0, 0.94, 0.76, 0.28 + Math.random() * 0.18, 2.8);
+              }
+            }
+
+            let cr, cg, cb;
+            if (sBrocade[i]) {
+              if (lifeT < 0.12) {
+                const f = lifeT / 0.12;
+                cr = 1.0; cg = 0.98 - f * 0.14; cb = 0.92 - f * 0.54;
+              } else if (lifeT < 0.48) {
+                const f = (lifeT - 0.12) / 0.36;
+                cr = 1.0 - f * 0.08; cg = 0.84 - f * 0.34; cb = 0.38 - f * 0.24;
+              } else {
+                const f = (lifeT - 0.48) / 0.52;
+                cr = 0.92 - f * 0.52; cg = 0.50 - f * 0.36; cb = 0.14 - f * 0.10;
+              }
+            } else {
+              const hot = Math.max(0, 1 - lifeT / 0.18);
+              cr = sR[i] + (1.0 - sR[i]) * hot * 0.65;
+              cg = sG[i] + (1.0 - sG[i]) * hot * 0.65;
+              cb = sB[i] + (1.0 - sB[i]) * hot * 0.65;
+            }
+            const fade = Math.pow(1 - lifeT, 1.22);
+
+            for (let k = 0; k < HIST; k++) {
+              const px = hX[hb + k], py = hY[hb + k], pz = hZ[hb + k];
+              const kPrev = Math.max(0, k - 1);
+              const kNext = Math.min(HIST - 1, k + 1);
+              tmpSeg.set(
+                hX[hb + kNext] - hX[hb + kPrev],
+                hY[hb + kNext] - hY[hb + kPrev],
+                hZ[hb + kNext] - hZ[hb + kPrev]
+              );
+              if (tmpSeg.lengthSq() < 1e-6) tmpSeg.set(0, 0, -1);
+              tmpSide.crossVectors(tmpSeg, tmpCamDir);
+              if (tmpSide.lengthSq() < 1e-6) tmpSide.set(1, 0, 0);
+              tmpSide.normalize();
+
+              const taper = Math.pow(1 - k / (HIST - 1), 0.72);
+              const halfW = sWidth[i] * taper;
+              const vL = (vb + k * 2) * 3;
+              const vR = vL + 3;
+              rPos[vL] = px + tmpSide.x * halfW; rPos[vL + 1] = py + tmpSide.y * halfW; rPos[vL + 2] = pz + tmpSide.z * halfW;
+              rPos[vR] = px - tmpSide.x * halfW; rPos[vR + 1] = py - tmpSide.y * halfW; rPos[vR + 2] = pz - tmpSide.z * halfW;
+
+              const aK = taper * fade;
+              rAlpha[vb + k * 2] = aK;
+              rAlpha[vb + k * 2 + 1] = aK;
+              rCol[vL] = cr; rCol[vL + 1] = cg; rCol[vL + 2] = cb;
+              rCol[vR] = cr; rCol[vR + 1] = cg; rCol[vR + 2] = cb;
+            }
+
+            tipPos[i * 3] = nx; tipPos[i * 3 + 1] = ny; tipPos[i * 3 + 2] = nz;
+            tipCol[i * 3] = cr; tipCol[i * 3 + 1] = cg; tipCol[i * 3 + 2] = cb;
+            tipSize[i] = 4.2 * (0.65 + 0.35 * (1 - lifeT));
+            tipAlpha[i] = fade;
+          }
+
+          // 4. Update micro-crackle & rocket tail sparks
+          for (let i = 0; i < MAX_MICRO; i++) {
+            if (!mAlive[i]) {
+              mAlpha[i] = 0;
+              continue;
+            }
+            mAge[i] += dt;
+            if (mAge[i] >= mLife[i]) {
+              mAlive[i] = 0;
+              mAlpha[i] = 0;
+              continue;
+            }
+            anyAlive = true;
+            mVX[i] *= 0.94;
+            mVY[i] *= 0.94;
+            mVZ[i] = mVZ[i] * 0.94 - 10.5 * dt;
+            mPos[i * 3] += mVX[i] * dt;
+            mPos[i * 3 + 1] += mVY[i] * dt;
+            mPos[i * 3 + 2] += mVZ[i] * dt;
+            const lt = mAge[i] / mLife[i];
+            mAlpha[i] = Math.pow(1 - lt, 1.35) * (0.65 + 0.35 * Math.sin(clock * 38 + i * 9.3));
+          }
+
+          hasActiveFX = anyAlive;
+          rPosAttr.needsUpdate = true;
+          rColAttr.needsUpdate = true;
+          rAlAttr.needsUpdate = true;
+          skyTips.posAttr.needsUpdate = true;
+          skyTips.colAttr.needsUpdate = true;
+          skyTips.alAttr.needsUpdate = true;
+          skyTips.szAttr.needsUpdate = true;
+          skyMicro.posAttr.needsUpdate = true;
+          skyMicro.colAttr.needsUpdate = true;
+          skyMicro.alAttr.needsUpdate = true;
+          skyMicro.szAttr.needsUpdate = true;
+        }
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Secrets Registry, Persistence & UI Controller
+  // ---------------------------------------------------------------------------
+  const SECRETS = [
+    { id: 'greathall', name: '大礼堂 · 悬浮烛海', place: 1 },
+    { id: 'aurora', name: '天文塔 · 极光流星雨', place: 4 },
+    { id: 'patronus', name: '黑湖 · 守护神光雾', place: 0 },
+    { id: 'snitch', name: '魁地奇 · 金色飞贼', place: 5 },
+    { id: 'fireflies', name: '林边小屋 · 森林萤火虫', place: 14 },
+    { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
+    { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
+    { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
+  ];
+
+  let enabled = true;
+  const discovered = new Set();
+  try {
+    JSON.parse(localStorage.getItem('night.secrets') || '[]').forEach((id) => discovered.add(id));
+  } catch {}
+
+  function saveSecrets() {
+    try {
+      localStorage.setItem('night.secrets', JSON.stringify([...discovered]));
+    } catch {}
+  }
+
+  function renderSecretsUI() {
+    const countEl = document.getElementById('secretsCount');
+    const listEl = document.getElementById('secretsList');
+    if (countEl) countEl.textContent = `已发现 ${discovered.size} / ${SECRETS.length}`;
+    if (!listEl) return;
+    listEl.replaceChildren();
+    for (const s of SECRETS) {
+      const found = discovered.has(s.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'secret-item' + (found ? ' found' : '');
+      btn.innerHTML = `<i>${found ? '✦' : '◇'}</i><span>${found ? s.name : '未发现的魔法秘密'}</span>`;
+      if (found && s.place !== null) {
+        btn.title = `前往 ${s.name}`;
+        btn.onclick = () => window.__HOGWARTS_UI__?.teleport(s.place);
+      } else if (!found) {
+        btn.title = s.id === 'lumos' ? '尝试按下 L 键施放咒语' : '探索霍格沃茨校园以发现秘密';
+      }
+      listEl.append(btn);
+    }
+  }
+
+  function notifyDiscovery(id, label, onAllFound) {
+    if (discovered.has(id)) return;
+    discovered.add(id);
+    saveSecrets();
+    window.__HOGWARTS_UI__?.toast(`✦ 彩蛋发现：${label}`);
+    if (discovered.size === SECRETS.length && onAllFound) {
+      onAllFound();
+    }
+  }
+
+  function wireControls(lumos, fireworks) {
+    const eggBtn = document.getElementById('easterEggs');
+    if (eggBtn) {
+      eggBtn.textContent = enabled ? '开启' : '关闭';
+      eggBtn.onclick = () => {
+        enabled = !enabled;
+        eggBtn.textContent = enabled ? '开启' : '关闭';
+        window.__HOGWARTS_UI__?.forceRender();
+        window.__HOGWARTS_UI__?.toast(enabled ? '已开启魔法彩蛋场景' : '已关闭魔法彩蛋场景');
+      };
+    }
+
+    const lumosBtn = document.getElementById('lumosBtn');
+    if (lumosBtn) {
+      lumos.syncButton();
+      lumosBtn.onclick = () => lumos.toggle();
+    }
+
+    const fwBtn = document.getElementById('fireworksBtn');
+    if (fwBtn) {
+      fwBtn.onclick = () => {
+        const dlg = document.getElementById('settings');
+        if (dlg?.open) dlg.close();
+        fireworks.triggerGrandFinale();
+        window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！');
+      };
+    }
+
+    const wandSel = document.getElementById('wandStyle');
+    if (wandSel) {
+      wandSel.onchange = () => lumos.setWandStyle(wandSel.value);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (document.body.classList.contains('arrival')) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (e.code === 'KeyL') lumos.toggle();
+      else if (e.code === 'KeyK') lumos.castRevelio();
+      else if (e.code === 'KeyP') lumos.castPatronus();
+      else if (e.code === 'KeyV') lumos.castLeviosa();
+      else if (e.code === 'KeyB') {
+        fireworks.triggerGrandFinale();
+        window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！');
+      }
+    });
+  }
+
+  window.HogwartsEasterEggs = {
+    renderSecretsUI,
+    init({ scene, shader, chunks, flames, uniforms, THREE }) {
+      const stagAssets = createStagAssetManager(THREE);
+      const greatHall = createGreatHallEasterEgg(THREE, scene, shader, chunks, flames, uniforms);
+      const aurora = createAstronomyAuroraEasterEgg(THREE, scene, uniforms);
+      const patronus = createBlackLakePatronusEasterEgg(THREE, scene, uniforms, stagAssets);
+      const snitch = createQuidditchSnitchEasterEgg(THREE, scene, uniforms, () => {
+        notifyDiscovery('snitch', '魁地奇 · 金色飞贼');
+        window.__HOGWARTS_UI__?.toast('✦ 捕获金色飞贼！格兰芬多加 150 分！');
+      });
+      const fireflies = createForestHutFirefliesEasterEgg(THREE, scene, uniforms);
+      const libraryBooks = createLibraryFlyingBooksEasterEgg(THREE, scene, uniforms);
+      const marauder = createMaraudersMapFootprintsEasterEgg(THREE, scene, chunks, uniforms);
+      const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
+      const onAllSecretsFound = () => {
+        fireworks.triggerGrandFinale();
+        window.__HOGWARTS_UI__?.toast('✦ 恭喜发现霍格沃茨全部魔法秘密！城堡庆典烟花秀为你绽放！');
+      };
+      const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
+        onLeviosa(clock, camPos) {
+          if (libraryBooks.isInside(camPos)) {
+            libraryBooks.triggerLeviosa(clock);
+            window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 图书馆的魔法书随咒语翩翩起舞！');
+            return true;
+          }
+          return false;
+        },
+        onRevelio(clock, camPos) {
+          if (marauder.isNear(camPos)) {
+            marauder.triggerRevelio(clock);
+            notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ 活点地图：我庄严宣誓我没干好事 (Mischief Managed)');
+            return true;
+          }
+          return false;
+        },
+      });
+
+      wireControls(lumos, fireworks);
+      renderSecretsUI();
+
+      return {
+        renderOverlay(renderer, aspect) {
+          lumos.renderOverlay(renderer, aspect);
+        },
+        update(clock, camPos, camForward, reflecting) {
+          const inHall = greatHall.update(clock, camPos, reflecting, enabled);
+          const atTower = aurora.update(clock, camPos, reflecting, enabled);
+          const atLake = patronus.update(clock, camPos, reflecting, enabled);
+          const atPitch = snitch.update(clock, camPos, reflecting, enabled);
+          const atHut = fireflies.update(clock, camPos, reflecting, enabled);
+          const inLibrary = libraryBooks.update(clock, camPos, reflecting, enabled);
+          const atWestWing = marauder.update(clock, camPos, reflecting, enabled);
+          fireworks.update(clock, camPos, camForward, reflecting, enabled);
+          lumos.update(clock, camPos, camForward, reflecting);
+
+          if (!reflecting && enabled) {
+            if (inHall) notifyDiscovery('greathall', '大礼堂 · 悬浮烛海', onAllSecretsFound);
+            if (atTower) notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
+            if (atLake) notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
+            if (atPitch) notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
+            if (atHut) notifyDiscovery('fireflies', '林边小屋 · 森林萤火虫', onAllSecretsFound);
+            if (inLibrary) notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
+            if (atWestWing) notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
+          }
+        },
+      };
+    },
+  };
+})();
