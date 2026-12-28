@@ -4615,6 +4615,967 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   }
 
   // ---------------------------------------------------------------------------
+  // 10. 猫头鹰棚 · 海德薇与霍格沃茨火漆信 (3D 覆瓦雪鸮羽纹 + 双层立体翼型 + 绒羽腿八趾弯爪实握 3D 火漆信 + V 键螺旋旋舞)
+  //     Owlery tower center: (-242.6, -145.6, 100.07) [Z-UP], pin at z=115
+  // ---------------------------------------------------------------------------
+  function createOwleryEasterEgg(THREE, scene, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_Owlery';
+    const OX = -242.6;
+    const OY = -145.6;
+    const OZ_BASE = 89.5; // local y=10.5 maps to world z=100.0 (Owlery gallery level)
+    group.position.set(OX, OY, OZ_BASE);
+    // Map local Y-UP (+Z forward) seamlessly into Hogwarts Z-UP world
+    group.rotation.x = Math.PI * 0.5;
+    scene.add(group);
+
+    const rand = mulberry32(19910731);
+
+    // 10a. High-res Hogwarts Acceptance Letter texture (Emerald Ink + Crimson Wax Seal)
+    function createHogwartsLetterTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 320;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 512, 320);
+      grad.addColorStop(0, '#efe0bc');
+      grad.addColorStop(0.5, '#f7ecd1');
+      grad.addColorStop(1, '#e2ce9e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 320);
+
+      for (let i = 0; i < 480; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(145, 112, 65, 0.05)' : 'rgba(255, 252, 240, 0.07)';
+        ctx.fillRect(rand() * 512, rand() * 320, 2 + rand() * 5, 1.5);
+      }
+
+      ctx.strokeStyle = 'rgba(130, 96, 52, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, 492, 300);
+
+      ctx.fillStyle = 'rgba(168, 136, 84, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(10, 10);
+      ctx.lineTo(256, 174);
+      ctx.lineTo(502, 10);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(124, 88, 44, 0.58)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(10, 10);
+      ctx.lineTo(256, 174);
+      ctx.lineTo(502, 10);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(138, 102, 58, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(10, 310);
+      ctx.lineTo(212, 145);
+      ctx.moveTo(502, 310);
+      ctx.lineTo(300, 145);
+      ctx.stroke();
+
+      ctx.fillStyle = '#115830';
+      ctx.font = 'italic 600 24px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Mr. H. Potter', 256, 224);
+      ctx.font = 'italic 17px Georgia, serif';
+      ctx.fillText('The Cupboard under the Stairs', 256, 254);
+      ctx.fillText('4 Privet Drive, Little Whinging', 256, 280);
+
+      ctx.save();
+      ctx.translate(256, 168);
+      ctx.fillStyle = 'rgba(72, 10, 10, 0.35)';
+      ctx.beginPath();
+      ctx.arc(0, 3, 33, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8e1418';
+      ctx.beginPath();
+      ctx.arc(0, 0, 29, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c83436';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 21, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#f2c86b';
+      ctx.font = 'bold 24px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('H', 0, 1);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Self-lit moonlit shader for parchment letter (no Three.js lights required in main scene; Bloom-safe!)
+    const letterFrontTex = createHogwartsLetterTexture();
+    const letterMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: letterFrontTex },
+        uMoonDir: { value: new THREE.Vector3(-0.42, 0.52, 0.74).normalize() },
+      },
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vN;
+        void main() {
+          vUv = uv;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uMoonDir;
+        varying vec2 vUv;
+        varying vec3 vN;
+        void main() {
+          vec3 base = texture2D(uMap, vUv).rgb;
+          vec3 N = normalize(vN);
+          float ndl = abs(dot(N, uMoonDir));
+          vec3 col = base * (0.48 + 0.32 * ndl) + vec3(0.06, 0.045, 0.02);
+          col = 1.0 - exp(-col * 1.15);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+
+    function makeFlatColorMat(hex) {
+      return new THREE.ShaderMaterial({
+        uniforms: { uCol: { value: new THREE.Color(hex) } },
+        vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform vec3 uCol; void main(){ gl_FragColor = vec4(uCol, 1.0); }`,
+      });
+    }
+    function makeFlatMapMat(tex) {
+      return new THREE.ShaderMaterial({
+        uniforms: { uMap: { value: tex } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform sampler2D uMap; varying vec2 vUv; void main(){ vec3 c = texture2D(uMap, vUv).rgb; gl_FragColor = vec4(1.0 - exp(-c * 1.1), 1.0); }`,
+      });
+    }
+    function buildTorusGeo(R, r, tubSegs, radSegs) {
+      const pos = [], idx = [];
+      for (let j = 0; j <= tubSegs; j++) {
+        const v = (j / tubSegs) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        for (let i = 0; i <= radSegs; i++) {
+          const u = (i / radSegs) * Math.PI * 2;
+          const cu = Math.cos(u), su = Math.sin(u);
+          pos.push((R + r * cv) * cu, (R + r * cv) * su, r * sv);
+        }
+      }
+      for (let j = 0; j < tubSegs; j++) {
+        for (let i = 0; i < radSegs; i++) {
+          const a = j * (radSegs + 1) + i;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const waxMat = makeFlatColorMat(0x8f161c);
+    const waxGoldMat = makeFlatColorMat(0xd4ad5a);
+
+    function evalEnvelopeZ(x, y, w, h) {
+      const nx = x / (w * 0.5);
+      const ny = y / (h * 0.5);
+      return -0.012 * (1.0 - ny) * (1.0 - ny) + 0.006 * Math.cos(nx * Math.PI * 0.5) * (0.5 - ny);
+    }
+
+    function buildCurvedEnvelopeMesh(w, h) {
+      const envGroup = new THREE.Object3D();
+      const geo = new THREE.PlaneGeometry(w, h, 12, 8);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        pos.setZ(i, evalEnvelopeZ(x, y, w, h));
+      }
+      geo.computeVertexNormals();
+      envGroup.add(new THREE.Mesh(geo, letterMat));
+
+      const sy = -h * 0.025;
+      const sz = evalEnvelopeZ(0, sy, w, h);
+      const szUp = evalEnvelopeZ(0, sy + 0.01, w, h);
+      const szDn = evalEnvelopeZ(0, sy - 0.01, w, h);
+      const slopePitch = -Math.atan2(szUp - szDn, 0.02);
+
+      const sealHolder = new THREE.Object3D();
+      sealHolder.position.set(0, sy, sz + 0.0025);
+      sealHolder.rotation.x = slopePitch;
+
+      const seal = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.062, w * 0.070, 0.006, 16), waxMat);
+      seal.rotation.x = Math.PI * 0.5;
+      sealHolder.add(seal);
+
+      const sealRing = new THREE.Mesh(buildTorusGeo(w * 0.048, 0.0022, 6, 16), waxGoldMat);
+      sealRing.position.z = 0.0032;
+      sealHolder.add(sealRing);
+
+      envGroup.add(sealHolder);
+      return envGroup;
+    }
+
+    // 10b. 3D Object-Space Imbricated Owl Plumage Shader (Z-UP moonlit, Bloom-safe)
+    function makePlumageMat(isSnowy, mode) {
+      const modeVal = mode === 'wing' ? 1.0 : mode === 'tail' ? 2.0 : mode === 'face' ? 3.0 : 0.0;
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uBase: { value: new THREE.Color(isSnowy ? 0xe4eaf4 : 0x8a6547) },
+          uSoftShadow: { value: new THREE.Color(isSnowy ? 0x9eb0cc : 0x563c27) },
+          uFleck: { value: new THREE.Color(isSnowy ? 0x353d4b : 0x2c1b10) },
+          uFleckAmt: { value: isSnowy ? 0.42 : 0.56 },
+          uMoonDir: { value: new THREE.Vector3(-0.42, 0.52, 0.74).normalize() },
+          uFlapA: { value: 0.0 },
+          uFlapB: { value: 0.0 },
+          uMode: { value: modeVal },
+        },
+        side: mode === 'wing' || mode === 'tail' ? THREE.DoubleSide : THREE.FrontSide,
+        vertexShader: `
+          uniform float uFlapA;
+          uniform float uFlapB;
+          uniform float uMode;
+          varying vec3 vN;
+          varying vec3 vW;
+          varying vec3 vL;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            vec3 n = normal;
+            vL = p;
+            if (uMode > 0.5 && uMode < 1.5) {
+              float u = uv.x;
+              float bend = u * uFlapA * 0.62 + u * u * uFlapB * 0.52;
+              p.y += bend;
+              p.y -= (uv.y - 0.28) * u * uFlapA * 0.16;
+              p.x *= (1.0 - min(0.24, bend * bend * 0.16));
+              float slope = (uFlapA * 0.62 + 2.0 * u * uFlapB * 0.52) * 0.45;
+              n = normalize(vec3(n.x - slope * n.y, n.y + slope * n.x * 0.25, n.z));
+            }
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * n);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uBase;
+          uniform vec3 uSoftShadow;
+          uniform vec3 uFleck;
+          uniform float uFleckAmt;
+          uniform vec3 uMoonDir;
+          uniform float uMode;
+          varying vec3 vN;
+          varying vec3 vW;
+          varying vec3 vL;
+          varying vec2 vUv;
+
+          float featherScales(vec2 p, float scaleX, float scaleY) {
+            vec2 q = vec2(p.x * scaleX, p.y * scaleY);
+            float row = floor(q.y);
+            q.x += mod(row, 2.0) * 0.5;
+            vec2 f = fract(q) - vec2(0.5, 0.5);
+            float d = length(vec2(f.x * 1.15, (f.y + 0.12) * 1.55));
+            float crescent = smoothstep(0.42, 0.30, d) * smoothstep(0.14, 0.28, length(vec2(f.x * 1.1, (f.y - 0.14) * 1.5)));
+            float h = fract(sin(dot(vec2(floor(q.x), row), vec2(127.1, 311.7))) * 43758.5453);
+            return crescent * step(0.46, h);
+          }
+
+          void main() {
+            float fleck = 0.0;
+            float barb = 0.0;
+            float ao = 1.0;
+
+            if (uMode > 0.5 && uMode < 1.5) {
+              float u = vUv.x;
+              float v = vUv.y;
+              float leadEdge = 0.03 + pow(u, 2.5) * 0.30;
+              float trailEdge = 0.96 - pow(max(0.0, u - 0.52) / 0.48, 2.0) * 0.38;
+              float tipMask = smoothstep(0.68, 0.94, u);
+              float finger = pow(0.5 + 0.5 * sin(v * 38.0), 1.6);
+              float slot = tipMask * (finger - 0.35) * 0.095;
+              if (v < leadEdge || v > trailEdge + slot) discard;
+
+              float isCovert = smoothstep(0.52, 0.34, v);
+              float covertFleck = featherScales(vec2(u * 1.4, v * 1.2), 14.0, 12.0) * isCovert;
+              float remigeBar = smoothstep(0.62, 0.85, sin(u * 38.0 + sin(v * 14.0) * 0.6) * 0.5 + 0.5)
+                              * smoothstep(0.28, 0.75, v) * smoothstep(0.25, 0.85, u) * 0.85;
+              float featherLines = sin(v * 68.0) * 0.022 + sin(u * 120.0) * 0.015;
+              fleck = max(covertFleck, remigeBar * 0.75) * uFleckAmt;
+              barb = featherLines;
+              ao = mix(1.0, 0.86, smoothstep(0.75, 1.0, u) * smoothstep(0.3, 0.9, v));
+            } else if (uMode > 1.5 && uMode < 2.5) {
+              float u = vUv.x;
+              float v = vUv.y;
+              float fanTip = 0.95 + sin(u * 31.4159) * 0.035;
+              if (v > fanTip) discard;
+              float bar = smoothstep(0.70, 0.88, sin(v * 24.0) * 0.5 + 0.5) * smoothstep(0.25, 0.85, v);
+              fleck = bar * uFleckAmt * 0.82;
+              barb = sin(u * 62.8) * 0.022;
+            } else if (uMode > 2.5) {
+              float radial = sin(atan(vL.y, vL.x) * 32.0) * 0.016;
+              float crown = smoothstep(0.05, 0.15, vL.y) * featherScales(vec2(vL.x, vL.z), 28.0, 26.0);
+              fleck = crown * uFleckAmt * 0.38;
+              barb = radial;
+            } else {
+              vec2 bodyProj = vec2(vL.x * 1.15, vL.z * 1.05);
+              float backMask = smoothstep(-0.04, 0.14, vL.y);
+              float flankMask = smoothstep(0.04, 0.18, abs(vL.x)) * 0.65;
+              float mask = clamp(max(backMask, flankMask), 0.0, 1.0);
+              fleck = featherScales(bodyProj, 14.0, 16.0) * mask * uFleckAmt;
+              barb = sin(vL.z * 55.0 + vL.x * 18.0) * 0.014;
+            }
+
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float hemi = N.z * 0.5 + 0.5;
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.4);
+
+            vec3 feather = mix(uBase, uFleck, fleck) + barb;
+            vec3 shaded = mix(uSoftShadow * feather, feather, 0.45 + 0.55 * ndl);
+            vec3 lit = shaded * (0.58 + 0.34 * hemi) * ao
+                     + vec3(0.58, 0.72, 0.92) * rim * 0.28
+                     + vec3(0.82, 0.62, 0.34) * max(0.0, -N.z) * 0.15;
+            // Soft Bloom-safe rolloff (VFX_GUIDELINES.md #2)
+            lit = 1.0 - exp(-lit * 1.08);
+            gl_FragColor = vec4(lit, 1.0);
+          }
+        `,
+      });
+    }
+
+    function createOwlEyeTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 16, 64, 64, 60);
+      g.addColorStop(0.0, '#07080b');
+      g.addColorStop(0.36, '#0b0c10');
+      g.addColorStop(0.41, '#d48612');
+      g.addColorStop(0.68, '#eeb42c');
+      g.addColorStop(0.88, '#b8640b');
+      g.addColorStop(1.0, '#22150a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = 'rgba(255, 240, 180, 0.26)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(64 + Math.cos(a) * 26, 64 + Math.sin(a) * 26);
+        ctx.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.beginPath();
+      ctx.arc(50, 48, 8, 0, Math.PI * 2);
+      ctx.fill();
+      const t = new THREE.CanvasTexture(c);
+      t.needsUpdate = true;
+      return t;
+    }
+
+    const snowyBodyMat = makePlumageMat(true, 'body');
+    const snowyFaceMat = makePlumageMat(true, 'face');
+    const snowyTailMat = makePlumageMat(true, 'tail');
+    const tawnyBodyMat = makePlumageMat(false, 'body');
+    const tawnyFaceMat = makePlumageMat(false, 'face');
+    const tawnyTailMat = makePlumageMat(false, 'tail');
+
+    const eyeBallMat = makeFlatMapMat(createOwlEyeTexture());
+    const eyeRimMat = makeFlatColorMat(0x1c212b);
+    const beakMat = makeFlatColorMat(0x191d24);
+    const talonMat = makeFlatColorMat(0x1a1715);
+
+    // Sculpted raptor torso (manual lathe using BufferGeometry — no THREE.LatheGeometry needed!)
+    function buildSculptedTorsoGeo() {
+      const pts = [
+        [0.001, -0.44],
+        [0.065, -0.39],
+        [0.115, -0.28],
+        [0.165, -0.14],
+        [0.205, 0.02],
+        [0.210, 0.16],
+        [0.180, 0.28],
+        [0.135, 0.37],
+        [0.001, 0.41],
+      ];
+      const segs = 20;
+      const pos = [], uv = [], idx = [];
+      for (let j = 0; j < pts.length; j++) {
+        const [r, z] = pts[j];
+        const v = j / (pts.length - 1);
+        const shoulder = Math.exp(-Math.pow((z - 0.10) / 0.24, 2));
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const a = u * Math.PI * 2;
+          let x = Math.cos(a) * r * (0.94 + 0.12 * shoulder);
+          let y = Math.sin(a) * r;
+          y = y > 0 ? y * 0.78 : y * 0.92;
+          y += 0.035 * Math.max(0, z);
+          pos.push(x, y, z);
+          uv.push(u, v);
+        }
+      }
+      for (let j = 0; j < pts.length - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i;
+          const b = a + segs + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Thickened 3D airfoil wing
+    function buildThickAirfoilWingGeo() {
+      const segX = 24, segZ = 8;
+      const span = 1.56;
+      const pos = [], uv = [], idx = [];
+      function pushSurface(isUpper) {
+        const baseIdx = pos.length / 3;
+        for (let j = 0; j <= segZ; j++) {
+          const v = j / segZ;
+          for (let i = 0; i <= segX; i++) {
+            const u = i / segX;
+            const x = u * span;
+            const chord = 0.60 * (1.0 - 0.16 * u) * Math.sin(Math.pow(1.0 - u * 0.80, 0.55) * Math.PI * 0.5);
+            const sweep = Math.sin(u * Math.PI * 0.62) * 0.09 - u * u * 0.38;
+            const z = (0.34 - v) * chord + sweep;
+            const camber = Math.sin(v * Math.PI) * 0.075 * (1.0 - u * 0.52);
+            const thickProfile = Math.sin(Math.pow(v, 0.58) * Math.PI) * (1.0 - u * 0.84) * 0.032;
+            const y = camber + Math.sin(u * Math.PI * 0.5) * 0.045 + (isUpper ? thickProfile : -thickProfile * 0.55);
+            pos.push(x, y, z);
+            uv.push(u, v);
+          }
+        }
+        for (let j = 0; j < segZ; j++) {
+          for (let i = 0; i < segX; i++) {
+            const a = baseIdx + j * (segX + 1) + i;
+            const b = a + 1;
+            const c = a + (segX + 1);
+            const d = c + 1;
+            if (isUpper) idx.push(a, c, b, b, c, d);
+            else idx.push(a, b, c, b, d, c);
+          }
+        }
+      }
+      pushSurface(true);
+      pushSurface(false);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildSmoothTailGeo() {
+      const segU = 12, segV = 4;
+      const pos = [], uv = [], idx = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const len = v * 0.58;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU;
+          const ang = (u - 0.5) * 0.96;
+          const r = len * (0.85 + 0.15 * Math.sin(u * Math.PI));
+          pos.push(Math.sin(ang) * (0.09 + r), -Math.sin(v * Math.PI) * 0.028, -Math.cos(ang) * r);
+          uv.push(u, v);
+        }
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * (segU + 1) + i;
+          const b = a + 1;
+          const c = a + (segU + 1);
+          const d = c + 1;
+          idx.push(a, b, d, a, d, c);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function evalCatmullRom(pts, t, out) {
+      const n = pts.length - 1;
+      const f = Math.max(0, Math.min(n - 1e-6, t * n));
+      const i = Math.floor(f);
+      const u = f - i;
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[Math.min(n, i + 1)];
+      const p3 = pts[Math.min(n, i + 2)];
+      const u2 = u * u, u3 = u2 * u;
+      out.set(
+        0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+        0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3),
+        0.5 * ((2 * p1.z) + (-p0.z + p2.z) * u + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u3)
+      );
+      return out;
+    }
+
+    function buildTaperedCurveGeo(points, rx0, ry0, segs, radSegs) {
+      const pos = [], idx = [];
+      const c = new THREE.Vector3(), cNext = new THREE.Vector3(), T = new THREE.Vector3();
+      const B = new THREE.Vector3(1, 0, 0), N = new THREE.Vector3();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        evalCatmullRom(points, t, c);
+        evalCatmullRom(points, Math.min(1, t + 0.02), cNext);
+        if (i === segs) {
+          evalCatmullRom(points, Math.max(0, t - 0.02), cNext);
+          T.subVectors(c, cNext);
+        } else {
+          T.subVectors(cNext, c);
+        }
+        if (T.lengthSq() < 1e-10) T.set(0, 0, 1);
+        else T.normalize();
+        N.crossVectors(T, B);
+        if (N.lengthSq() < 1e-10) N.set(0, 1, 0);
+        else N.normalize();
+        const uRem = Math.max(0, 1.0 - t);
+        const rx = rx0 * Math.pow(uRem, 0.74) + 0.0012;
+        const ry = ry0 * Math.pow(uRem, 0.68) + 0.0012;
+        for (let j = 0; j <= radSegs; j++) {
+          const a = (j / radSegs) * Math.PI * 2;
+          pos.push(
+            c.x + (Math.cos(a) * rx) * B.x + (Math.sin(a) * ry) * N.x,
+            c.y + (Math.cos(a) * rx) * B.y + (Math.sin(a) * ry) * N.y,
+            c.z + (Math.cos(a) * rx) * B.z + (Math.sin(a) * ry) * N.z
+          );
+        }
+      }
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = i * (radSegs + 1) + j;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const sculptedTorsoGeo = buildSculptedTorsoGeo();
+    const thickWingGeo = buildThickAirfoilWingGeo();
+    const smoothTailGeo = buildSmoothTailGeo();
+    const eyeRimGeo = buildTorusGeo(0.036, 0.0065, 6, 14);
+    const hookedBeakGeo = buildTaperedCurveGeo([
+      new THREE.Vector3(0, 0.012, 0.0),
+      new THREE.Vector3(0, 0.004, 0.036),
+      new THREE.Vector3(0, -0.022, 0.062),
+      new THREE.Vector3(0, -0.044, 0.056),
+    ], 0.022, 0.026, 8, 7);
+    const curvedClawGeo = buildTaperedCurveGeo([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.0085, 0.015),
+      new THREE.Vector3(0, -0.024, 0.021),
+      new THREE.Vector3(0, -0.035, 0.012),
+    ], 0.0075, 0.0075, 8, 6);
+
+    function buildArticulatedToe(length, curveDrop, isSnowy) {
+      const g = new THREE.Object3D();
+      const featherMat = isSnowy ? snowyFaceMat : tawnyBodyMat;
+      const seg1 = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), featherMat);
+      seg1.scale.set(0.95, 0.95, (length * 0.56) / 0.026);
+      seg1.position.set(0, 0, length * 0.28);
+      g.add(seg1);
+
+      const seg2 = new THREE.Mesh(new THREE.SphereGeometry(0.010, 8, 8), featherMat);
+      seg2.scale.set(0.95, 0.95, (length * 0.48) / 0.020);
+      seg2.position.set(0, -curveDrop * 0.42, length * 0.64);
+      seg2.rotation.x = 0.62;
+      g.add(seg2);
+
+      const claw = new THREE.Mesh(curvedClawGeo, talonMat);
+      claw.position.set(0, -curveDrop * 0.68, length * 0.78);
+      g.add(claw);
+      return g;
+    }
+
+    function buildFeatheredLegAndTalons(side, isSnowy, gripping) {
+      const leg = new THREE.Object3D();
+      const bodyMat = isSnowy ? snowyBodyMat : tawnyBodyMat;
+      const faceMat = isSnowy ? snowyFaceMat : tawnyFaceMat;
+
+      const thigh = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), bodyMat);
+      thigh.scale.set(0.90, 1.34, 1.0);
+      thigh.position.set(0, -0.02, 0);
+      leg.add(thigh);
+
+      const tarsus = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.036, 0.125, 10), faceMat);
+      tarsus.position.set(0, -0.09, 0.015);
+      tarsus.rotation.x = gripping ? -0.16 : 0.65;
+      leg.add(tarsus);
+
+      const cuff = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), faceMat);
+      cuff.scale.set(1.05, 0.68, 1.05);
+      cuff.position.set(0, gripping ? -0.145 : -0.135, gripping ? 0.024 : -0.018);
+      leg.add(cuff);
+
+      const foot = new THREE.Object3D();
+      foot.position.set(0, gripping ? -0.158 : -0.145, gripping ? 0.028 : -0.025);
+      leg.add(foot);
+
+      const frontAngles = [-0.42, 0.0, 0.44];
+      for (let i = 0; i < frontAngles.length; i++) {
+        const toe = buildArticulatedToe(i === 1 ? 0.068 : 0.056, gripping ? 0.042 : 0.022, isSnowy);
+        toe.rotation.y = frontAngles[i] * side;
+        toe.rotation.x = gripping ? 0.36 : 0.15;
+        foot.add(toe);
+      }
+      const rearToe = buildArticulatedToe(0.052, gripping ? 0.036 : 0.018, isSnowy);
+      rearToe.rotation.y = Math.PI;
+      rearToe.rotation.x = gripping ? 0.42 : 0.12;
+      foot.add(rearToe);
+      return leg;
+    }
+
+    function createArticulatedOwl(isSnowy, carryLetter) {
+      const bodyMat = isSnowy ? snowyBodyMat : tawnyBodyMat;
+      const faceMat = isSnowy ? snowyFaceMat : tawnyFaceMat;
+      const tailMat = isSnowy ? snowyTailMat : tawnyTailMat;
+      const wingMat = makePlumageMat(isSnowy, 'wing');
+      const root = new THREE.Object3D();
+
+      root.add(new THREE.Mesh(sculptedTorsoGeo, bodyMat));
+
+      const head = new THREE.Object3D();
+      head.position.set(0, 0.085, 0.355);
+      const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.168, 18, 14), faceMat);
+      cranium.scale.set(1.06, 0.90, 0.94);
+      head.add(cranium);
+
+      for (const side of [-1, 1]) {
+        const disc = new THREE.Mesh(new THREE.SphereGeometry(0.082, 12, 10), faceMat);
+        disc.scale.set(1.0, 0.95, 0.45);
+        disc.position.set(side * 0.058, -0.005, 0.118);
+        disc.rotation.y = side * 0.28;
+        head.add(disc);
+
+        const brow = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), faceMat);
+        brow.scale.set(1.35, 0.48, 0.65);
+        brow.position.set(side * 0.064, 0.048, 0.132);
+        brow.rotation.z = -side * 0.28;
+        brow.rotation.y = side * 0.24;
+        head.add(brow);
+
+        const rim = new THREE.Mesh(eyeRimGeo, eyeRimMat);
+        rim.position.set(side * 0.064, 0.012, 0.138);
+        rim.rotation.y = side * 0.30;
+        head.add(rim);
+
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.033, 12, 10), eyeBallMat);
+        eye.position.set(side * 0.064, 0.012, 0.130);
+        eye.rotation.y = -Math.PI * 0.5 + side * 0.30;
+        head.add(eye);
+      }
+
+      const beak = new THREE.Mesh(hookedBeakGeo, beakMat);
+      beak.position.set(0, -0.016, 0.145);
+      head.add(beak);
+      root.add(head);
+
+      const tail = new THREE.Mesh(smoothTailGeo, tailMat);
+      tail.position.set(0, 0.0, -0.35);
+      root.add(tail);
+
+      const wingR = new THREE.Mesh(thickWingGeo, wingMat);
+      wingR.position.set(0.11, 0.048, 0.09);
+      root.add(wingR);
+
+      const wingL = new THREE.Mesh(thickWingGeo, wingMat);
+      wingL.scale.x = -1;
+      wingL.position.set(-0.11, 0.048, 0.09);
+      root.add(wingL);
+
+      const legL = buildFeatheredLegAndTalons(-1, isSnowy, carryLetter);
+      legL.position.set(-0.088, -0.12, 0.04);
+      root.add(legL);
+
+      const legR = buildFeatheredLegAndTalons(1, isSnowy, carryLetter);
+      legR.position.set(0.088, -0.12, 0.04);
+      root.add(legR);
+
+      let letterPivot = null;
+      if (carryLetter) {
+        letterPivot = new THREE.Object3D();
+        letterPivot.position.set(0, -0.302, 0.072);
+        const env = buildCurvedEnvelopeMesh(0.35, 0.22);
+        env.position.set(0, -0.105, 0.0);
+        letterPivot.add(env);
+        letterPivot.rotation.x = 0.24;
+        root.add(letterPivot);
+      }
+
+      return { root, head, tail, wingMat, letterPivot };
+    }
+
+    // 5 Owls circling the Owlery tower (Hedwig sweeps right past the player's gallery overlook!)
+    const OWL_SPECS = [
+      { isSnowy: true, letter: true, rx: 10.5, rz: 9.0, yBase: 11.4, speed: 0.38, phase: 0.4, scale: 1.45 },
+      { isSnowy: true, letter: true, rx: 14.0, rz: 11.5, yBase: 14.2, speed: -0.32, phase: 2.3, scale: 1.25 },
+      { isSnowy: false, letter: true, rx: 9.2, rz: 8.2, yBase: 10.2, speed: 0.44, phase: 4.1, scale: 1.18 },
+      { isSnowy: true, letter: false, rx: 16.5, rz: 13.5, yBase: 16.5, speed: 0.28, phase: 5.2, scale: 1.15 },
+      { isSnowy: false, letter: false, rx: 12.2, rz: 10.2, yBase: 13.0, speed: -0.36, phase: 1.4, scale: 1.20 },
+    ];
+    const owls = OWL_SPECS.map((sp) => {
+      const o = createArticulatedOwl(sp.isSnowy, sp.letter);
+      o.root.scale.setScalar(sp.scale);
+      group.add(o.root);
+      return { ...o, sp };
+    });
+
+    // 10c. 26 Falling-Leaf & Leviosa-Vortex Hogwarts Letters (dt-integrated)
+    const LETTER_COUNT = 26;
+    const letters = [];
+    for (let i = 0; i < LETTER_COUNT; i++) {
+      const m = buildCurvedEnvelopeMesh(0.42, 0.27);
+      group.add(m);
+      const baseRad = 6.2 + rand() * 6.8;
+      letters.push({
+        mesh: m,
+        baseRad,
+        rad: baseRad,
+        ang: (i / LETTER_COUNT) * Math.PI * 2 + (rand() - 0.5) * 0.4,
+        y: 6.5 + rand() * 12.0,
+        fallSpeed: 0.32 + rand() * 0.24,
+        orbitSpeed: 0.14 + rand() * 0.16,
+        swayFreq: 1.15 + rand() * 0.75,
+        swayAmp: 0.52 + rand() * 0.45,
+        phase: rand() * Math.PI * 2,
+        scaleBase: 0.88 + rand() * 0.28,
+      });
+    }
+
+    // 10d. Bloom-safe warm gold stardust around the Owlery
+    const DUST_N = 140;
+    const dustPos = new Float32Array(DUST_N * 3);
+    const dustSeed = new Float32Array(DUST_N * 3);
+    const dustY = new Float32Array(DUST_N);
+    for (let i = 0; i < DUST_N; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 5.4 + rand() * 8.4;
+      const y = 6.5 + rand() * 12.0;
+      dustPos[i * 3] = Math.cos(a) * r;
+      dustPos[i * 3 + 1] = y;
+      dustPos[i * 3 + 2] = Math.sin(a) * r;
+      dustSeed[i * 3] = a;
+      dustSeed[i * 3 + 1] = r;
+      dustSeed[i * 3 + 2] = 0.55 + rand() * 0.95;
+      dustY[i] = y;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    const dustAttr = new THREE.BufferAttribute(dustPos, 3);
+    dustGeo.setAttribute('position', dustAttr);
+    dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dustSeed, 3));
+
+    const dustUniforms = {
+      uClock: uniforms.clock,
+      pixels: uniforms.pixels,
+      uBoost: { value: 0.0 },
+    };
+    const dustMat = new THREE.ShaderMaterial({
+      uniforms: dustUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed;
+        uniform float uClock;
+        uniform float pixels;
+        uniform float uBoost;
+        varying float vAlpha;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float dist = max(1.0, -mv.z);
+          float tw = 0.45 + 0.55 * sin(uClock * 2.4 * aSeed.z + aSeed.x * 5.0);
+          vAlpha = (0.20 + 0.44 * uBoost) * tw * smoothstep(85.0, 14.0, dist);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.042 + 0.028 * uBoost) * aSeed.z / dist, 1.6, 8.5);
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          vec2 q = gl_PointCoord - 0.5;
+          float m = exp(-dot(q, q) * 20.0);
+          if (m < 0.02) discard;
+          vec3 col = 1.0 - exp(-vec3(0.92, 0.70, 0.34) * 1.05);
+          gl_FragColor = vec4(col, m * vAlpha);
+        }
+      `,
+    });
+    const dustPoints = new THREE.Points(dustGeo, dustMat);
+    dustPoints.frustumCulled = false;
+    dustPoints.renderOrder = 3;
+    group.add(dustPoints);
+
+    const tmpP0 = new THREE.Vector3();
+    const tmpP1 = new THREE.Vector3();
+    let lastClock = -1;
+    let leviosaEnd = -1;
+    let leviosaBoost = 0;
+
+    function evalOwlPos(sp, t, out) {
+      const a = t * sp.speed + sp.phase;
+      out.set(
+        Math.cos(a) * sp.rx,
+        sp.yBase + Math.sin(a * 2.0 + sp.phase) * 1.4,
+        Math.sin(a) * sp.rz
+      );
+      return out;
+    }
+
+    return {
+      group,
+      isNear(camPos) {
+        const dx = camPos.x - OX;
+        const dy = camPos.y - OY;
+        const dz = camPos.z - 101.0;
+        return dx * dx + dy * dy + dz * dz < 48 * 48;
+      },
+      triggerLeviosa(clock) {
+        leviosaEnd = clock + 5.5;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled || reflecting) {
+          group.visible = false;
+          return false;
+        }
+        const dx = camPos.x - OX;
+        const dy = camPos.y - OY;
+        const dist2 = dx * dx + dy * dy;
+        if (dist2 > 165 * 165) {
+          group.visible = false;
+          return false;
+        }
+        group.visible = true;
+
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        lastClock = clock;
+
+        const levTarget = clock < leviosaEnd ? 1.0 : 0.0;
+        leviosaBoost += (levTarget - leviosaBoost) * Math.min(1.0, dt * (levTarget > leviosaBoost ? 3.2 : 1.8));
+        dustUniforms.uBoost.value = leviosaBoost;
+
+        for (const o of owls) {
+          evalOwlPos(o.sp, clock, tmpP0);
+          evalOwlPos(o.sp, clock + 0.05, tmpP1);
+          o.root.position.copy(tmpP0);
+          const vx = tmpP1.x - tmpP0.x;
+          const vy = tmpP1.y - tmpP0.y;
+          const vz = tmpP1.z - tmpP0.z;
+          const hLen = Math.hypot(vx, vz) || 1e-4;
+          const yaw = Math.atan2(vx, vz);
+          const pitch = -Math.atan2(vy, hLen);
+          const bank = o.sp.speed > 0 ? 0.22 : -0.22;
+          o.root.rotation.order = 'YXZ';
+          o.root.rotation.set(pitch, yaw, bank);
+
+          const cycle = (clock * 0.55 + o.sp.phase) % 3.2;
+          const isFlapping = cycle < 1.65;
+          const flapEnv = isFlapping ? Math.sin((cycle / 1.65) * Math.PI) : 0.0;
+          const beat = Math.sin(clock * 6.2 + o.sp.phase * 2.0);
+          const outerLag = Math.sin(clock * 6.2 + o.sp.phase * 2.0 - 0.65);
+
+          o.wingMat.uniforms.uFlapA.value = 0.05 + beat * 0.70 * flapEnv;
+          o.wingMat.uniforms.uFlapB.value = -0.08 + outerLag * 0.60 * flapEnv;
+          o.tail.rotation.x = Math.sin(clock * 2.1 + o.sp.phase) * 0.07;
+          o.head.rotation.y = Math.sin(clock * 1.1 + o.sp.phase) * 0.14;
+
+          if (o.letterPivot) {
+            o.letterPivot.rotation.x = 0.24 + 0.10 * flapEnv * (0.5 + 0.5 * beat) + Math.sin(clock * 3.1) * 0.04;
+            o.letterPivot.rotation.z = Math.sin(clock * 2.3 + o.sp.phase) * 0.06;
+          }
+        }
+
+        const Y_MIN = 6.2;
+        const Y_MAX = 18.8;
+        const Y_SPAN = Y_MAX - Y_MIN;
+        for (const l of letters) {
+          l.ang += dt * l.orbitSpeed * (1.0 + leviosaBoost * 4.2);
+          const vy = -l.fallSpeed * (1.0 - leviosaBoost) + (1.35 + l.fallSpeed * 1.2) * leviosaBoost;
+          l.y += dt * vy;
+          if (l.y < Y_MIN) l.y += Y_SPAN;
+          if (l.y > Y_MAX) l.y -= Y_SPAN;
+
+          const vortexRad = 6.2 + (l.baseRad - 6.2) * 0.55 + Math.sin(l.ang * 2.0 + l.phase) * 0.55;
+          const targetRad = l.baseRad * (1.0 - leviosaBoost) + vortexRad * leviosaBoost;
+          l.rad += (targetRad - l.rad) * Math.min(1.0, dt * 2.5);
+
+          const swayT = clock * l.swayFreq + l.phase;
+          const flutter = Math.sin(swayT) * l.swayAmp * (1.0 - leviosaBoost * 0.65);
+          const rCur = l.rad + flutter;
+
+          l.mesh.position.set(
+            Math.cos(l.ang) * rCur,
+            l.y + Math.cos(swayT * 2.0) * 0.14 * (1.0 - leviosaBoost * 0.5),
+            Math.sin(l.ang) * rCur
+          );
+
+          const edgeFade = Math.min(
+            Math.max(0.0, (l.y - Y_MIN) / 1.4),
+            Math.max(0.0, (Y_MAX - l.y) / 1.4),
+            1.0
+          );
+          const s = l.scaleBase * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
+          l.mesh.scale.setScalar(s);
+
+          const tangentYaw = -l.ang;
+          const fallBank = Math.cos(swayT) * 0.55;
+          const vortexPitch = -0.34 * leviosaBoost + Math.sin(swayT) * 0.22 * (1.0 - leviosaBoost * 0.6);
+          const vortexRoll = fallBank * (1.0 - leviosaBoost * 0.55) + 0.38 * leviosaBoost;
+          l.mesh.rotation.order = 'YXZ';
+          l.mesh.rotation.set(vortexPitch, tangentYaw + Math.sin(swayT * 0.7) * 0.35 * (1.0 - leviosaBoost * 0.5), vortexRoll);
+        }
+
+        for (let i = 0; i < DUST_N; i++) {
+          dustSeed[i * 3] += dt * (0.14 + leviosaBoost * 0.95) * dustSeed[i * 3 + 2];
+          const ang = dustSeed[i * 3];
+          const r = dustSeed[i * 3 + 1] - leviosaBoost * 1.1;
+          dustY[i] += dt * (0.22 + leviosaBoost * 1.9) * dustSeed[i * 3 + 2];
+          if (dustY[i] > Y_MAX) dustY[i] -= Y_SPAN;
+          dustPos[i * 3] = Math.cos(ang) * r;
+          dustPos[i * 3 + 1] = dustY[i];
+          dustPos[i * 3 + 2] = Math.sin(ang) * r;
+        }
+        dustAttr.needsUpdate = true;
+
+        return this.isNear(camPos);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Secrets Registry, Persistence & UI Controller
   // ---------------------------------------------------------------------------
   const SECRETS = [
@@ -4625,6 +5586,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'fireflies', name: '林边小屋 · 森林萤火虫', place: 14 },
     { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
     { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
+    { id: 'owlery', name: '猫头鹰棚 · 海德薇与火漆信', place: 15 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -4734,6 +5696,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const fireflies = createForestHutFirefliesEasterEgg(THREE, scene, uniforms);
       const libraryBooks = createLibraryFlyingBooksEasterEgg(THREE, scene, uniforms);
       const marauder = createMaraudersMapFootprintsEasterEgg(THREE, scene, chunks, uniforms);
+      const owlery = createOwleryEasterEgg(THREE, scene, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -4744,6 +5707,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           if (libraryBooks.isInside(camPos)) {
             libraryBooks.triggerLeviosa(clock);
             window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 图书馆的魔法书随咒语翩翩起舞！');
+            return true;
+          }
+          if (owlery.isNear(camPos)) {
+            owlery.triggerLeviosa(clock);
+            notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 猫头鹰棚的霍格沃茨录取信随咒语旋舞升空！');
             return true;
           }
           return false;
@@ -4774,6 +5743,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atHut = fireflies.update(clock, camPos, reflecting, enabled);
           const inLibrary = libraryBooks.update(clock, camPos, reflecting, enabled);
           const atWestWing = marauder.update(clock, camPos, reflecting, enabled);
+          const atOwlery = owlery.update(clock, camPos, reflecting, enabled);
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -4785,6 +5755,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             if (atHut) notifyDiscovery('fireflies', '林边小屋 · 森林萤火虫', onAllSecretsFound);
             if (inLibrary) notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
             if (atWestWing) notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
+            if (atOwlery) notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
           }
         },
       };
