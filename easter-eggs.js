@@ -2420,7 +2420,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       if (lumosOn) {
         startGesture('lumos', 0.82, [0.68, 0.90, 1.0]);
         notifyDiscovery('lumos', '荧光闪烁 · 魔杖照明');
-        window.__HOGWARTS_UI__?.toast('✦ Lumos · 荧光闪烁');
+        if (!spellHooks?.onLumos?.(lastClock, lastCamPos)) {
+          window.__HOGWARTS_UI__?.toast('✦ Lumos · 荧光闪烁');
+        }
       } else {
         startGesture('nox', 0.42, [0.55, 0.72, 0.95]);
         window.__HOGWARTS_UI__?.toast('Nox · 魔杖微光已熄灭');
@@ -5576,6 +5578,1138 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   }
 
   // ---------------------------------------------------------------------------
+  // 11. 湖畔船屋 → 地下港口 · 一年级新生提灯小船 (海格 1.56x 领航大船 + 4 艘四学院新生小船 + 密封实木甲板 + 通透黄铜鸟笼 + 贴水夜雾 + 4 座迎宾火盆 + L 键银金扩散波纹)
+  //     Boathouse overlook: (276, 141, 36) looking toward Boathouse (222, 101, z=0 water surface)
+  // ---------------------------------------------------------------------------
+  function createBoathouseLanternBoatsEasterEgg(THREE, scene, uniforms) {
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_BoathouseBoats';
+    // Anchor on Black Lake surface z = 0.0; local Y-UP maps to world Z-UP via rotation.x = +PI/2
+    // Local (x, y, z) -> World (ANCHOR_X + x, ANCHOR_Y - z, y)
+    const ANCHOR_X = 248.0;
+    const ANCHOR_Y = 108.0;
+    group.position.set(ANCHOR_X, ANCHOR_Y, 0.0);
+    group.rotation.x = Math.PI * 0.5;
+    scene.add(group);
+
+    const rand = mulberry32(19910902);
+    const MOON_DIR = new THREE.Vector3(-0.34, 0.55, 0.76).normalize(); // Z-UP moonlight
+
+    // Geometry helpers using ONLY game.js exported THREE classes (BufferGeometry, BufferAttribute, etc.)
+    function buildBoxGeo(w, h, d) {
+      const hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
+      const faces = [
+        { n: [1, 0, 0], c: [[hw, -hh, hd], [hw, -hh, -hd], [hw, hh, -hd], [hw, hh, hd]] },
+        { n: [-1, 0, 0], c: [[-hw, -hh, -hd], [-hw, -hh, hd], [-hw, hh, hd], [-hw, hh, -hd]] },
+        { n: [0, 1, 0], c: [[-hw, hh, hd], [hw, hh, hd], [hw, hh, -hd], [-hw, hh, -hd]] },
+        { n: [0, -1, 0], c: [[-hw, -hh, -hd], [hw, -hh, -hd], [hw, -hh, hd], [-hw, -hh, hd]] },
+        { n: [0, 0, 1], c: [[-hw, -hh, hd], [hw, -hh, hd], [hw, hh, hd], [-hw, hh, hd]] },
+        { n: [0, 0, -1], c: [[hw, -hh, -hd], [-hw, -hh, -hd], [-hw, hh, -hd], [hw, hh, -hd]] },
+      ];
+      const pos = [], nor = [], uv = [], idx = [];
+      let base = 0;
+      for (const f of faces) {
+        for (let k = 0; k < 4; k++) {
+          pos.push(...f.c[k]);
+          nor.push(...f.n);
+        }
+        uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        base += 4;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    function buildTorusArcGeo(R, r, tubSegs, radSegs, arc) {
+      const aMax = arc === undefined ? Math.PI * 2 : arc;
+      const pos = [], idx = [];
+      for (let j = 0; j <= tubSegs; j++) {
+        const v = (j / tubSegs) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        for (let i = 0; i <= radSegs; i++) {
+          const u = (i / radSegs) * aMax;
+          const cu = Math.cos(u), su = Math.sin(u);
+          pos.push((R + r * cv) * cu, (R + r * cv) * su, r * sv);
+        }
+      }
+      for (let j = 0; j < tubSegs; j++) {
+        for (let i = 0; i < radSegs; i++) {
+          const a = j * (radSegs + 1) + i;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function evalCR(pts, t, out) {
+      const n = pts.length - 1;
+      const f = Math.max(0, Math.min(n - 1e-6, t * n));
+      const i = Math.floor(f);
+      const u = f - i;
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[Math.min(n, i + 1)];
+      const p3 = pts[Math.min(n, i + 2)];
+      const u2 = u * u, u3 = u2 * u;
+      out.set(
+        0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+        0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3),
+        0.5 * ((2 * p1.z) + (-p0.z + p2.z) * u + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u3)
+      );
+      return out;
+    }
+
+    function buildTubeGeo(points, radius, segs, radSegs) {
+      const pos = [], idx = [];
+      const c = new THREE.Vector3(), cN = new THREE.Vector3(), T = new THREE.Vector3();
+      const up = new THREE.Vector3(0, 1, 0), alt = new THREE.Vector3(1, 0, 0);
+      const B = new THREE.Vector3(), N = new THREE.Vector3();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        evalCR(points, t, c);
+        if (i === segs) {
+          evalCR(points, Math.max(0, t - 0.02), cN);
+          T.subVectors(c, cN);
+        } else {
+          evalCR(points, Math.min(1, t + 0.02), cN);
+          T.subVectors(cN, c);
+        }
+        if (T.lengthSq() < 1e-10) T.set(0, 1, 0); else T.normalize();
+        const ref = Math.abs(T.dot(up)) > 0.92 ? alt : up;
+        B.crossVectors(T, ref);
+        if (B.lengthSq() < 1e-10) B.set(1, 0, 0); else B.normalize();
+        N.crossVectors(B, T).normalize();
+        for (let j = 0; j <= radSegs; j++) {
+          const a = (j / radSegs) * Math.PI * 2;
+          const ca = Math.cos(a) * radius, sa = Math.sin(a) * radius;
+          pos.push(
+            c.x + ca * B.x + sa * N.x,
+            c.y + ca * B.y + sa * N.y,
+            c.z + ca * B.z + sa * N.z
+          );
+        }
+      }
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = i * (radSegs + 1) + j;
+          const b = a + radSegs + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Self-lit moonlit + warm cabin-glow shaders (no Three.js lights required, Bloom-safe!)
+    function makeLitPropMat(hex, emissiveBoost) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uCol: { value: new THREE.Color(hex) },
+          uMoonDir: { value: MOON_DIR },
+          uEm: { value: emissiveBoost || 0.16 },
+        },
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+        fragmentShader: `
+          uniform vec3 uCol; uniform vec3 uMoonDir; uniform float uEm;
+          varying vec3 vN; varying vec3 vW;
+          void main() {
+            vec3 N = normalize(vN);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float hemi = N.z * 0.5 + 0.5;
+            vec3 col = uCol * (0.42 + 0.42 * ndl + 0.22 * hemi + uEm) + vec3(0.18, 0.12, 0.05) * uCol;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+          }
+        `,
+      });
+    }
+
+    function makeLitMapMat(tex, tintHex, emBoost) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uMap: { value: tex },
+          uTint: { value: new THREE.Color(tintHex || 0xffffff) },
+          uMoonDir: { value: MOON_DIR },
+          uEm: { value: emBoost || 0.28 },
+        },
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform sampler2D uMap; uniform vec3 uTint; uniform vec3 uMoonDir; uniform float uEm;
+          varying vec2 vUv; varying vec3 vN;
+          void main() {
+            vec3 base = texture2D(uMap, vUv).rgb * uTint;
+            float ndl = abs(dot(normalize(vN), uMoonDir));
+            vec3 col = base * (0.50 + 0.36 * ndl + uEm);
+            gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+          }
+        `,
+      });
+    }
+
+    function makeWoodMat(tintHex) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uTint: { value: new THREE.Color(tintHex) },
+          uMoonDir: { value: MOON_DIR },
+          uLanternInt: { value: 0.55 },
+        },
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec3 vN; varying vec3 vL; varying vec3 vW; void main(){ vL=position; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+        fragmentShader: `
+          uniform vec3 uTint; uniform vec3 uMoonDir; uniform float uLanternInt;
+          varying vec3 vN; varying vec3 vL; varying vec3 vW;
+          void main() {
+            float plank = smoothstep(0.0, 0.14, abs(fract(vL.y * 8.5) - 0.5));
+            float grain = sin(vL.z * 26.0 + sin(vL.x * 14.0) * 1.5) * 0.06;
+            vec3 wood = uTint * (0.78 + 0.22 * plank + grain);
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.6);
+            vec3 localLantern = vec3(0.0, 1.32, 1.72);
+            float lDist = length(localLantern - vL);
+            float lAtten = 1.0 / (1.0 + lDist * lDist * 0.52);
+            vec3 warmLit = vec3(1.0, 0.70, 0.30) * lAtten * uLanternInt * 1.65;
+            vec3 col = wood * (0.44 + 0.42 * ndl) + wood * warmLit + vec3(0.42, 0.58, 0.80) * rim * 0.20;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+          }
+        `,
+      });
+    }
+
+    const ironMat = makeLitPropMat(0x232730, 0.08);
+    const brassMat = makeLitPropMat(0xb88b3a, 0.22);
+    const darkBrassMat = makeLitPropMat(0x886730, 0.16);
+    const pewterMat = makeLitPropMat(0x464d5c, 0.14);
+    const leatherDarkMat = makeLitPropMat(0x2a180f, 0.08);
+    const parchmentTagMat = makeLitPropMat(0xf0dfc0, 0.25);
+    const hatFeltMat = makeLitPropMat(0x242836, 0.10);
+    const ropeMat = makeLitPropMat(0xa68256, 0.15);
+    const barrelWoodMat = makeLitPropMat(0x624026, 0.14);
+    const owlEyeMat = makeLitPropMat(0xf4b22c, 0.55);
+
+    // Shared prop geometries
+    const trunkStrapGeo = buildBoxGeo(0.05, 0.354, 0.394);
+    const trunkClaspGeo = buildBoxGeo(0.062, 0.068, 0.028);
+    const trunkTagGeo = buildBoxGeo(0.14, 0.08, 0.012);
+    const cageBaseGeo = new THREE.CylinderGeometry(0.175, 0.185, 0.042, 14);
+    const cageRingGeo = buildTorusArcGeo(0.17, 0.006, 5, 18);
+    const cageBarGeo = new THREE.CylinderGeometry(0.0048, 0.0048, 0.38, 5);
+    const cageArchGeo = buildTorusArcGeo(0.17, 0.0048, 5, 16, Math.PI);
+    const cageCapGeo = new THREE.CylinderGeometry(0.024, 0.032, 0.018, 8);
+    const cageFinialGeo = buildTorusArcGeo(0.028, 0.006, 5, 10);
+    const cagePerchGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.32, 5);
+    const hatBrimGeo = new THREE.CylinderGeometry(0.26, 0.27, 0.018, 16);
+    const hatCrownGeo = new THREE.CylinderGeometry(0.008, 0.145, 0.38, 14);
+    const hatBandGeo = buildTorusArcGeo(0.138, 0.016, 5, 16);
+    const cauldronRimGeo = buildTorusArcGeo(0.132, 0.018, 6, 14);
+    const barrelGeo = new THREE.CylinderGeometry(0.21, 0.19, 0.50, 12);
+    const barrelHoopGeo = buildTorusArcGeo(0.205, 0.012, 5, 14);
+    const bowRingGeo = buildTorusArcGeo(0.058, 0.012, 5, 12);
+    const ropeCoilGeo = buildTorusArcGeo(0.16, 0.042, 6, 14);
+    const lanHookRingGeo = buildTorusArcGeo(0.028, 0.007, 5, 10);
+    const lanCapGeo = new THREE.CylinderGeometry(0.012, 0.118, 0.095, 6);
+    const lanBaseGeo = new THREE.CylinderGeometry(0.096, 0.078, 0.045, 6);
+    const lanRibGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.21, 5);
+    const lanGlassGeo = new THREE.CylinderGeometry(0.084, 0.074, 0.195, 6);
+
+    function buildHogwartsTrunk(leatherHex, w, h, d) {
+      const g = new THREE.Object3D();
+      const body = new THREE.Mesh(buildBoxGeo(w, h, d), makeLitPropMat(leatherHex, 0.18));
+      body.position.y = h * 0.5;
+      g.add(body);
+      const sxScale = w / 0.62, syScale = h / 0.34, szScale = d / 0.38;
+      for (const sx of [-w * 0.30, w * 0.30]) {
+        const strap = new THREE.Mesh(trunkStrapGeo, leatherDarkMat);
+        strap.scale.set(1, syScale, szScale);
+        strap.position.set(sx, h * 0.5, 0);
+        g.add(strap);
+        const clasp = new THREE.Mesh(trunkClaspGeo, brassMat);
+        clasp.position.set(sx, h * 0.72, d * 0.5 + 0.008);
+        g.add(clasp);
+      }
+      const tag = new THREE.Mesh(trunkTagGeo, parchmentTagMat);
+      tag.position.set(w * 0.05, h + 0.006, 0.02);
+      tag.rotation.y = 0.22;
+      g.add(tag);
+      return g;
+    }
+
+    function buildHouseScarf(primaryHex, stripeHex) {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 32;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = primaryHex;
+      ctx.fillRect(0, 0, 128, 32);
+      ctx.fillStyle = stripeHex;
+      for (let x = 6; x < 128; x += 22) ctx.fillRect(x, 0, 8, 32);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      const mat = makeLitMapMat(tex, 0xffffff, 0.32);
+
+      const g = new THREE.Object3D();
+      const topStrip = new THREE.Mesh(buildBoxGeo(0.24, 0.035, 0.22), mat);
+      topStrip.position.set(0, 0.02, 0);
+      g.add(topStrip);
+      const outerTail = new THREE.Mesh(buildBoxGeo(0.032, 0.44, 0.20), mat);
+      outerTail.position.set(0.125, -0.20, 0);
+      outerTail.rotation.z = 0.14;
+      g.add(outerTail);
+      const innerTail = new THREE.Mesh(buildBoxGeo(0.032, 0.22, 0.18), mat);
+      innerTail.position.set(-0.11, -0.09, 0);
+      innerTail.rotation.z = -0.10;
+      g.add(innerTail);
+      return g;
+    }
+
+    function buildWizardHat() {
+      const g = new THREE.Object3D();
+      g.add(new THREE.Mesh(hatBrimGeo, hatFeltMat));
+      const crown = new THREE.Mesh(hatCrownGeo, hatFeltMat);
+      crown.position.set(0, 0.19, 0);
+      crown.rotation.z = 0.16;
+      g.add(crown);
+      const band = new THREE.Mesh(hatBandGeo, brassMat);
+      band.rotation.x = Math.PI * 0.5;
+      band.position.y = 0.032;
+      g.add(band);
+      return g;
+    }
+
+    function buildOwlCage(hasWhiteOwl) {
+      const g = new THREE.Object3D();
+      const base = new THREE.Mesh(cageBaseGeo, darkBrassMat);
+      base.position.y = 0.021;
+      g.add(base);
+      for (const ry of [0.22, 0.40]) {
+        const ring = new THREE.Mesh(cageRingGeo, darkBrassMat);
+        ring.rotation.x = Math.PI * 0.5;
+        ring.position.y = ry;
+        g.add(ring);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const bar = new THREE.Mesh(cageBarGeo, darkBrassMat);
+        bar.position.set(Math.cos(a) * 0.17, 0.21, Math.sin(a) * 0.17);
+        g.add(bar);
+      }
+      for (let i = 0; i < 4; i++) {
+        const arch = new THREE.Mesh(cageArchGeo, darkBrassMat);
+        arch.position.y = 0.40;
+        arch.rotation.y = (i / 4) * Math.PI;
+        g.add(arch);
+      }
+      const cap = new THREE.Mesh(cageCapGeo, darkBrassMat);
+      cap.position.y = 0.57;
+      g.add(cap);
+      const finial = new THREE.Mesh(cageFinialGeo, darkBrassMat);
+      finial.position.y = 0.605;
+      g.add(finial);
+      const perch = new THREE.Mesh(cagePerchGeo, barrelWoodMat);
+      perch.rotation.z = Math.PI * 0.5;
+      perch.position.y = 0.12;
+      g.add(perch);
+
+      const owlMat = makeLitPropMat(hasWhiteOwl ? 0xeef2f8 : 0x8b6748, hasWhiteOwl ? 0.30 : 0.16);
+      const oBody = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), owlMat);
+      oBody.scale.set(0.88, 1.32, 0.92);
+      oBody.position.y = 0.20;
+      g.add(oBody);
+      const oHead = new THREE.Mesh(new THREE.SphereGeometry(0.054, 10, 8), owlMat);
+      oHead.position.y = 0.305;
+      g.add(oHead);
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), owlEyeMat);
+        eye.position.set(sx * 0.022, 0.312, 0.044);
+        g.add(eye);
+      }
+      return g;
+    }
+
+    function buildPewterCauldron() {
+      const g = new THREE.Object3D();
+      const pot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), pewterMat);
+      pot.scale.set(1.0, 0.86, 1.0);
+      pot.position.y = 0.14;
+      g.add(pot);
+      const rim = new THREE.Mesh(cauldronRimGeo, pewterMat);
+      rim.rotation.x = Math.PI * 0.5;
+      rim.position.y = 0.255;
+      g.add(rim);
+      return g;
+    }
+
+    function buildSpellbookStack() {
+      const g = new THREE.Object3D();
+      const cols = [0x8c2326, 0x1e563a, 0x223d6e, 0x7c5620];
+      const bookGeo = buildBoxGeo(0.28, 0.058, 0.20);
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Mesh(bookGeo, makeLitPropMat(cols[i], 0.16));
+        b.position.set(0, 0.03 + i * 0.059, 0);
+        b.rotation.y = (i - 1.5) * 0.16;
+        g.add(b);
+      }
+      return g;
+    }
+
+    function buildHagridBarrel() {
+      const g = new THREE.Object3D();
+      const barrel = new THREE.Mesh(barrelGeo, barrelWoodMat);
+      barrel.position.y = 0.25;
+      g.add(barrel);
+      for (const y of [0.11, 0.39]) {
+        const hoop = new THREE.Mesh(barrelHoopGeo, ironMat);
+        hoop.rotation.x = Math.PI * 0.5;
+        hoop.position.y = y;
+        g.add(hoop);
+      }
+      return g;
+    }
+
+    function buildPennantFlag(primaryHex, trimHex, letter, mastH, flagW, flagH) {
+      const g = new THREE.Object3D();
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, mastH, 6), barrelWoodMat);
+      mast.position.y = mastH * 0.5;
+      g.add(mast);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.040, 8, 6), brassMat);
+      finial.position.y = mastH + 0.015;
+      g.add(finial);
+
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = primaryHex;
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = trimHex;
+      ctx.fillRect(0, 0, 256, 16);
+      ctx.fillRect(0, 112, 256, 16);
+      ctx.fillRect(0, 0, 12, 128);
+      ctx.font = 'bold 62px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(letter, 92, 66);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+
+      const flagGeo = new THREE.PlaneGeometry(flagW, flagH, 8, 2);
+      const pos = flagGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const u = (x + flagW * 0.5) / flagW;
+        pos.setY(i, pos.getY(i) * (1.0 - u * 0.56));
+        pos.setX(i, x + flagW * 0.5);
+      }
+      flagGeo.computeVertexNormals();
+      const flag = new THREE.Mesh(flagGeo, makeLitMapMat(tex, 0xffffff, 0.34));
+      flag.position.set(0, mastH - flagH * 0.58, 0);
+      flag.rotation.y = Math.PI * 0.5;
+      g.add(flag);
+      return { group: g, flag };
+    }
+
+    // Boat hull + watertight deck + gunwales + lantern post
+    function evalBoatHalfBeam(tz) {
+      const bowTaper = Math.sin(Math.pow(tz, 0.82) * Math.PI);
+      return 0.66 * Math.pow(Math.max(0.0001, bowTaper), 0.72);
+    }
+
+    function buildBoatHullGeo() {
+      const segZ = 20, segU = 12;
+      const pos = [], idx = [];
+      const halfLen = 1.72;
+      for (let j = 0; j <= segZ; j++) {
+        const tz = j / segZ;
+        const z = (tz - 0.5) * 2.0 * halfLen;
+        const halfBeam = evalBoatHalfBeam(tz);
+        const sheer = 0.58 + 0.24 * Math.pow(Math.abs(tz - 0.48) * 2.0, 2.2);
+        const keelY = -0.08 + 0.22 * Math.pow(Math.abs(tz - 0.5) * 2.0, 2.4);
+        for (let i = 0; i <= segU; i++) {
+          const u = (i / segU) * 2.0 - 1.0;
+          const au = Math.abs(u);
+          pos.push(
+            Math.sign(u) * halfBeam * Math.sin(au * Math.PI * 0.52),
+            keelY + (sheer - keelY) * Math.pow(au, 1.55),
+            z
+          );
+        }
+      }
+      for (let j = 0; j < segZ; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * (segU + 1) + i;
+          const b = a + segU + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildWatertightDeckGeo() {
+      const segZ = 18, segX = 6;
+      const pos = [], idx = [];
+      const halfLen = 1.66;
+      const deckY = 0.16;
+      for (let j = 0; j <= segZ; j++) {
+        const tz = j / segZ;
+        const z = (tz - 0.5) * 2.0 * halfLen;
+        const sheer = 0.58 + 0.24 * Math.pow(Math.abs(tz - 0.48) * 2.0, 2.2);
+        const keelY = -0.08 + 0.22 * Math.pow(Math.abs(tz - 0.5) * 2.0, 2.4);
+        const tH = Math.max(0.0, Math.min(0.95, (deckY - keelY) / Math.max(0.05, sheer - keelY)));
+        const au = Math.pow(tH, 1.0 / 1.55);
+        const halfW = evalBoatHalfBeam(tz) * Math.sin(au * Math.PI * 0.52) * 0.985;
+        for (let i = 0; i <= segX; i++) {
+          const u = (i / segX) * 2.0 - 1.0;
+          pos.push(u * halfW, deckY + (1.0 - u * u) * 0.012, z);
+        }
+      }
+      for (let j = 0; j < segZ; j++) {
+        for (let i = 0; i < segX; i++) {
+          const a = j * (segX + 1) + i;
+          const b = a + segX + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildGunwaleGeo(sideSign) {
+      const pts = [];
+      const halfLen = 1.72;
+      for (let j = 0; j <= 12; j++) {
+        const tz = j / 12;
+        const z = (tz - 0.5) * 2.0 * halfLen;
+        const halfBeam = evalBoatHalfBeam(tz);
+        const sheer = 0.58 + 0.24 * Math.pow(Math.abs(tz - 0.48) * 2.0, 2.2);
+        pts.push(new THREE.Vector3(sideSign * halfBeam * Math.sin(Math.PI * 0.52), sheer, z));
+      }
+      return buildTubeGeo(pts, 0.038, 20, 6);
+    }
+
+    const boatHullGeo = buildBoatHullGeo();
+    const watertightDeckGeo = buildWatertightDeckGeo();
+    const gunwaleLGeo = buildGunwaleGeo(-1);
+    const gunwaleRGeo = buildGunwaleGeo(1);
+    const lanternPostGeo = buildTubeGeo([
+      new THREE.Vector3(0, 0.50, 1.48),
+      new THREE.Vector3(0, 1.18, 1.56),
+      new THREE.Vector3(0, 1.58, 1.66),
+      new THREE.Vector3(0, 1.60, 1.82),
+      new THREE.Vector3(0, 1.50, 1.88),
+    ], 0.024, 16, 6);
+
+    const wakeGeo = new THREE.PlaneGeometry(4.2, 6.8, 1, 1);
+    wakeGeo.rotateX(-Math.PI * 0.5);
+
+    const HOUSE_SPECS = [
+      { primary: '#a61c20', trim: '#f2c444', letter: 'G', wakeHex: 0xe87038 },
+      { primary: '#187242', trim: '#dce4ee', letter: 'S', wakeHex: 0x38c878 },
+      { primary: '#1e4ea8', trim: '#dfa056', letter: 'R', wakeHex: 0x4c8ef2 },
+      { primary: '#e6b224', trim: '#1d1f26', letter: 'H', wakeHex: 0xf0c240 },
+    ];
+
+    function createLanternBoat(index, isHagridLead) {
+      const root = new THREE.Object3D();
+      const hullMat = makeWoodMat(isHagridLead ? 0x52341e : 0x624228);
+      const seatMat = makeWoodMat(isHagridLead ? 0x6a4528 : 0x7a5334);
+
+      root.add(new THREE.Mesh(boatHullGeo, hullMat));
+      root.add(new THREE.Mesh(watertightDeckGeo, seatMat));
+      root.add(new THREE.Mesh(gunwaleLGeo, seatMat));
+      root.add(new THREE.Mesh(gunwaleRGeo, seatMat));
+
+      const benchSpecs = [
+        { z: 0.72, w: 0.80 },
+        { z: -0.02, w: 1.02 },
+        { z: -0.78, w: 0.78 },
+      ];
+      for (const bs of benchSpecs) {
+        const bench = new THREE.Mesh(buildBoxGeo(bs.w, 0.055, 0.30), seatMat);
+        bench.position.set(0, 0.39, bs.z);
+        root.add(bench);
+      }
+
+      const bowRing = new THREE.Mesh(bowRingGeo, brassMat);
+      bowRing.position.set(0, 0.65, 1.72);
+      root.add(bowRing);
+
+      let sternFlag = null;
+      if (isHagridLead) {
+        const barrel1 = buildHagridBarrel();
+        barrel1.position.set(-0.24, 0.17, -0.45);
+        root.add(barrel1);
+
+        const barrel2 = buildHagridBarrel();
+        barrel2.scale.setScalar(0.86);
+        barrel2.position.set(0.22, 0.17, -0.52);
+        root.add(barrel2);
+
+        const bigTrunk = buildHogwartsTrunk(0x5c2e1c, 0.76, 0.38, 0.44);
+        bigTrunk.position.set(0.0, 0.17, 0.28);
+        bigTrunk.rotation.y = 0.08;
+        root.add(bigTrunk);
+
+        const topBag = buildHogwartsTrunk(0x3a2618, 0.44, 0.24, 0.30);
+        topBag.position.set(-0.08, 0.55, 0.26);
+        topBag.rotation.y = -0.22;
+        root.add(topBag);
+
+        const rope = new THREE.Mesh(ropeCoilGeo, ropeMat);
+        rope.rotation.x = Math.PI * 0.5;
+        rope.position.set(0.18, 0.45, 0.74);
+        root.add(rope);
+
+        const pen = buildPennantFlag('#7e1418', '#f2cc68', 'H', 1.95, 1.15, 0.56);
+        pen.group.position.set(0, 0.42, -1.48);
+        root.add(pen.group);
+        sternFlag = pen.flag;
+      } else {
+        const hs = HOUSE_SPECS[(index - 1) % 4];
+        const mirror = index % 2 === 0 ? 1 : -1;
+
+        const hPen = buildPennantFlag(hs.primary, hs.trim, hs.letter, 1.32, 0.82, 0.40);
+        hPen.group.position.set(0, 0.40, -1.42);
+        root.add(hPen.group);
+        sternFlag = hPen.flag;
+
+        const scarf = buildHouseScarf(hs.primary, hs.trim);
+        scarf.position.set(mirror * 0.62, 0.59, 0.14);
+        if (mirror < 0) scarf.rotation.y = Math.PI;
+        root.add(scarf);
+
+        const cage = buildOwlCage(index % 2 === 1);
+        cage.position.set(mirror * 0.16, 0.42, -0.02);
+        root.add(cage);
+
+        const trunkBot = buildHogwartsTrunk(index % 2 === 0 ? 0x6b2c20 : 0x4b301c, 0.62, 0.32, 0.36);
+        trunkBot.position.set(mirror * -0.06, 0.17, -0.44);
+        trunkBot.rotation.y = mirror * 0.10;
+        root.add(trunkBot);
+
+        const trunkTop = buildHogwartsTrunk(hs.primary, 0.44, 0.22, 0.26);
+        trunkTop.position.set(mirror * -0.03, 0.49, -0.46);
+        trunkTop.rotation.y = -mirror * 0.18;
+        root.add(trunkTop);
+
+        const hat = buildWizardHat();
+        hat.position.set(mirror * -0.14, 0.42, 0.72);
+        hat.rotation.y = index * 1.1;
+        root.add(hat);
+
+        const cauldron = buildPewterCauldron();
+        cauldron.position.set(mirror * 0.20, 0.42, 0.70);
+        root.add(cauldron);
+
+        const books = buildSpellbookStack();
+        books.position.set(mirror * 0.16, 0.42, -0.78);
+        root.add(books);
+      }
+
+      root.add(new THREE.Mesh(lanternPostGeo, ironMat));
+
+      const lanternPivot = new THREE.Object3D();
+      lanternPivot.position.set(0, 1.49, 1.88);
+      const lanternBody = new THREE.Object3D();
+      lanternBody.scale.setScalar(isHagridLead ? 1.42 : 1.04);
+
+      const hookRing = new THREE.Mesh(lanHookRingGeo, brassMat);
+      hookRing.position.y = -0.025;
+      lanternBody.add(hookRing);
+      const cap = new THREE.Mesh(lanCapGeo, brassMat);
+      cap.position.y = -0.085;
+      lanternBody.add(cap);
+      const basePlate = new THREE.Mesh(lanBaseGeo, brassMat);
+      basePlate.position.y = -0.325;
+      lanternBody.add(basePlate);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const rib = new THREE.Mesh(lanRibGeo, brassMat);
+        rib.position.set(Math.cos(a) * 0.092, -0.215, Math.sin(a) * 0.092);
+        lanternBody.add(rib);
+      }
+
+      const lanternUniforms = {
+        uInt: { value: isHagridLead ? 0.85 : 0.65 },
+        uClock: uniforms.clock,
+        pixels: uniforms.pixels,
+        uSeed: { value: index * 1.73 },
+      };
+      const glassMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        vertexShader: `varying vec3 vL; void main(){ vL=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uInt; uniform float uClock; uniform float uSeed;
+          varying vec3 vL;
+          void main() {
+            float fl = 0.90 + 0.10 * sin(uClock * 5.2 + uSeed) * cos(uClock * 8.7 + uSeed * 2.1);
+            float core = exp(-dot(vL.xz, vL.xz) * 140.0) * exp(-vL.y * vL.y * 160.0);
+            vec3 col = mix(vec3(0.94, 0.56, 0.16), vec3(1.16, 0.90, 0.46), 0.35 + 0.65 * core) * uInt * fl;
+            col = 1.0 - exp(-col * 1.12);
+            gl_FragColor = vec4(col, 0.92);
+          }
+        `,
+      });
+      const glass = new THREE.Mesh(lanGlassGeo, glassMat);
+      glass.position.y = -0.215;
+      lanternBody.add(glass);
+
+      const haloMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            mv.xy += position.xy;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uInt; uniform float uClock; uniform float uSeed;
+          varying vec2 vUv;
+          void main() {
+            float r = length(vUv - 0.5) * 2.0;
+            float g = exp(-r * r * 5.4);
+            if (g < 0.015) discard;
+            float fl = 0.92 + 0.08 * sin(uClock * 5.2 + uSeed);
+            vec3 col = 1.0 - exp(-vec3(1.0, 0.68, 0.26) * g * uInt * fl * 1.08);
+            gl_FragColor = vec4(col, g * 0.56 * uInt);
+          }
+        `,
+      });
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.75), haloMat);
+      halo.position.y = -0.215;
+      halo.renderOrder = 4;
+      lanternBody.add(halo);
+
+      // Rising warm-gold magic embers
+      const EMBER_N = 12;
+      const ePos = new Float32Array(EMBER_N * 3);
+      const eSeed = new Float32Array(EMBER_N * 3);
+      for (let k = 0; k < EMBER_N; k++) {
+        eSeed[k * 3] = rand() * Math.PI * 2;
+        eSeed[k * 3 + 1] = 0.5 + rand() * 0.8;
+        eSeed[k * 3 + 2] = rand();
+      }
+      const eGeo = new THREE.BufferGeometry();
+      eGeo.setAttribute('position', new THREE.BufferAttribute(ePos, 3));
+      eGeo.setAttribute('aSeed', new THREE.BufferAttribute(eSeed, 3));
+      const eMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aSeed;
+          uniform float uClock; uniform float pixels; uniform float uInt;
+          varying float vA;
+          void main() {
+            float life = fract(uClock * 0.42 * aSeed.y + aSeed.z);
+            vec3 p = vec3(
+              cos(aSeed.x + life * 4.5) * (0.06 + life * 0.24),
+              -0.12 + life * 1.25,
+              sin(aSeed.x + life * 4.5) * (0.06 + life * 0.24)
+            );
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            float d = max(1.0, -mv.z);
+            vA = sin(life * 3.14159) * smoothstep(0.55, 1.15, uInt) * 0.72 * smoothstep(95.0, 12.0, d);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp(projectionMatrix[1][1] * pixels * 0.032 * (1.0 - life * 0.5) / d, 1.4, 6.0);
+          }
+        `,
+        fragmentShader: `
+          varying float vA;
+          void main() {
+            float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 20.0);
+            if (m < 0.02 || vA < 0.01) discard;
+            gl_FragColor = vec4(vec3(0.95, 0.72, 0.32), m * vA);
+          }
+        `,
+      });
+      const embers = new THREE.Points(eGeo, eMat);
+      embers.frustumCulled = false;
+      lanternBody.add(embers);
+
+      lanternPivot.add(lanternBody);
+      root.add(lanternPivot);
+
+      // V-shaped Kelvin wake with house-tinted shimmer on Lumos
+      const wakeColHex = isHagridLead ? 0xf6c656 : HOUSE_SPECS[(index - 1) % 4].wakeHex;
+      const wakeUniforms = {
+        uClock: uniforms.clock,
+        uInt: { value: 0.55 },
+        uSeed: { value: index * 2.1 },
+        uMagicCol: { value: new THREE.Color(wakeColHex) },
+      };
+      const wakeMat = new THREE.ShaderMaterial({
+        uniforms: wakeUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uClock; uniform float uInt; uniform float uSeed; uniform vec3 uMagicCol;
+          varying vec2 vUv;
+          void main() {
+            float back = 1.0 - vUv.y;
+            float x = abs(vUv.x - 0.5) * 2.0;
+            float armX = 0.07 + back * 0.68;
+            float vArm = exp(-pow((x - armX) * 9.5, 2.0)) * smoothstep(0.0, 0.14, back) * smoothstep(1.0, 0.25, back);
+            float ripple = 0.55 + 0.45 * sin(back * 26.0 - uClock * 5.0 + uSeed);
+            float centerWash = exp(-x * x * 18.0) * exp(-back * 3.2) * 0.46;
+            float a = (vArm * ripple + centerWash) * (0.28 + 0.20 * clamp(uInt - 0.50, 0.0, 1.0));
+            if (a < 0.01) discard;
+            vec3 col = mix(vec3(0.45, 0.64, 0.88), uMagicCol, clamp((uInt - 0.55) * 1.35, 0.0, 0.90));
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+      const wake = new THREE.Mesh(wakeGeo, wakeMat);
+      wake.position.set(0, 0.18, -3.55);
+      wake.renderOrder = 3;
+      root.add(wake);
+
+      const baseScale = isHagridLead ? 1.56 : 1.08;
+      root.scale.setScalar(baseScale);
+      group.add(root);
+      return { root, lanternPivot, sternFlag, hullMat, seatMat, lanternUniforms, wakeUniforms, baseScale };
+    }
+
+    // 5-boat staggered V-formation gliding from open Black Lake (282, 128) toward real Boathouse (225, 96)!
+    const FLOTILLA_SPECS = [
+      { isHagrid: true, sOff: 0.64, latOff: 0.0 },
+      { isHagrid: false, sOff: 0.46, latOff: -3.2 },
+      { isHagrid: false, sOff: 0.40, latOff: 3.0 },
+      { isHagrid: false, sOff: 0.22, latOff: -2.4 },
+      { isHagrid: false, sOff: 0.14, latOff: 3.4 },
+    ];
+    const boats = FLOTILLA_SPECS.map((sp, i) => ({
+      ...createLanternBoat(i, sp.isHagrid),
+      idx: i,
+      isHagrid: sp.isHagrid,
+      s: sp.sOff,
+      latOff: sp.latOff,
+      intensity: sp.isHagrid ? 0.85 : 0.65,
+    }));
+
+    function smoothstepJS(e0, e1, x) {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    // Local path: start (x=+34, z=-20) [world (282, 128)] -> end (x=-23, z=+12) [world (225, 96)]
+    const PATH_SX = 34.0, PATH_SZ = -20.0;
+    const PATH_EX = -23.0, PATH_EZ = 12.0;
+    const PATH_DX = PATH_EX - PATH_SX, PATH_DZ = PATH_EZ - PATH_SZ;
+    const PATH_LEN = Math.hypot(PATH_DX, PATH_DZ);
+    const PERP_X = -PATH_DZ / PATH_LEN;
+    const PERP_Z = PATH_DX / PATH_LEN;
+
+    function evalBoatPath(s, latOff, out) {
+      const cx = PATH_SX + PATH_DX * s;
+      const cz = PATH_SZ + PATH_DZ * s;
+      const sCurve = Math.sin(s * Math.PI * 1.35) * 3.8 * (1.0 - s * 0.72);
+      const funnel = smoothstepJS(0.94, 0.62, s);
+      const lat = sCurve + latOff * funnel;
+      out.set(cx + PERP_X * lat, 0.0, cz + PERP_Z * lat);
+      return out;
+    }
+
+    // 4 Ancient Harbour Welcome Braziers on floating/dockside iron pedestals flanking the Boathouse water entrance
+    const brazierLocalCoords = [
+      new THREE.Vector3(PATH_EX + PERP_X * -5.8 - PATH_DX * 0.12, 0.0, PATH_EZ + PERP_Z * -5.8 - PATH_DZ * 0.12),
+      new THREE.Vector3(PATH_EX + PERP_X * 5.8 - PATH_DX * 0.12, 0.0, PATH_EZ + PERP_Z * 5.8 - PATH_DZ * 0.12),
+      new THREE.Vector3(PATH_EX + PERP_X * -4.6 - PATH_DX * 0.02, 0.0, PATH_EZ + PERP_Z * -4.6 - PATH_DZ * 0.02),
+      new THREE.Vector3(PATH_EX + PERP_X * 4.6 - PATH_DX * 0.02, 0.0, PATH_EZ + PERP_Z * 4.6 - PATH_DZ * 0.02),
+    ];
+    const braziers = [];
+    const brazierPillarGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8);
+    const brazierBowlGeo = new THREE.CylinderGeometry(0.46, 0.24, 0.30, 8);
+    for (let i = 0; i < brazierLocalCoords.length; i++) {
+      const p = brazierLocalCoords[i];
+      const bg = new THREE.Object3D();
+      bg.position.copy(p);
+      const pil = new THREE.Mesh(brazierPillarGeo, ironMat);
+      pil.position.y = 1.05;
+      bg.add(pil);
+      const bowl = new THREE.Mesh(brazierBowlGeo, ironMat);
+      bowl.position.y = 2.25;
+      bg.add(bowl);
+
+      const bUniforms = { uClock: uniforms.clock, uInt: { value: 0.45 }, uSeed: { value: i * 1.9 } };
+      const flameMat = new THREE.ShaderMaterial({
+        uniforms: bUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          uniform float uClock; uniform float uInt; uniform float uSeed;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 q = position;
+            float h = clamp((q.y + 0.45) / 0.9, 0.0, 1.0);
+            q.x += sin(uClock * 6.5 + h * 4.5 + uSeed) * 0.09 * h * uInt;
+            q.z += cos(uClock * 5.8 + h * 4.0 + uSeed) * 0.09 * h * uInt;
+            q.y *= (0.45 + 0.72 * uInt);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uInt;
+          varying vec2 vUv;
+          void main() {
+            float y = vUv.y;
+            float x = abs(vUv.x - 0.5) * 2.0;
+            float shape = smoothstep(1.0 - y * 0.85, 0.1, x) * smoothstep(1.0, 0.15, y);
+            vec3 col = mix(vec3(1.0, 0.88, 0.45), vec3(0.95, 0.38, 0.08), y);
+            col = 1.0 - exp(-col * uInt * 1.15);
+            float a = shape * (0.25 + 0.56 * uInt);
+            if (a < 0.02) discard;
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+      const f1 = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.98), flameMat);
+      f1.position.y = 2.75;
+      bg.add(f1);
+      const f2 = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.98), flameMat);
+      f2.position.y = 2.75;
+      f2.rotation.y = Math.PI * 0.5;
+      bg.add(f2);
+
+      const haloMat = new THREE.ShaderMaterial({
+        uniforms: bUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            mv.xy += position.xy;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uInt;
+          varying vec2 vUv;
+          void main() {
+            float r = length(vUv - 0.5) * 2.0;
+            float g = exp(-r * r * 5.2);
+            if (g < 0.015) discard;
+            vec3 col = 1.0 - exp(-vec3(1.0, 0.62, 0.22) * g * uInt * 1.08);
+            gl_FragColor = vec4(col, g * 0.48 * uInt);
+          }
+        `,
+      });
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), haloMat);
+      halo.position.y = 2.75;
+      bg.add(halo);
+
+      group.add(bg);
+      braziers.push({ pos: p, uniforms: bUniforms, intensity: 0.45 });
+    }
+
+    // Low-lying drifting Black Lake night mist layers (strictly Bloom-safe)
+    const mistMat = new THREE.ShaderMaterial({
+      uniforms: { uClock: uniforms.clock },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform float uClock;
+        varying vec2 vUv; varying vec3 vW;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p) { return noise(p) * 0.55 + noise(p * 2.1 + 3.1) * 0.30 + noise(p * 4.3 + 7.2) * 0.15; }
+        void main() {
+          float radial = smoothstep(0.50, 0.12, length(vUv - 0.5));
+          float n = fbm(vW.xy * 0.065 + vec2(uClock * 0.04, -uClock * 0.03));
+          float a = smoothstep(0.38, 0.80, n) * radial * 0.18;
+          if (a < 0.008) discard;
+          gl_FragColor = vec4(vec3(0.42, 0.56, 0.76), a);
+        }
+      `,
+    });
+    const mistMeshes = [];
+    for (const [my, msz] of [[0.38, 72], [0.95, 62]]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(msz, msz), mistMat);
+      m.rotation.x = -Math.PI * 0.5;
+      m.position.set(4, my, -4);
+      m.renderOrder = 2;
+      group.add(m);
+      mistMeshes.push(m);
+    }
+
+    // Expanding Silver-Gold Lumos Magic Ring sweeping across the lake surface (local y = 0.24)
+    const waveUniforms = {
+      uClock: uniforms.clock,
+      uRadius: { value: -10.0 },
+      uAlpha: { value: 0.0 },
+    };
+    const waveMat = new THREE.ShaderMaterial({
+      uniforms: waveUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vLocal; void main(){ vLocal = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform float uClock; uniform float uRadius; uniform float uAlpha;
+        varying vec2 vLocal;
+        void main() {
+          if (uAlpha < 0.005 || uRadius <= 0.0) discard;
+          float dW = length(vLocal);
+          float ring = exp(-pow((dW - uRadius) * 0.65, 2.0));
+          float trail = smoothstep(uRadius + 0.5, uRadius - 5.5, dW) * step(dW, uRadius + 0.5) * 0.25;
+          float shimmer = 0.72 + 0.28 * sin(dW * 2.8 - uClock * 7.5 + atan(vLocal.y, vLocal.x) * 8.0);
+          float a = (ring + trail) * shimmer * uAlpha * 0.72;
+          if (a < 0.01) discard;
+          vec3 col = 1.0 - exp(-mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.82, 0.42), 0.58) * a * 1.35);
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    const waveRingMesh = new THREE.Mesh(new THREE.PlaneGeometry(110, 110, 1, 1), waveMat);
+    waveRingMesh.rotation.x = -Math.PI * 0.5;
+    waveRingMesh.position.set(0, 0.24, 0);
+    waveRingMesh.renderOrder = 5;
+    group.add(waveRingMesh);
+
+    const tmpP0 = new THREE.Vector3();
+    const tmpP1 = new THREE.Vector3();
+    const waveOriginLocal = new THREE.Vector3(0, 0, 0);
+    const WAVE_SPEED = 18.0;
+    let waveStart = -999;
+    let lastClock = -1;
+
+    return {
+      group,
+      isNear(camPos) {
+        return (
+          Math.hypot(camPos.x - 252, camPos.y - 114) < 125 ||
+          Math.hypot(camPos.x - 276, camPos.y - 141) < 95 ||
+          Math.hypot(camPos.x - 179, camPos.y + 15.36) < 85
+        );
+      },
+      triggerLumos(clock) {
+        waveStart = clock;
+        waveOriginLocal.copy(boats[0].root.position);
+        waveOriginLocal.y = 0;
+        waveRingMesh.position.set(waveOriginLocal.x, 0.24, waveOriginLocal.z);
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled) {
+          group.visible = false;
+          return false;
+        }
+        const dist = Math.hypot(camPos.x - ANCHOR_X, camPos.y - ANCHOR_Y);
+        if (dist > 360) {
+          group.visible = false;
+          return false;
+        }
+        group.visible = true;
+        // Hide mist & wave overlay during water reflection pass so boats & lanterns reflect cleanly!
+        for (const m of mistMeshes) m.visible = !reflecting;
+        waveRingMesh.visible = !reflecting;
+
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        if (!reflecting) lastClock = clock;
+
+        const waveAge = clock - waveStart;
+        waveUniforms.uRadius.value = waveAge >= 0 && waveAge < 3.5 ? waveAge * WAVE_SPEED : -10.0;
+        waveUniforms.uAlpha.value = waveAge >= 0 && waveAge < 3.5 ? Math.sin((waveAge / 3.5) * Math.PI) * 0.85 : 0.0;
+
+        for (const br of braziers) {
+          const dW = Math.hypot(br.pos.x - waveOriginLocal.x, br.pos.z - waveOriginLocal.z);
+          const hitTime = waveStart + dW / WAVE_SPEED;
+          const lit = clock >= hitTime && clock < (waveStart + 9.0);
+          const target = lit ? 1.25 : 0.42;
+          if (!reflecting) br.intensity += (target - br.intensity) * Math.min(1.0, dt * (lit ? 4.5 : 1.4));
+          br.uniforms.uInt.value = br.intensity;
+        }
+
+        for (const b of boats) {
+          const dW = Math.hypot(b.root.position.x - waveOriginLocal.x, b.root.position.z - waveOriginLocal.z);
+          const hitTime = waveStart + dW / WAVE_SPEED;
+          const lit = clock >= hitTime && clock < (waveStart + 9.0);
+          const baseInt = b.isHagrid ? 0.82 : 0.62;
+          const targetInt = lit ? (b.isHagrid ? 1.32 : 1.18) : baseInt;
+          if (!reflecting) {
+            b.intensity += (targetInt - b.intensity) * Math.min(1.0, dt * (lit ? 4.8 : 1.5));
+            const speed = 0.016 * (1.0 + Math.max(0, b.intensity - baseInt) * 0.72);
+            b.s = (b.s + dt * speed) % 1.0;
+          }
+
+          evalBoatPath(b.s, b.latOff, tmpP0);
+          evalBoatPath(Math.min(0.999, b.s + 0.01), b.latOff, tmpP1);
+
+          const bob = 0.06 + Math.sin(clock * 1.45 + b.idx * 1.6) * 0.045;
+          b.root.position.set(tmpP0.x, bob, tmpP0.z);
+
+          const yaw = Math.atan2(tmpP1.x - tmpP0.x, tmpP1.z - tmpP0.z);
+          const pitch = Math.cos(clock * 1.45 + b.idx * 1.6) * 0.032;
+          const roll = Math.sin(clock * 1.12 + b.idx * 2.3) * 0.048;
+          b.root.rotation.order = 'YXZ';
+          b.root.rotation.set(pitch, yaw, roll);
+          if (b.sternFlag) {
+            b.sternFlag.rotation.y = Math.PI * 0.5 + Math.sin(clock * 3.4 + b.idx) * 0.14;
+          }
+
+          const edgeFade = Math.min(b.s / 0.08, (1.0 - b.s) / 0.08, 1.0);
+          const sc = b.baseScale * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
+          b.root.scale.setScalar(sc);
+
+          b.lanternPivot.rotation.z = -roll * 1.4 + Math.sin(clock * 2.2 + b.idx) * 0.06;
+          b.lanternPivot.rotation.x = -pitch * 1.2 + Math.cos(clock * 1.9 + b.idx) * 0.04;
+
+          b.hullMat.uniforms.uLanternInt.value = b.intensity;
+          b.seatMat.uniforms.uLanternInt.value = b.intensity;
+          b.lanternUniforms.uInt.value = b.intensity;
+          b.wakeUniforms.uInt.value = b.intensity;
+        }
+
+        return !reflecting && this.isNear(camPos);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Secrets Registry, Persistence & UI Controller
   // ---------------------------------------------------------------------------
   const SECRETS = [
@@ -5587,6 +6721,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
     { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
     { id: 'owlery', name: '猫头鹰棚 · 海德薇与火漆信', place: 15 },
+    { id: 'boathouse', name: '湖畔船屋 · 新生提灯小船', place: 16 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -5697,12 +6832,22 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const libraryBooks = createLibraryFlyingBooksEasterEgg(THREE, scene, uniforms);
       const marauder = createMaraudersMapFootprintsEasterEgg(THREE, scene, chunks, uniforms);
       const owlery = createOwleryEasterEgg(THREE, scene, uniforms);
+      const boathouse = createBoathouseLanternBoatsEasterEgg(THREE, scene, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
         window.__HOGWARTS_UI__?.toast('✦ 恭喜发现霍格沃茨全部魔法秘密！城堡庆典烟花秀为你绽放！');
       };
       const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
+        onLumos(clock, camPos) {
+          if (boathouse.isNear(camPos)) {
+            boathouse.triggerLumos(clock);
+            notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Lumos · 黑湖新生提灯小船与港湾火盆依次亮起！');
+            return true;
+          }
+          return false;
+        },
         onLeviosa(clock, camPos) {
           if (libraryBooks.isInside(camPos)) {
             libraryBooks.triggerLeviosa(clock);
@@ -5744,6 +6889,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const inLibrary = libraryBooks.update(clock, camPos, reflecting, enabled);
           const atWestWing = marauder.update(clock, camPos, reflecting, enabled);
           const atOwlery = owlery.update(clock, camPos, reflecting, enabled);
+          const atBoathouse = boathouse.update(clock, camPos, reflecting, enabled);
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -5756,6 +6902,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             if (inLibrary) notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
             if (atWestWing) notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
             if (atOwlery) notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
+            if (atBoathouse) notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
           }
         },
       };

@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>湖畔船屋 → 地下港口 · 一年级新生提灯小船 3D 预览 (电影版)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #050a16; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; color: #e8eef8; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; top: 18px; left: 20px; z-index: 10;
+      background: rgba(8, 13, 24, 0.78);
+      border: 1px solid rgba(232, 196, 122, 0.34);
+      border-radius: 12px; padding: 12px 16px;
+      backdrop-filter: blur(10px); max-width: 390px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    .hud h1 { font-size: 15px; font-weight: 600; color: #f6dca0; letter-spacing: 0.04em; margin-bottom: 5px; }
+    .hud p { font-size: 12px; color: rgba(224, 232, 246, 0.84); line-height: 1.55; }
+    .controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      background: rgba(8, 13, 24, 0.82);
+      border: 1px solid rgba(232, 196, 122, 0.34);
+      border-radius: 999px; padding: 8px 14px;
+      backdrop-filter: blur(10px);
+    }
+    .btn {
+      appearance: none; border: 1px solid rgba(232, 196, 122, 0.30);
+      background: rgba(255, 255, 255, 0.05); color: #f2e8cf;
+      font-size: 12px; padding: 6px 13px; border-radius: 999px;
+      cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(238, 194, 102, 0.22); border-color: rgba(246, 210, 126, 0.78); }
+    .btn.active { background: rgba(238, 194, 102, 0.28); border-color: rgba(248, 214, 128, 0.85); color: #fff8e4; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h1>✦ 湖畔船屋 → 地下港口 · 一年级新生提灯小船</h1>
+    <p>海格领航大船携风暴灯率 4 艘新生小船呈雁形编队破开贴水夜雾：船舱满载皮箱、四学院围巾、巫师帽与魔法书；按 L 键荡开银金光环，依次点亮船灯、港湾火盆并激起金芒火星！</p>
+  </div>
+
+  <div class="controls">
+    <button class="btn active" id="btnOverview">黑湖船队全景</button>
+    <button class="btn" id="btnLeadBoat">新生船舱行囊近景</button>
+    <button class="btn" id="btnHagrid">海格领航大船</button>
+    <button class="btn" id="btnLumos">✦ 荧光点亮船队与港湾 (模拟 L 键)</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from './vendor/three.module.min.js';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x07101f, 0.0108);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.08, 320);
+    camera.position.set(17.5, 6.4, 23.0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1.1, 1.0);
+    controls.enableDamping = true;
+    controls.minDistance = 0.8;
+    controls.maxDistance = 68;
+    controls.maxPolarAngle = Math.PI * 0.488;
+    controls.update();
+
+    scene.add(new THREE.AmbientLight(0x52709e, 0.72));
+    const moonLight = new THREE.DirectionalLight(0xcbe0ff, 1.35);
+    moonLight.position.set(-25, 32, -28);
+    scene.add(moonLight);
+
+    // -------------------------------------------------------------------------
+    // 1. Starry Night Sky + Full Moon
+    // -------------------------------------------------------------------------
+    scene.add(new THREE.Mesh(
+      new THREE.SphereGeometry(180, 28, 20),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          varying vec3 vP;
+          void main() {
+            vec3 d = normalize(vP);
+            vec3 col = mix(vec3(0.06, 0.11, 0.21), vec3(0.015, 0.03, 0.075), pow(clamp(d.y, 0.0, 1.0), 0.62));
+            vec3 mDir = normalize(vec3(-0.34, 0.34, -0.88));
+            float md = max(0.0, dot(d, mDir));
+            col += vec3(0.24, 0.34, 0.52) * pow(md, 20.0) * 0.45;
+            col += vec3(0.95, 0.93, 0.85) * smoothstep(0.9985, 0.9993, md);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      })
+    ));
+
+    const STAR_N = 650;
+    const sPos = new Float32Array(STAR_N * 3);
+    for (let i = 0; i < STAR_N; i++) {
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(0.04 + Math.random() * 0.96);
+      sPos[i * 3] = 150 * Math.sin(ph) * Math.cos(th);
+      sPos[i * 3 + 1] = 150 * Math.cos(ph);
+      sPos[i * 3 + 2] = 150 * Math.sin(ph) * Math.sin(th);
+    }
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+    scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xd8e8ff, size: 0.55, transparent: true, opacity: 0.72 })));
+
+    // -------------------------------------------------------------------------
+    // 2. Gothic Boathouse Archway & 4 Ancient Welcome Braziers (Ignited by L-Key Wave!)
+    // -------------------------------------------------------------------------
+    const harbour = new THREE.Group();
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x243045, roughness: 0.9, metalness: 0.06 });
+    const darkRoofMat = new THREE.MeshStandardMaterial({ color: 0x161f30, roughness: 0.84 });
+    const brazierIronMat = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.6, metalness: 0.5 });
+
+    for (const sx of [-5.2, 5.2]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.8, 5.8, 7.6), stoneMat);
+      pier.position.set(sx, 2.4, -17.5);
+      harbour.add(pier);
+
+      // Foreground dock stone bollards flanking the entrance channel
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 2.2, 8), stoneMat);
+      bollard.position.set(sx * 1.05, 0.9, -9.8);
+      harbour.add(bollard);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(13.6, 2.4, 8.0), stoneMat);
+    lintel.position.set(0, 6.2, -17.5);
+    harbour.add(lintel);
+
+    const gableRoof = new THREE.Mesh(new THREE.ConeGeometry(9.6, 5.4, 4), darkRoofMat);
+    gableRoof.rotation.y = Math.PI * 0.25;
+    gableRoof.position.set(0, 10.0, -17.5);
+    harbour.add(gableRoof);
+
+    // 4 Ancient Harbour Braziers (2 on dock bollards + 2 flanking archway)
+    const brazierCoords = [
+      new THREE.Vector3(-5.46, 2.15, -9.8),
+      new THREE.Vector3(5.46, 2.15, -9.8),
+      new THREE.Vector3(-3.8, 3.1, -13.5),
+      new THREE.Vector3(3.8, 3.1, -13.5),
+    ];
+    const braziers = [];
+    for (let i = 0; i < brazierCoords.length; i++) {
+      const p = brazierCoords[i];
+      const bg = new THREE.Group();
+      bg.position.copy(p);
+
+      // Iron bowl
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.22, 0.28, 8), brazierIronMat);
+      bg.add(bowl);
+
+      // Animated soft flame cone + billboard halo (Bloom-safe!)
+      const bUniforms = { uClock: { value: 0 }, uInt: { value: 0.35 }, uSeed: { value: i * 1.9 } };
+      const flameMat = new THREE.ShaderMaterial({
+        uniforms: bUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          uniform float uClock; uniform float uInt; uniform float uSeed;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 q = position;
+            float h = clamp((q.y + 0.35) / 0.75, 0.0, 1.0);
+            q.x += sin(uClock * 6.5 + h * 4.5 + uSeed) * 0.08 * h * uInt;
+            q.z += cos(uClock * 5.8 + h * 4.0 + uSeed) * 0.08 * h * uInt;
+            q.y *= (0.45 + 0.75 * uInt);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uInt;
+          varying vec2 vUv;
+          void main() {
+            float y = vUv.y;
+            float x = abs(vUv.x - 0.5) * 2.0;
+            float shape = smoothstep(1.0 - y * 0.85, 0.1, x) * smoothstep(1.0, 0.15, y);
+            vec3 col = mix(vec3(1.0, 0.88, 0.45), vec3(0.95, 0.38, 0.08), y);
+            col = 1.0 - exp(-col * uInt * 1.25);
+            float a = shape * (0.25 + 0.60 * uInt);
+            if (a < 0.02) discard;
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+      const f1 = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.88), flameMat);
+      f1.position.y = 0.42;
+      bg.add(f1);
+      const f2 = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.88), flameMat);
+      f2.position.y = 0.42;
+      f2.rotation.y = Math.PI * 0.5;
+      bg.add(f2);
+
+      // Soft warm halo sprite
+      const haloMat = new THREE.ShaderMaterial({
+        uniforms: bUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            mv.xy += position.xy;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uInt;
+          varying vec2 vUv;
+          void main() {
+            float r = length(vUv - 0.5) * 2.0;
+            float g = exp(-r * r * 5.2);
+            if (g < 0.015) discard;
+            vec3 col = 1.0 - exp(-vec3(1.0, 0.62, 0.22) * g * uInt * 1.15);
+            gl_FragColor = vec4(col, g * 0.52 * uInt);
+          }
+        `,
+      });
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), haloMat);
+      halo.position.y = 0.45;
+      bg.add(halo);
+
+      harbour.add(bg);
+      braziers.push({ pos: p, uniforms: bUniforms, intensity: 0.35 });
+    }
+
+    const harbourLight = new THREE.PointLight(0xffb454, 2.6, 26);
+    harbourLight.position.set(0, 3.4, -14.5);
+    harbour.add(harbourLight);
+    scene.add(harbour);
+
+    // -------------------------------------------------------------------------
+    // 3. Reflective Black Lake Water Shader (Boats + Harbour Braziers + Lumos Expanding Wave!)
+    // -------------------------------------------------------------------------
+    const BOAT_COUNT = 5;
+    const lanternWorldPositions = Array.from({ length: BOAT_COUNT }, () => new THREE.Vector3(0, 1.5, 0));
+    const lanternIntensities = new Float32Array(BOAT_COUNT);
+    lanternIntensities.fill(0.5);
+
+    const waterUniforms = {
+      uClock: { value: 0 },
+      uLanternPos: { value: lanternWorldPositions },
+      uLanternInt: { value: lanternIntensities },
+      uBrazierInt: { value: 0.35 },
+      uWaveOrigin: { value: new THREE.Vector3(0, 0, 8) },
+      uWaveRadius: { value: -10.0 },
+      uWaveAlpha: { value: 0.0 },
+    };
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: waterUniforms,
+      vertexShader: `
+        varying vec3 vW;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vW = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uClock;
+        uniform vec3 uLanternPos[5];
+        uniform float uLanternInt[5];
+        uniform float uBrazierInt;
+        uniform vec3 uWaveOrigin;
+        uniform float uWaveRadius;
+        uniform float uWaveAlpha;
+        varying vec3 vW;
+
+        float waveH(vec2 p, float t) {
+          float h = 0.0;
+          h += sin(p.x * 0.55 + t * 1.15) * cos(p.y * 0.42 - t * 0.85) * 0.35;
+          h += sin(p.x * 1.35 - p.y * 0.95 + t * 1.75) * 0.18;
+          h += sin(p.x * 2.8 + p.y * 2.4 - t * 2.3) * 0.08;
+          return h;
+        }
+
+        void main() {
+          vec2 p = vW.xz;
+          float e = 0.08;
+          float h0 = waveH(p, uClock);
+          float hx = waveH(p + vec2(e, 0.0), uClock);
+          float hz = waveH(p + vec2(0.0, e), uClock);
+          vec3 N = normalize(vec3((h0 - hx) * 1.4, 1.0, (h0 - hz) * 1.4));
+          vec3 V = normalize(cameraPosition - vW);
+
+          float fres = pow(1.0 - max(0.0, dot(N, V)), 3.2);
+          vec3 deepCol = vec3(0.015, 0.030, 0.065);
+          vec3 skyCol = vec3(0.072, 0.128, 0.240);
+          vec3 col = mix(deepCol, skyCol, 0.24 + 0.66 * fres);
+
+          // Silver moonlight glitter track
+          vec3 mDir = normalize(vec3(-0.34, 0.34, -0.88));
+          vec3 H = normalize(V + mDir);
+          col += vec3(0.68, 0.80, 0.98) * pow(max(0.0, dot(N, H)), 96.0) * 0.45;
+
+          // Real-time warm reflections for all 5 boat lanterns
+          for (int i = 0; i < 5; i++) {
+            vec3 lp = uLanternPos[i];
+            float li = uLanternInt[i];
+            vec3 toL = lp - vW;
+            float dist = length(toL);
+            vec3 HL = normalize(V + toL / max(0.001, dist));
+            float spec = pow(max(0.0, dot(N, HL)), 24.0);
+            float softGlow = exp(-dist * 0.20) * 0.36;
+            float atten = 1.0 / (1.0 + dist * dist * 0.048);
+            col += vec3(1.0, 0.72, 0.30) * (spec * 1.40 * atten + softGlow) * li;
+          }
+
+          // Harbour brazier warm reflections on water channel
+          vec3 b1 = vec3(-5.46, 2.5, -9.8);
+          vec3 b2 = vec3(5.46, 2.5, -9.8);
+          vec3 b3 = vec3(0.0, 3.2, -14.0);
+          for (int k = 0; k < 3; k++) {
+            vec3 bp = k == 0 ? b1 : (k == 1 ? b2 : b3);
+            vec3 toB = bp - vW;
+            float bd = length(toB);
+            vec3 HB = normalize(V + toB / max(0.001, bd));
+            col += vec3(1.0, 0.64, 0.24) * pow(max(0.0, dot(N, HB)), 26.0) * (1.0 / (1.0 + bd * bd * 0.022)) * (0.45 + 1.1 * uBrazierInt);
+          }
+
+          // Expanding Silver-Gold Lumos Magic Ring sweeping across the lake!
+          if (uWaveAlpha > 0.005 && uWaveRadius > 0.0) {
+            float dW = length(vW.xz - uWaveOrigin.xz);
+            float ring = exp(-pow((dW - uWaveRadius) * 0.72, 2.0));
+            float trail = smoothstep(uWaveRadius + 0.5, uWaveRadius - 4.5, dW) * step(dW, uWaveRadius + 0.5) * 0.28;
+            float shimmer = 0.7 + 0.3 * sin(dW * 3.0 - uClock * 8.0 + atan(vW.z - uWaveOrigin.z, vW.x - uWaveOrigin.x) * 8.0);
+            vec3 waveCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.82, 0.42), 0.55) * (ring + trail) * shimmer * uWaveAlpha;
+            col += waveCol * 0.85;
+          }
+
+          col = 1.0 - exp(-col * 1.15);
+          float fogD = length(cameraPosition - vW);
+          float fogF = 1.0 - exp(-pow(fogD * 0.0108, 2.0));
+          col = mix(col, vec3(0.028, 0.055, 0.11), clamp(fogF, 0.0, 1.0));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(240, 240, 1, 1), waterMat);
+    waterMesh.rotation.x = -Math.PI * 0.5;
+    scene.add(waterMesh);
+
+    // -------------------------------------------------------------------------
+    // 4. Plan C: Low-Lying Drifting Black Lake Night Mist (Multi-Layer Soft Noise Shader)
+    // -------------------------------------------------------------------------
+    const mistUniforms = { uClock: { value: 0 } };
+    const mistMat = new THREE.ShaderMaterial({
+      uniforms: mistUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform float uClock;
+        varying vec2 vUv;
+        varying vec3 vW;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p) {
+          return noise(p) * 0.55 + noise(p * 2.1 + 3.1) * 0.30 + noise(p * 4.3 + 7.2) * 0.15;
+        }
+        void main() {
+          vec2 c = vUv - 0.5;
+          float radial = smoothstep(0.50, 0.12, length(c));
+          float n = fbm(vW.xz * 0.085 + vec2(uClock * 0.045, -uClock * 0.032));
+          float a = smoothstep(0.36, 0.78, n) * radial * 0.22;
+          if (a < 0.008) discard;
+          // Soft cool moonlight mist (strictly Bloom-safe)
+          gl_FragColor = vec4(vec3(0.42, 0.56, 0.76), a);
+        }
+      `,
+    });
+    const mistLayers = [
+      { y: 0.28, size: 58, z: 4 },
+      { y: 0.72, size: 52, z: -2 },
+      { y: 1.25, size: 46, z: 10 },
+    ];
+    for (const ml of mistLayers) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(ml.size, ml.size), mistMat);
+      m.rotation.x = -Math.PI * 0.5;
+      m.position.set(0, ml.y, ml.z);
+      scene.add(m);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Materials & Plan A: Hogwarts First-Year Props (Trunks, House Scarves, Wizard Hat, Books, Barrel)
+    // -------------------------------------------------------------------------
+    function makeWoodMat(tintHex) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uTint: { value: new THREE.Color(tintHex) },
+          uMoonDir: { value: new THREE.Vector3(-0.34, 0.55, -0.76).normalize() },
+          uLanternInt: { value: 0.5 },
+        },
+        side: THREE.DoubleSide,
+        vertexShader: `
+          varying vec3 vN; varying vec3 vL; varying vec3 vW;
+          void main() {
+            vL = position;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTint; uniform vec3 uMoonDir; uniform float uLanternInt;
+          varying vec3 vN; varying vec3 vL; varying vec3 vW;
+          void main() {
+            float plank = smoothstep(0.0, 0.14, abs(fract(vL.y * 8.5) - 0.5));
+            float grain = sin(vL.z * 26.0 + sin(vL.x * 14.0) * 1.5) * 0.06;
+            vec3 wood = uTint * (0.78 + 0.22 * plank + grain);
+
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float ndl = max(0.0, dot(N, uMoonDir));
+            float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.6);
+
+            vec3 localLantern = vec3(0.0, 1.28, 1.72);
+            vec3 toLan = localLantern - vL;
+            float lDist = length(toLan);
+            float lDot = max(0.28, dot(normalize(vec3(vN.x, abs(vN.y) + 0.35, vN.z)), normalize(toLan)));
+            float lAtten = 1.0 / (1.0 + lDist * lDist * 0.68);
+            vec3 warmLit = vec3(1.0, 0.68, 0.28) * lDot * lAtten * uLanternInt * 1.55;
+
+            vec3 col = wood * (0.36 + 0.44 * ndl) + wood * warmLit + vec3(0.45, 0.60, 0.82) * rim * 0.18;
+            col = 1.0 - exp(-col * 1.15);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+    }
+
+    const ironMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: new THREE.Vector3(-0.34, 0.55, -0.76).normalize() } },
+      vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+          float spec=pow(max(0.0,dot(N,normalize(V+uMoonDir))),24.0);
+          gl_FragColor=vec4(vec3(0.11,0.12,0.15)+vec3(0.32,0.38,0.48)*spec,1.0);
+        }
+      `,
+    });
+
+    const brassMat = new THREE.ShaderMaterial({
+      uniforms: { uMoonDir: { value: new THREE.Vector3(-0.34, 0.55, -0.76).normalize() } },
+      vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uMoonDir; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+          float spec=pow(max(0.0,dot(N,normalize(V+uMoonDir))),20.0);
+          vec3 col=vec3(0.46,0.34,0.15)*(0.65+0.45*max(0.0,dot(N,uMoonDir)))+vec3(0.90,0.74,0.42)*spec*0.5;
+          gl_FragColor=vec4(1.0-exp(-col*1.1),1.0);
+        }
+      `,
+    });
+
+    function makePropMat(hex, rough = 0.78) {
+      return new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: 0.08 });
+    }
+
+    // 1) Hogwarts Vintage Leather Trunk with brass straps, corner caps & parchment luggage tag
+    function buildHogwartsTrunk(leatherHex, w = 0.62, h = 0.34, d = 0.38) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), makePropMat(leatherHex, 0.68));
+      body.position.y = h * 0.5;
+      g.add(body);
+      for (const sx of [-w * 0.30, w * 0.30]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.05, h + 0.014, d + 0.014), makePropMat(0x28180e, 0.78));
+        strap.position.set(sx, h * 0.5, 0);
+        g.add(strap);
+        const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.068, 0.028), brassMat);
+        clasp.position.set(sx, h * 0.72, d * 0.5 + 0.008);
+        g.add(clasp);
+      }
+      // Bright brass corner trim & parchment Hogwarts Express luggage label
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.06, 0.026), brassMat);
+      lock.position.set(0, h * 0.72, d * 0.5 + 0.008);
+      g.add(lock);
+      const tag = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.01), makePropMat(0xf0dfc0, 0.85));
+      tag.position.set(w * 0.05, h + 0.006, 0.02);
+      tag.rotation.y = 0.22;
+      g.add(tag);
+      return g;
+    }
+
+    // 2) Vibrant House Striped Wool Scarf draped visibly over the OUTER gunwale edge!
+    function buildHouseScarf(primaryHex, stripeHex) {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 32;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = primaryHex;
+      ctx.fillRect(0, 0, 128, 32);
+      ctx.fillStyle = stripeHex;
+      for (let x = 6; x < 128; x += 22) {
+        ctx.fillRect(x, 0, 8, 32);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex, roughness: 0.84, side: THREE.DoubleSide,
+        emissive: new THREE.Color(primaryHex), emissiveIntensity: 0.28,
+      });
+
+      const g = new THREE.Group();
+      // Draped across gunwale rim
+      const topStrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.22), mat);
+      topStrip.position.set(0, 0.02, 0);
+      g.add(topStrip);
+      // Long vivid scarf tail hanging down the OUTSIDE of the wooden hull (clearly visible in overview!)
+      const outerTail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.44, 0.20), mat);
+      outerTail.position.set(0.125, -0.20, 0);
+      outerTail.rotation.z = 0.14;
+      g.add(outerTail);
+      // Inner tail resting on bench
+      const innerTail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.22, 0.18), mat);
+      innerTail.position.set(-0.11, -0.09, 0);
+      innerTail.rotation.z = -0.10;
+      g.add(innerTail);
+      return { group: g, outerTail };
+    }
+
+    // 3) Pointed Wizard Hat (larger & bolder silhouette)
+    function buildWizardHat() {
+      const g = new THREE.Group();
+      const felt = makePropMat(0x212430, 0.84);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.27, 0.018, 20), felt);
+      g.add(brim);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.145, 0.38, 16), felt);
+      crown.position.set(0, 0.19, 0);
+      crown.rotation.z = 0.16;
+      g.add(crown);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.016, 6, 18), brassMat);
+      band.rotation.x = Math.PI * 0.5;
+      band.position.y = 0.032;
+      g.add(band);
+      return g;
+    }
+
+    // 4) Airy Victorian Brass Owl Cage (4 clean crossed dome arches — ZERO dense wireframe mesh!)
+    function buildOwlCage(hasWhiteOwl) {
+      const g = new THREE.Group();
+      const darkBrassMat = new THREE.MeshStandardMaterial({ color: 0x7c5f2c, roughness: 0.48, metalness: 0.65 });
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.185, 0.042, 16), darkBrassMat);
+      base.position.y = 0.021;
+      g.add(base);
+
+      // 2 slender horizontal brass rings
+      for (const ry of [0.22, 0.40]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.006, 6, 20), darkBrassMat);
+        ring.rotation.x = Math.PI * 0.5;
+        ring.position.y = ry;
+        g.add(ring);
+      }
+
+      // 8 slender vertical bars + 4 clean matching 180-degree crossed dome arches (open & airy!)
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.38, 6), darkBrassMat);
+        bar.position.set(Math.cos(a) * 0.17, 0.21, Math.sin(a) * 0.17);
+        g.add(bar);
+      }
+      for (let i = 0; i < 4; i++) {
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.0048, 6, 20, Math.PI), darkBrassMat);
+        arch.position.y = 0.40;
+        arch.rotation.y = (i / 4) * Math.PI;
+        g.add(arch);
+      }
+
+      // Small top cap & suspension loop
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.018, 10), darkBrassMat);
+      cap.position.y = 0.57;
+      g.add(cap);
+      const finial = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.006, 6, 12), darkBrassMat);
+      finial.position.y = 0.605;
+      g.add(finial);
+
+      // Horizontal wooden perch rod
+      const perch = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.32, 6), makePropMat(0x52341c, 0.9));
+      perch.rotation.z = Math.PI * 0.5;
+      perch.position.y = 0.12;
+      g.add(perch);
+
+      // Cute perched owl inside cage (body, head, golden eyes & dark beak)
+      const owlCol = hasWhiteOwl ? 0xeef2f8 : 0x8b6748;
+      const owlMat = new THREE.MeshStandardMaterial({ color: owlCol, roughness: 0.85, emissive: new THREE.Color(owlCol), emissiveIntensity: hasWhiteOwl ? 0.24 : 0.10 });
+      const oBody = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), owlMat);
+      oBody.scale.set(0.88, 1.32, 0.92);
+      oBody.position.y = 0.20;
+      g.add(oBody);
+      const oHead = new THREE.Mesh(new THREE.SphereGeometry(0.054, 12, 10), owlMat);
+      oHead.position.y = 0.305;
+      g.add(oHead);
+      const oEyeMat = new THREE.MeshBasicMaterial({ color: 0xf4b22c });
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), oEyeMat);
+        eye.position.set(sx * 0.022, 0.312, 0.044);
+        g.add(eye);
+      }
+      const oBeak = new THREE.Mesh(new THREE.ConeGeometry(0.010, 0.026, 6), ironMat);
+      oBeak.rotation.x = Math.PI * 0.62;
+      oBeak.position.set(0, 0.296, 0.055);
+      g.add(oBeak);
+      return g;
+    }
+
+    // 5) Pewter Standard Size-2 Cauldron (First-Year Hogwarts essential!)
+    function buildPewterCauldron() {
+      const g = new THREE.Group();
+      const pewter = new THREE.MeshStandardMaterial({ color: 0x383e4a, roughness: 0.42, metalness: 0.72 });
+      const pot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), pewter);
+      pot.scale.set(1.0, 0.86, 1.0);
+      pot.position.y = 0.14;
+      g.add(pot);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.018, 8, 16), pewter);
+      rim.rotation.x = Math.PI * 0.5;
+      rim.position.y = 0.255;
+      g.add(rim);
+      return g;
+    }
+
+    // 6) Twine-tied stack of Hogwarts Spellbooks (richer colors & larger)
+    function buildSpellbookStack() {
+      const g = new THREE.Group();
+      const cols = [0x8c2326, 0x1e563a, 0x223d6e, 0x7c5620];
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.058, 0.20), makePropMat(cols[i], 0.72));
+        b.position.set(0, 0.03 + i * 0.059, 0);
+        b.rotation.y = (i - 1.5) * 0.16;
+        g.add(b);
+      }
+      return g;
+    }
+
+    // 7) Hagrid's Wooden Barrel
+    function buildHagridBarrel() {
+      const g = new THREE.Group();
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.50, 14), makePropMat(0x5a3b24, 0.82));
+      barrel.position.y = 0.25;
+      g.add(barrel);
+      for (const y of [0.11, 0.39]) {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.012, 6, 16), ironMat);
+        hoop.rotation.x = Math.PI * 0.5;
+        hoop.position.y = y;
+        g.add(hoop);
+      }
+      return g;
+    }
+
+    // 8) Hogwarts / Four-House Stern Pennant Flag (makes both Hagrid Lead Boat & all 4 House boats unmistakable!)
+    function buildPennantFlag(primaryHex, trimHex, letter, mastH, flagW, flagH) {
+      const g = new THREE.Group();
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, mastH, 8), makePropMat(0x3a2515, 0.8));
+      mast.position.y = mastH * 0.5;
+      g.add(mast);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), brassMat);
+      finial.position.y = mastH + 0.015;
+      g.add(finial);
+
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = primaryHex;
+      ctx.fillRect(0, 0, 256, 128);
+      // Bold house accent stripes along top & bottom edge
+      ctx.fillStyle = trimHex;
+      ctx.fillRect(0, 0, 256, 16);
+      ctx.fillRect(0, 112, 256, 16);
+      ctx.fillRect(0, 0, 12, 128);
+      ctx.fillStyle = trimHex;
+      ctx.font = 'bold 62px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(letter, 92, 66);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+
+      const flagGeo = new THREE.PlaneGeometry(flagW, flagH, 10, 2);
+      const pos = flagGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const u = (x + flagW * 0.5) / flagW;
+        pos.setY(i, pos.getY(i) * (1.0 - u * 0.56));
+      }
+      flagGeo.translate(flagW * 0.5, 0, 0);
+      flagGeo.computeVertexNormals();
+      const flagMat = new THREE.MeshStandardMaterial({
+        map: tex, side: THREE.DoubleSide, roughness: 0.72,
+        emissive: new THREE.Color(primaryHex), emissiveIntensity: 0.42,
+      });
+      const flag = new THREE.Mesh(flagGeo, flagMat);
+      flag.position.set(0, mastH - flagH * 0.58, 0);
+      flag.rotation.y = Math.PI * 0.5;
+      g.add(flag);
+      return { group: g, flag };
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Sculpted Watertight Wooden Boat Hull + Full Inner Deck + Brass Lantern + Embers
+    // -------------------------------------------------------------------------
+    function evalBoatHalfBeam(tz) {
+      const bowTaper = Math.sin(Math.pow(tz, 0.82) * Math.PI);
+      return 0.66 * Math.pow(Math.max(0.0001, bowTaper), 0.72);
+    }
+
+    function buildBoatHullGeo() {
+      const segZ = 22, segU = 14;
+      const pos = [], idx = [];
+      const halfLen = 1.72;
+      for (let j = 0; j <= segZ; j++) {
+        const tz = j / segZ;
+        const z = (tz - 0.5) * 2.0 * halfLen;
+        const halfBeam = evalBoatHalfBeam(tz);
+        const sheer = 0.58 + 0.24 * Math.pow(Math.abs(tz - 0.48) * 2.0, 2.2);
+        // Keep keel gently near waterline so full inner deck sits cleanly ABOVE water (y=0)!
+        const keelY = -0.08 + 0.22 * Math.pow(Math.abs(tz - 0.5) * 2.0, 2.4);
+        for (let i = 0; i <= segU; i++) {
+          const u = (i / segU) * 2.0 - 1.0;
+          const au = Math.abs(u);
+          pos.push(
+            Math.sign(u) * halfBeam * Math.sin(au * Math.PI * 0.52),
+            keelY + (sheer - keelY) * Math.pow(au, 1.55),
+            z
+          );
+        }
+      }
+      for (let j = 0; j < segZ; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * (segU + 1) + i;
+          const b = a + segU + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // Complete watertight contoured wooden floorboard deck sitting ABOVE y=0 (zero water bleed from top-down!)
+    function buildWatertightDeckGeo() {
+      const segZ = 20, segX = 6;
+      const pos = [], idx = [];
+      const halfLen = 1.66;
+      const deckY = 0.16;
+      for (let j = 0; j <= segZ; j++) {
+        const tz = j / segZ;
+        const z = (tz - 0.5) * 2.0 * halfLen;
+        // Exact hull half-width at deckY height so it seals wall-to-wall with zero gaps and zero exterior poke-through!
+        const sheer = 0.58 + 0.24 * Math.pow(Math.abs(tz - 0.48) * 2.0, 2.2);
+        const keelY = -0.08 + 0.22 * Math.pow(Math.abs(tz - 0.5) * 2.0, 2.4);
+        const tH = Math.max(0.0, Math.min(0.95, (deckY - keelY) / Math.max(0.05, sheer - keelY)));
+        const au = Math.pow(tH, 1.0 / 1.55);
+        const halfW = evalBoatHalfBeam(tz) * Math.sin(au * Math.PI * 0.52) * 0.985;
+        for (let i = 0; i <= segX; i++) {
+          const u = (i / segX) * 2.0 - 1.0;
+          pos.push(u * halfW, deckY + (1.0 - u * u) * 0.012, z);
+        }
+      }
+      for (let j = 0; j < segZ; j++) {
+        for (let i = 0; i < segX; i++) {
+          const a = j * (segX + 1) + i;
+          const b = a + segX + 1;
+          idx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildGunwaleTubeGeo(sideSign) {
+      const pts = [];
+      const halfLen = 1.72;
+      for (let j = 0; j <= 16; j++) {
+        const tz = j / 16;
+        const z = (tz - 0.5) * 2.0 * halfLen;
+        const halfBeam = evalBoatHalfBeam(tz);
+        const sheer = 0.58 + 0.24 * Math.pow(Math.abs(tz - 0.48) * 2.0, 2.2);
+        pts.push(new THREE.Vector3(sideSign * halfBeam * Math.sin(Math.PI * 0.52), sheer, z));
+      }
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.038, 7, false);
+    }
+
+    function buildLanternPostGeo() {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.50, 1.48),
+        new THREE.Vector3(0, 1.18, 1.56),
+        new THREE.Vector3(0, 1.58, 1.66),
+        new THREE.Vector3(0, 1.60, 1.82),
+        new THREE.Vector3(0, 1.50, 1.88),
+      ]);
+      return new THREE.TubeGeometry(curve, 18, 0.024, 8, false);
+    }
+
+    const boatHullGeo = buildBoatHullGeo();
+    const watertightDeckGeo = buildWatertightDeckGeo();
+    const gunwaleLGeo = buildGunwaleTubeGeo(-1);
+    const gunwaleRGeo = buildGunwaleTubeGeo(1);
+    const lanternPostGeo = buildLanternPostGeo();
+    const wakeGeo = new THREE.PlaneGeometry(3.8, 6.4, 1, 1);
+    wakeGeo.rotateX(-Math.PI * 0.5);
+
+    const HOUSE_SPECS = [
+      { primary: '#a61c20', trim: '#f2c444', letter: 'G', wakeHex: 0xe87038 }, // Gryffindor
+      { primary: '#187242', trim: '#dce4ee', letter: 'S', wakeHex: 0x38c878 }, // Slytherin
+      { primary: '#1e4ea8', trim: '#dfa056', letter: 'R', wakeHex: 0x4c8ef2 }, // Ravenclaw
+      { primary: '#e6b224', trim: '#1d1f26', letter: 'H', wakeHex: 0xf0c240 }, // Hufflepuff
+    ];
+
+    function createLanternBoat(index, isHagridLead) {
+      const root = new THREE.Group();
+      const hullMat = makeWoodMat(isHagridLead ? 0x52341e : 0x624228);
+      const seatMat = makeWoodMat(isHagridLead ? 0x6a4528 : 0x7a5334);
+
+      root.add(new THREE.Mesh(boatHullGeo, hullMat));
+      // Solid contoured floorboard deck above waterline (100% visible & watertight from overhead!)
+      root.add(new THREE.Mesh(watertightDeckGeo, seatMat));
+      root.add(new THREE.Mesh(gunwaleLGeo, seatMat));
+      root.add(new THREE.Mesh(gunwaleRGeo, seatMat));
+
+      const benchSpecs = [
+        { z: 0.72, w: 0.80 },
+        { z: -0.02, w: 1.02 },
+        { z: -0.78, w: 0.78 },
+      ];
+      for (const bs of benchSpecs) {
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(bs.w, 0.055, 0.30), seatMat);
+        bench.position.set(0, 0.39, bs.z);
+        root.add(bench);
+      }
+
+      // Bow brass mooring ring
+      const bowRing = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.012, 6, 12), brassMat);
+      bowRing.position.set(0, 0.65, 1.72);
+      root.add(bowRing);
+
+      // Subtle warm interior cabin light so all cargo & wooden floorboards read crisply from top-down & side views!
+      const cabinGlow = new THREE.PointLight(0xffb85c, isHagridLead ? 1.8 : 1.0, isHagridLead ? 6.0 : 3.8);
+      cabinGlow.position.set(0, 1.05, 0.15);
+      root.add(cabinGlow);
+
+      let sternFlag = null;
+
+      // Plan A & B: Rich, unmistakable cargo for Hagrid's Lead Boat & all 4 First-Year Boats!
+      if (isHagridLead) {
+        // Two wooden oak barrels + double-stacked cargo trunks + coiled rope + stern Hogwarts crimson/gold pennant!
+        const barrel1 = buildHagridBarrel();
+        barrel1.position.set(-0.24, 0.17, -0.45);
+        root.add(barrel1);
+
+        const barrel2 = buildHagridBarrel();
+        barrel2.scale.setScalar(0.86);
+        barrel2.position.set(0.22, 0.17, -0.52);
+        root.add(barrel2);
+
+        const bigTrunk = buildHogwartsTrunk(0x5c2e1c, 0.76, 0.38, 0.44);
+        bigTrunk.position.set(0.0, 0.17, 0.28);
+        bigTrunk.rotation.y = 0.08;
+        root.add(bigTrunk);
+
+        const topBag = buildHogwartsTrunk(0x3a2618, 0.44, 0.24, 0.30);
+        topBag.position.set(-0.08, 0.55, 0.26);
+        topBag.rotation.y = -0.22;
+        root.add(topBag);
+
+        const rope = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.042, 8, 16), makePropMat(0xa68256, 0.92));
+        rope.rotation.x = Math.PI * 0.5;
+        rope.position.set(0.18, 0.45, 0.74);
+        root.add(rope);
+
+        const pen = buildPennantFlag('#7e1418', '#f2cc68', 'H', 1.95, 1.15, 0.56);
+        pen.group.position.set(0, 0.42, -1.48);
+        root.add(pen.group);
+        sternFlag = pen.flag;
+      } else {
+        const hs = HOUSE_SPECS[(index - 1) % 4];
+        const mirror = index % 2 === 0 ? 1 : -1;
+
+        // 1. House Stern Pennant Flag (instantly identifies Gryffindor/Slytherin/Ravenclaw/Hufflepuff in overview!)
+        const hPen = buildPennantFlag(hs.primary, hs.trim, hs.letter, 1.32, 0.82, 0.40);
+        hPen.group.position.set(0, 0.40, -1.42);
+        root.add(hPen.group);
+        sternFlag = hPen.flag;
+
+        // 2. Vibrant House Scarf draped prominently over the OUTER gunwale hull side!
+        const scarf = buildHouseScarf(hs.primary, hs.trim);
+        scarf.group.position.set(mirror * 0.62, 0.59, 0.14);
+        if (mirror < 0) scarf.group.rotation.y = Math.PI;
+        root.add(scarf.group);
+
+        // 3. Airy Brass Owl Cage perched on center bench (no wireframe glare!)
+        const cage = buildOwlCage(index % 2 === 1);
+        cage.position.set(mirror * 0.16, 0.42, -0.02);
+        root.add(cage);
+
+        // 4. Double-stacked Hogwarts Luggage Trunks (top trunk tinted in House color!)
+        const trunkBot = buildHogwartsTrunk(index % 2 === 0 ? 0x6b2c20 : 0x4b301c, 0.62, 0.32, 0.36);
+        trunkBot.position.set(mirror * -0.06, 0.17, -0.44);
+        trunkBot.rotation.y = mirror * 0.10;
+        root.add(trunkBot);
+
+        const trunkTop = buildHogwartsTrunk(hs.primary, 0.44, 0.22, 0.26);
+        trunkTop.position.set(mirror * -0.03, 0.49, -0.46);
+        trunkTop.rotation.y = -mirror * 0.18;
+        root.add(trunkTop);
+
+        // 5. Pointed Wizard Hat on front bench
+        const hat = buildWizardHat();
+        hat.position.set(mirror * -0.14, 0.42, 0.72);
+        hat.rotation.y = index * 1.1;
+        root.add(hat);
+
+        // 6. Pewter Cauldron on front bench opposite the hat
+        const cauldron = buildPewterCauldron();
+        cauldron.position.set(mirror * 0.20, 0.42, 0.70);
+        root.add(cauldron);
+
+        // 7. Stack of Colorful Hogwarts Spellbooks on rear bench
+        const books = buildSpellbookStack();
+        books.position.set(mirror * 0.16, 0.42, -0.78);
+        root.add(books);
+      }
+
+      // Curved wrought-iron lantern post
+      root.add(new THREE.Mesh(lanternPostGeo, ironMat));
+
+      // Swinging Hexagonal Brass Bow Lantern (oversized Storm Lantern for Hagrid's lead boat!)
+      const lanternPivot = new THREE.Group();
+      lanternPivot.position.set(0, 1.49, 1.88);
+      const lScale = isHagridLead ? 1.42 : 1.04;
+
+      const lanternBody = new THREE.Group();
+      lanternBody.scale.setScalar(lScale);
+
+      const hookRing = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.007, 6, 12), brassMat);
+      hookRing.position.y = -0.025;
+      lanternBody.add(hookRing);
+
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.118, 0.095, 6), brassMat);
+      cap.position.y = -0.085;
+      lanternBody.add(cap);
+
+      const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.078, 0.045, 6), brassMat);
+      basePlate.position.y = -0.325;
+      lanternBody.add(basePlate);
+
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.21, 6), brassMat);
+        rib.position.set(Math.cos(a) * 0.092, -0.215, Math.sin(a) * 0.092);
+        lanternBody.add(rib);
+      }
+
+      const lanternUniforms = {
+        uInt: { value: 0.55 },
+        uClock: { value: 0 },
+        uSeed: { value: index * 1.73 },
+      };
+      const glassMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        vertexShader: `varying vec3 vL; void main(){ vL=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uInt; uniform float uClock; uniform float uSeed;
+          varying vec3 vL;
+          void main() {
+            float fl = 0.90 + 0.10 * sin(uClock * 5.2 + uSeed) * cos(uClock * 8.7 + uSeed * 2.1);
+            float core = exp(-dot(vL.xz, vL.xz) * 140.0) * exp(-vL.y * vL.y * 160.0);
+            vec3 col = mix(vec3(0.94, 0.56, 0.16), vec3(1.18, 0.92, 0.48), 0.35 + 0.65 * core) * uInt * fl;
+            col = 1.0 - exp(-col * 1.15);
+            gl_FragColor = vec4(col, 0.92);
+          }
+        `,
+      });
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.074, 0.195, 6), glassMat);
+      glass.position.y = -0.215;
+      lanternBody.add(glass);
+
+      const haloMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            mv.xy += position.xy;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uInt; uniform float uClock; uniform float uSeed;
+          varying vec2 vUv;
+          void main() {
+            float r = length(vUv - 0.5) * 2.0;
+            float g = exp(-r * r * 5.4);
+            if (g < 0.015) discard;
+            float fl = 0.92 + 0.08 * sin(uClock * 5.2 + uSeed);
+            vec3 col = 1.0 - exp(-vec3(1.0, 0.68, 0.26) * g * uInt * fl * 1.12);
+            gl_FragColor = vec4(col, g * 0.58 * uInt);
+          }
+        `,
+      });
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.55), haloMat);
+      halo.position.y = -0.215;
+      lanternBody.add(halo);
+
+      // Rising warm-gold magic embers drifting up from each lit lantern (Plan C!)
+      const EMBER_N = 14;
+      const ePos = new Float32Array(EMBER_N * 3);
+      const eSeed = new Float32Array(EMBER_N * 3);
+      for (let k = 0; k < EMBER_N; k++) {
+        eSeed[k * 3] = Math.random() * Math.PI * 2;
+        eSeed[k * 3 + 1] = 0.5 + Math.random() * 0.8;
+        eSeed[k * 3 + 2] = Math.random();
+      }
+      const eGeo = new THREE.BufferGeometry();
+      const eAttr = new THREE.BufferAttribute(ePos, 3);
+      eGeo.setAttribute('position', eAttr);
+      eGeo.setAttribute('aSeed', new THREE.BufferAttribute(eSeed, 3));
+      const eMat = new THREE.ShaderMaterial({
+        uniforms: lanternUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          attribute vec3 aSeed;
+          uniform float uClock; uniform float uInt;
+          varying float vA;
+          void main() {
+            float life = fract(uClock * 0.42 * aSeed.y + aSeed.z);
+            vec3 p = vec3(
+              cos(aSeed.x + life * 4.5) * (0.06 + life * 0.22),
+              -0.12 + life * 1.15,
+              sin(aSeed.x + life * 4.5) * (0.06 + life * 0.22)
+            );
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            float d = max(1.0, -mv.z);
+            vA = sin(life * 3.14159) * smoothstep(0.45, 1.1, uInt) * 0.72;
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp(24.0 * (1.0 - life * 0.5) / d, 1.4, 5.2);
+          }
+        `,
+        fragmentShader: `
+          varying float vA;
+          void main() {
+            float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 20.0);
+            if (m < 0.02 || vA < 0.01) discard;
+            gl_FragColor = vec4(vec3(1.0, 0.78, 0.34), m * vA);
+          }
+        `,
+      });
+      const embers = new THREE.Points(eGeo, eMat);
+      embers.frustumCulled = false;
+      lanternBody.add(embers);
+
+      lanternPivot.add(lanternBody);
+      root.add(lanternPivot);
+
+      // V-shaped Kelvin wake + subtle house-colored magic wake shimmer when Lumos triggers!
+      const wakeColHex = isHagridLead ? 0xf6c656 : HOUSE_SPECS[(index - 1) % 4].wakeHex;
+      const wakeUniforms = {
+        uClock: { value: 0 },
+        uInt: { value: 0.5 },
+        uSeed: { value: index * 2.1 },
+        uMagicCol: { value: new THREE.Color(wakeColHex) },
+      };
+      const wakeMat = new THREE.ShaderMaterial({
+        uniforms: wakeUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uClock; uniform float uInt; uniform float uSeed; uniform vec3 uMagicCol;
+          varying vec2 vUv;
+          void main() {
+            float back = 1.0 - vUv.y;
+            float x = abs(vUv.x - 0.5) * 2.0;
+            float armX = 0.07 + back * 0.68;
+            float vArm = exp(-pow((x - armX) * 9.5, 2.0)) * smoothstep(0.0, 0.14, back) * smoothstep(1.0, 0.25, back);
+            float ripple = 0.55 + 0.45 * sin(back * 26.0 - uClock * 5.0 + uSeed);
+            float centerWash = exp(-x * x * 18.0) * exp(-back * 3.2) * 0.48;
+            float a = (vArm * ripple + centerWash) * (0.28 + 0.20 * clamp(uInt - 0.45, 0.0, 1.0));
+            if (a < 0.01) discard;
+            vec3 col = mix(vec3(0.45, 0.64, 0.88), uMagicCol, clamp((uInt - 0.50) * 1.35, 0.0, 0.90));
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+      const wake = new THREE.Mesh(wakeGeo, wakeMat);
+      wake.position.set(0, 0.03, -3.55);
+      root.add(wake);
+
+      if (isHagridLead) root.scale.setScalar(1.56);
+      scene.add(root);
+      return { root, lanternPivot, sternFlag, hullMat, seatMat, lanternUniforms, wakeUniforms, baseScale: isHagridLead ? 1.56 : 1.0 };
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Plan B: Hagrid Lead Boat + Staggered V-Formation Flotilla Funneling into Harbour
+    // -------------------------------------------------------------------------
+    const FLOTILLA_SPECS = [
+      { isHagrid: true, sOff: 0.62, latOff: 0.0 },   // Hagrid's larger lead pilot boat!
+      { isHagrid: false, sOff: 0.45, latOff: -2.6 }, // First-year boat 1 (port)
+      { isHagrid: false, sOff: 0.39, latOff: 2.4 },  // First-year boat 2 (starboard)
+      { isHagrid: false, sOff: 0.22, latOff: -1.9 }, // First-year boat 3 (port-aft)
+      { isHagrid: false, sOff: 0.14, latOff: 2.8 },  // First-year boat 4 (starboard-aft)
+    ];
+
+    const boats = FLOTILLA_SPECS.map((sp, i) => ({
+      ...createLanternBoat(i, sp.isHagrid),
+      idx: i,
+      isHagrid: sp.isHagrid,
+      s: sp.sOff,
+      latOff: sp.latOff,
+      intensity: sp.isHagrid ? 0.72 : 0.48,
+    }));
+
+    function evalBoatPath(s, latOff, out) {
+      // s in [0, 1]: z goes from +30 (open lake) -> -18 (underground harbour archway)
+      const z = 30.0 - s * 48.0;
+      const centerCurve = Math.sin(s * Math.PI * 1.35) * 3.4 * (1.0 - s * 0.78);
+      // Naturally funnel staggered V-formation into a single file line as boats approach the archway!
+      const funnel = smoothstepJS(0.92, 0.60, s);
+      out.set(centerCurve + latOff * funnel, 0.0, z);
+      return out;
+    }
+
+    function smoothstepJS(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    // Camera modes & Plan C Lumos Expanding Wave Trigger
+    let camMode = 'overview';
+    let waveStart = -999;
+    let waveOrigin = new THREE.Vector3(0, 0, 0);
+    const WAVE_SPEED = 16.5; // m/s expanding across the lake
+
+    const btnOverview = document.getElementById('btnOverview');
+    const btnLeadBoat = document.getElementById('btnLeadBoat');
+    const btnHagrid = document.getElementById('btnHagrid');
+    const btnLumos = document.getElementById('btnLumos');
+
+    function setCamMode(mode) {
+      camMode = mode;
+      btnOverview.classList.toggle('active', mode === 'overview');
+      btnLeadBoat.classList.toggle('active', mode === 'lead');
+      btnHagrid.classList.toggle('active', mode === 'hagrid');
+      if (mode === 'overview') {
+        camera.position.set(17.5, 6.4, 23.0);
+        controls.target.set(0, 1.1, 1.0);
+      }
+    }
+    btnOverview.onclick = () => setCamMode('overview');
+    btnLeadBoat.onclick = () => setCamMode('lead');
+    btnHagrid.onclick = () => setCamMode('hagrid');
+    btnLumos.onclick = () => {
+      waveStart = clockTime;
+      waveOrigin.copy(boats[0].root.position);
+      waveOrigin.y = 0;
+      waterUniforms.uWaveOrigin.value.copy(waveOrigin);
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let clockTime = 0;
+    let last = performance.now();
+    const tmpP0 = new THREE.Vector3();
+    const tmpP1 = new THREE.Vector3();
+    const tmpLanternWorld = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      clockTime += dt;
+
+      waterUniforms.uClock.value = clockTime;
+      mistUniforms.uClock.value = clockTime;
+
+      // Update expanding silver-gold Lumos wave ring
+      const waveAge = clockTime - waveStart;
+      const waveRadius = waveAge >= 0 && waveAge < 3.4 ? waveAge * WAVE_SPEED : -10.0;
+      const waveAlpha = waveAge >= 0 && waveAge < 3.4
+        ? Math.sin((waveAge / 3.4) * Math.PI) * 0.85
+        : 0.0;
+      waterUniforms.uWaveRadius.value = waveRadius;
+      waterUniforms.uWaveAlpha.value = waveAlpha;
+
+      const lumosActive = waveAge >= 0 && waveAge < 8.5;
+      btnLumos.classList.toggle('active', lumosActive);
+
+      // Update 4 harbour braziers (ignite as expanding Lumos wave hits them!)
+      let avgBrazier = 0;
+      for (const br of braziers) {
+        const distFromWave = Math.hypot(br.pos.x - waveOrigin.x, br.pos.z - waveOrigin.z);
+        const hitTime = waveStart + distFromWave / WAVE_SPEED;
+        const lit = clockTime >= hitTime && clockTime < (waveStart + 8.5);
+        const target = lit ? 1.25 : 0.34;
+        br.intensity += (target - br.intensity) * Math.min(1.0, dt * (lit ? 4.5 : 1.4));
+        br.uniforms.uClock.value = clockTime;
+        br.uniforms.uInt.value = br.intensity;
+        avgBrazier += br.intensity;
+      }
+      avgBrazier /= braziers.length;
+      waterUniforms.uBrazierInt.value = avgBrazier;
+      harbourLight.intensity = 1.8 + avgBrazier * 2.2;
+
+      // Pick best first-year boat for close-up camera
+      let firstYearFocus = boats[1];
+      let bestDist = Infinity;
+
+      for (const b of boats) {
+        // Ignited right when the expanding Lumos ring sweeps past this boat!
+        const distFromWave = Math.hypot(b.root.position.x - waveOrigin.x, b.root.position.z - waveOrigin.z);
+        const hitTime = waveStart + distFromWave / WAVE_SPEED;
+        const lit = clockTime >= hitTime && clockTime < (waveStart + 8.5);
+        const baseInt = b.isHagrid ? 0.68 : 0.45;
+        const targetInt = lit ? (b.isHagrid ? 1.32 : 1.18) : baseInt;
+        b.intensity += (targetInt - b.intensity) * Math.min(1.0, dt * (lit ? 4.8 : 1.5));
+
+        const speed = 0.019 * (1.0 + Math.max(0, b.intensity - baseInt) * 0.72);
+        b.s = (b.s + dt * speed) % 1.0;
+
+        evalBoatPath(b.s, b.latOff, tmpP0);
+        evalBoatPath(Math.min(0.999, b.s + 0.01), b.latOff, tmpP1);
+
+        const bob = 0.05 + Math.sin(clockTime * 1.45 + b.idx * 1.6) * 0.045;
+        b.root.position.set(tmpP0.x, bob, tmpP0.z);
+
+        const yaw = Math.atan2(tmpP1.x - tmpP0.x, tmpP1.z - tmpP0.z);
+        const pitch = Math.cos(clockTime * 1.45 + b.idx * 1.6) * 0.032;
+        const roll = Math.sin(clockTime * 1.12 + b.idx * 2.3) * 0.048;
+        b.root.rotation.order = 'YXZ';
+        b.root.rotation.set(pitch, yaw, roll);
+        if (b.sternFlag) {
+          b.sternFlag.rotation.y = Math.PI * 0.5 + Math.sin(clockTime * 3.4) * 0.14;
+        }
+
+        const edgeFade = Math.min(b.s / 0.08, (1.0 - b.s) / 0.08, 1.0);
+        const sc = b.baseScale * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
+        b.root.scale.setScalar(sc);
+
+        b.lanternPivot.rotation.z = -roll * 1.4 + Math.sin(clockTime * 2.2 + b.idx) * 0.06;
+        b.lanternPivot.rotation.x = -pitch * 1.2 + Math.cos(clockTime * 1.9 + b.idx) * 0.04;
+
+        b.hullMat.uniforms.uLanternInt.value = b.intensity;
+        b.seatMat.uniforms.uLanternInt.value = b.intensity;
+        b.lanternUniforms.uInt.value = b.intensity;
+        b.lanternUniforms.uClock.value = clockTime;
+        b.wakeUniforms.uClock.value = clockTime;
+        b.wakeUniforms.uInt.value = b.intensity;
+
+        b.root.updateMatrixWorld();
+        tmpLanternWorld.set(0, -0.215, 0);
+        b.lanternPivot.localToWorld(tmpLanternWorld);
+        lanternWorldPositions[b.idx].copy(tmpLanternWorld);
+        lanternIntensities[b.idx] = b.intensity * (sc / b.baseScale);
+
+        if (!b.isHagrid) {
+          const dMid = Math.abs(b.s - 0.44);
+          if (dMid < bestDist) {
+            bestDist = dMid;
+            firstYearFocus = b;
+          }
+        }
+      }
+
+      if (camMode === 'lead' || camMode === 'hagrid') {
+        const targetBoat = camMode === 'hagrid' ? boats[0] : firstYearFocus;
+        const bp = targetBoat.root.position;
+        evalBoatPath(Math.min(0.999, targetBoat.s + 0.02), targetBoat.latOff, tmpP1);
+        const fwd = tmpP1.clone().sub(bp).normalize();
+        const side = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+
+        controls.target.lerp(bp.clone().add(new THREE.Vector3(0, 0.65, 0)), 0.14);
+        const desired = bp.clone()
+          .addScaledVector(fwd, camMode === 'hagrid' ? 3.8 : 2.6)
+          .addScaledVector(side, camMode === 'hagrid' ? 4.2 : 2.8)
+          .add(new THREE.Vector3(0, camMode === 'hagrid' ? 2.1 : 1.75, 0));
+        camera.position.lerp(desired, 0.09);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
