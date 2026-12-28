@@ -839,8 +839,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     const group = new THREE.Object3D();
     group.name = 'EasterEgg_Patronus';
 
-    const CX = 248.0;
-    const CY = 118.0;
+    const CX = 272.0;
+    const CY = 162.0;
 
     const lakeStagRoot = new THREE.Object3D();
     lakeStagRoot.scale.setScalar(1.22);
@@ -6401,13 +6401,14 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return { root, lanternPivot, sternFlag, hullMat, seatMat, lanternUniforms, wakeUniforms, baseScale };
     }
 
-    // 5-boat staggered V-formation gliding from open Black Lake (282, 128) toward real Boathouse (225, 96)!
+    // 5-boat staggered V-formation gliding from distant SE Black Lake mist (335, 76) straight INSIDE real Boathouse archway (206, 88)!
+    // Completely separated from Black Lake Patronus Stag (CX=272, CY=162, y in [148..176]) by 50+ meters!
     const FLOTILLA_SPECS = [
-      { isHagrid: true, sOff: 0.64, latOff: 0.0 },
-      { isHagrid: false, sOff: 0.46, latOff: -3.2 },
-      { isHagrid: false, sOff: 0.40, latOff: 3.0 },
-      { isHagrid: false, sOff: 0.22, latOff: -2.4 },
-      { isHagrid: false, sOff: 0.14, latOff: 3.4 },
+      { isHagrid: true, sOff: 0.66, latOff: 0.0 },
+      { isHagrid: false, sOff: 0.52, latOff: -3.4 },
+      { isHagrid: false, sOff: 0.46, latOff: 3.2 },
+      { isHagrid: false, sOff: 0.30, latOff: -2.6 },
+      { isHagrid: false, sOff: 0.22, latOff: 3.6 },
     ];
     const boats = FLOTILLA_SPECS.map((sp, i) => ({
       ...createLanternBoat(i, sp.isHagrid),
@@ -6423,9 +6424,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       return t * t * (3 - 2 * t);
     }
 
-    // Local path: start (x=+34, z=-20) [world (282, 128)] -> end (x=-23, z=+12) [world (225, 96)]
-    const PATH_SX = 34.0, PATH_SZ = -20.0;
-    const PATH_EX = -23.0, PATH_EZ = 12.0;
+    // Local path (World = (248 + x, 108 - z)):
+    // Start: local (+87, +32) => World (335, 76) [far SE Black Lake mist, ~130m away]
+    // Boathouse water archway entrance: World ~(221, 95) [s ~ 0.88]
+    // End: local (-42, +20) => World (206, 88) [deep INSIDE real stone Boathouse walls so boats NEVER vanish in open water!]
+    const PATH_SX = 87.0, PATH_SZ = 32.0;
+    const PATH_EX = -42.0, PATH_EZ = 20.0;
     const PATH_DX = PATH_EX - PATH_SX, PATH_DZ = PATH_EZ - PATH_SZ;
     const PATH_LEN = Math.hypot(PATH_DX, PATH_DZ);
     const PERP_X = -PATH_DZ / PATH_LEN;
@@ -6434,19 +6438,18 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     function evalBoatPath(s, latOff, out) {
       const cx = PATH_SX + PATH_DX * s;
       const cz = PATH_SZ + PATH_DZ * s;
-      const sCurve = Math.sin(s * Math.PI * 1.35) * 3.8 * (1.0 - s * 0.72);
-      const funnel = smoothstepJS(0.94, 0.62, s);
+      // Gentle S-curve on open lake, straightening completely before s=0.80 to enter archway cleanly in single file!
+      const sCurve = Math.sin(s * Math.PI * 1.4) * 4.5 * smoothstepJS(0.84, 0.45, s);
+      const funnel = smoothstepJS(0.82, 0.56, s);
       const lat = sCurve + latOff * funnel;
       out.set(cx + PERP_X * lat, 0.0, cz + PERP_Z * lat);
       return out;
     }
 
-    // 4 Ancient Harbour Welcome Braziers on floating/dockside iron pedestals flanking the Boathouse water entrance
+    // 2 Ancient Welcome Braziers flanking the real Boathouse stone archway piers (World ~(224, 99) and (222, 90))
     const brazierLocalCoords = [
-      new THREE.Vector3(PATH_EX + PERP_X * -5.8 - PATH_DX * 0.12, 0.0, PATH_EZ + PERP_Z * -5.8 - PATH_DZ * 0.12),
-      new THREE.Vector3(PATH_EX + PERP_X * 5.8 - PATH_DX * 0.12, 0.0, PATH_EZ + PERP_Z * 5.8 - PATH_DZ * 0.12),
-      new THREE.Vector3(PATH_EX + PERP_X * -4.6 - PATH_DX * 0.02, 0.0, PATH_EZ + PERP_Z * -4.6 - PATH_DZ * 0.02),
-      new THREE.Vector3(PATH_EX + PERP_X * 4.6 - PATH_DX * 0.02, 0.0, PATH_EZ + PERP_Z * 4.6 - PATH_DZ * 0.02),
+      new THREE.Vector3(-24.0, 0.0, 9.0),
+      new THREE.Vector3(-26.0, 0.0, 18.0),
     ];
     const braziers = [];
     const brazierPillarGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.2, 8);
@@ -6567,14 +6570,31 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       `,
     });
     const mistMeshes = [];
-    for (const [my, msz] of [[0.38, 72], [0.95, 62]]) {
+    for (const [my, msz] of [[0.38, 86], [0.95, 74]]) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(msz, msz), mistMat);
       m.rotation.x = -Math.PI * 0.5;
-      m.position.set(4, my, -4);
+      m.position.set(18, my, 24);
       m.renderOrder = 2;
       group.add(m);
       mistMeshes.push(m);
     }
+
+    // Canon Book Echo: 2 arrived First-Year Lantern Boats moored gently inside the Underground Harbour (tn[17]: 179, -15.36, 2.38 looking West!)
+    // Local = (WorldX - 248, 0, 108 - WorldY)
+    const harbourMooredSpecs = [
+      { idx: 1, lx: 168.0 - ANCHOR_X, lz: ANCHOR_Y - (-13.8), yaw: -Math.PI * 0.56 }, // Gryffindor boat moored inside north side of cave
+      { idx: 3, lx: 163.5 - ANCHOR_X, lz: ANCHOR_Y - (-17.8), yaw: -Math.PI * 0.44 }, // Ravenclaw boat moored inside south side of cave
+    ];
+    const harbourMooredBoats = harbourMooredSpecs.map((ms) => {
+      const b = createLanternBoat(ms.idx, false);
+      b.root.position.set(ms.lx, 0.06, ms.lz);
+      b.root.rotation.order = 'YXZ';
+      b.root.rotation.y = ms.yaw;
+      // Moored boats are stationary, so hide high-speed V-wake mesh
+      const wakeMesh = b.root.children[b.root.children.length - 1];
+      if (wakeMesh) wakeMesh.visible = false;
+      return { ...b, ms, intensity: 0.78 };
+    });
 
     // Expanding Silver-Gold Lumos Magic Ring sweeping across the lake surface (local y = 0.24)
     const waveUniforms = {
@@ -6672,7 +6692,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const targetInt = lit ? (b.isHagrid ? 1.32 : 1.18) : baseInt;
           if (!reflecting) {
             b.intensity += (targetInt - b.intensity) * Math.min(1.0, dt * (lit ? 4.8 : 1.5));
-            const speed = 0.016 * (1.0 + Math.max(0, b.intensity - baseInt) * 0.72);
+            const speed = 0.011 * (1.0 + Math.max(0, b.intensity - baseInt) * 0.72);
             b.s = (b.s + dt * speed) % 1.0;
           }
 
@@ -6691,7 +6711,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             b.sternFlag.rotation.y = Math.PI * 0.5 + Math.sin(clock * 3.4 + b.idx) * 0.14;
           }
 
-          const edgeFade = Math.min(b.s / 0.08, (1.0 - b.s) / 0.08, 1.0);
+          // Fade smoothly only in far SE mist (s < 0.06) and deep INSIDE stone Boathouse walls (s > 0.94)
+          const edgeFade = Math.min(b.s / 0.06, (1.0 - b.s) / 0.06, 1.0);
           const sc = b.baseScale * (0.001 + 0.999 * edgeFade * edgeFade * (3.0 - 2.0 * edgeFade));
           b.root.scale.setScalar(sc);
 
@@ -6702,6 +6723,22 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           b.seatMat.uniforms.uLanternInt.value = b.intensity;
           b.lanternUniforms.uInt.value = b.intensity;
           b.wakeUniforms.uInt.value = b.intensity;
+        }
+
+        // Update 2 moored First-Year boats inside Underground Harbour
+        const harbourLumos = clock >= waveStart && clock < (waveStart + 9.0);
+        for (const hb of harbourMooredBoats) {
+          const target = harbourLumos ? 1.22 : 0.78;
+          if (!reflecting) hb.intensity += (target - hb.intensity) * Math.min(1.0, dt * 3.0);
+          const bob = 0.05 + Math.sin(clock * 1.25 + hb.ms.idx * 2.1) * 0.032;
+          const roll = Math.sin(clock * 0.95 + hb.ms.idx * 1.7) * 0.036;
+          hb.root.position.y = bob;
+          hb.root.rotation.set(Math.cos(clock * 1.1 + hb.ms.idx) * 0.02, hb.ms.yaw + Math.sin(clock * 0.5 + hb.ms.idx) * 0.03, roll);
+          if (hb.sternFlag) hb.sternFlag.rotation.y = Math.PI * 0.5 + Math.sin(clock * 2.1 + hb.ms.idx) * 0.08;
+          hb.lanternPivot.rotation.z = -roll * 1.3 + Math.sin(clock * 1.8 + hb.ms.idx) * 0.04;
+          hb.hullMat.uniforms.uLanternInt.value = hb.intensity;
+          hb.seatMat.uniforms.uLanternInt.value = hb.intensity;
+          hb.lanternUniforms.uInt.value = hb.intensity;
         }
 
         return !reflecting && this.isNear(camPos);
