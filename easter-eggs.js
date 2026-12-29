@@ -11573,6 +11573,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'transfiguration', name: '变形庭院 · 麦格教授的银虎斑猫', place: 12 },
     { id: 'viaduct', name: '高架桥庭院 · 石像骑士与守护穹顶', place: 6 },
     { id: 'harbour', name: '地下港口 · 金蛋与人鱼之歌', place: 17 },
+    { id: 'palmhouse', name: '棕榈厅 · 魔鬼网与太阳强光咒', place: 11 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -11812,6 +11813,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
         { key: 'U', label: '清水如泉 · Aguamenti', action: () => lumos.castAguamenti() },
       ],
+      palmhouse: [
+        { key: 'L', label: '太阳强光 · Lumos Solem', action: () => lumos.toggle() },
+      ],
     };
 
     let currentId = null;
@@ -11876,6 +11880,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const historyClassroom = createHistoryClassroomEasterEgg(THREE, scene, uniforms);
       const viaduct = window.HogwartsEggModules?.createViaductCourtyardEasterEgg?.(THREE, scene);
       const harbour = window.HogwartsEggModules?.createUndergroundHarbourEasterEgg?.(THREE, scene);
+      const palmHouse = window.HogwartsEggModules?.createPalmHouseEasterEgg?.(THREE, scene, shader);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -11897,6 +11902,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onLumos(clock, camPos, isOn) {
+          if (palmHouse?.isNear(camPos)) {
+            const litNow = palmHouse.triggerLumos(clock, isOn);
+            if (litNow) {
+              notifyDiscovery('palmhouse', '棕榈厅 · 魔鬼网与太阳强光咒', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Lumos Solem · 太阳强光倾泻而下！畏光的魔鬼网剧烈痉挛退缩，荧光夜兰层层盛开！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ Nox · 日光散去，夜兰缓缓合拢，魔鬼网再度从花坛阴影中苏醒蔓生。');
+            }
+            return true;
+          }
           if (boathouse.isNear(camPos)) {
             boathouse.triggerLumos(clock, isOn);
             if (isOn) {
@@ -12073,6 +12088,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atHistory = historyClassroom.update(clock, camPos, reflecting, enabled);
           const atViaduct = viaduct ? viaduct.update(clock, camPos, reflecting, enabled) : false;
           const atHarbour = harbour ? harbour.update(clock, camPos, reflecting, enabled) : false;
+          const atPalmHouse = palmHouse ? palmHouse.update(clock, camPos, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12093,7 +12109,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               if (atClockTower) notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
               if (atHistory) notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
 
-              const hintId = atGreenhouse ? 'greenhouse'
+              const hintId = atPalmHouse ? 'palmhouse'
+                : atGreenhouse ? 'greenhouse'
                 : atHistory ? 'history'
                 : atViaduct ? 'viaduct'
                 : atHarbour ? 'harbour'

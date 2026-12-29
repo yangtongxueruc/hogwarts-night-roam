@@ -1,0 +1,1146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>棕榈厅 · 魔鬼网与太阳强光咒 (Devil's Snare & Lumos Solem) Demo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #040912; color: #f0ebdf;
+      font-family: "Georgia", "Noto Serif SC", "Songti SC", serif;
+    }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    #hud {
+      position: fixed; top: 14px; left: 14px; z-index: 10; max-width: 400px;
+      background: rgba(6, 15, 22, 0.84); border: 1px solid rgba(235, 206, 138, 0.36);
+      border-radius: 12px; padding: 13px 16px; backdrop-filter: blur(8px);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.62);
+    }
+    #hud h1 { font-size: 15px; color: #f0d492; letter-spacing: 0.7px; margin-bottom: 5px; }
+    #hud p { font-size: 11.8px; line-height: 1.56; color: #cfe2d8; margin-bottom: 9px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+    button {
+      background: rgba(12, 28, 26, 0.92); color: #f0ebdf;
+      border: 1px solid rgba(132, 212, 168, 0.44); border-radius: 999px;
+      padding: 5.5px 11.5px; font-size: 11.8px; cursor: pointer; transition: all 0.2s;
+      font-family: inherit;
+    }
+    button:hover { background: rgba(118, 206, 158, 0.22); color: #fff; }
+    button.active {
+      background: rgba(242, 208, 126, 0.26); border-color: #f7df9d; color: #fff8e2;
+      box-shadow: 0 0 14px rgba(242, 208, 126, 0.32);
+    }
+    button.spell {
+      background: linear-gradient(135deg, rgba(245, 210, 120, 0.24), rgba(110, 198, 148, 0.22));
+      border-color: rgba(245, 214, 134, 0.72); color: #fff5d6; font-weight: 600;
+    }
+    #status {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 10; background: rgba(6, 14, 20, 0.84);
+      border: 1px solid rgba(235, 206, 138, 0.38); border-radius: 999px;
+      padding: 7px 18px; font-size: 12.5px; color: #f4dfaa; letter-spacing: 0.5px;
+      backdrop-filter: blur(8px); white-space: nowrap;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h1>🌿 棕榈厅 · 魔鬼网与太阳强光咒</h1>
+    <p>
+      按 <b>L</b> 键或下方按钮施放 <b>Lumos Solem（太阳强光）</b>：<br/>
+      畏光的深绿魔鬼网藤蔓在日光柱下剧烈痉挛、向花坛深处盘绕退缩；被压制的荧光夜兰随之层层盛开，金翠孢子顺着玻璃穹顶盘旋升空。
+    </p>
+    <div class="btns">
+      <button id="btnCast" class="spell" type="button">☀️ 施放 Lumos Solem [L]</button>
+    </div>
+    <div class="btns">
+      <button id="btnCamMain" class="active" type="button">🏛 棕榈厅默认机位</button>
+      <button id="btnCamClose" type="button">🔍 藤蔓与叶片特写</button>
+      <button id="btnCamDome" type="button">✨ 穹顶光柱全景</button>
+    </div>
+  </div>
+  <div id="status">✦ 暗夜静谧态：魔鬼网正从花坛向外试探蔓生 — 按 [L] 施放 Lumos Solem</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040914);
+    scene.fog = new THREE.FogExp2(0x050c18, 0.019);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 140);
+    // Matches main-game Palm House view: ~10.8m from planter center, eye height ~1.35m above floor
+    camera.position.set(2.8, 1.85, 10.4);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 22.0;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.target.set(0, 2.35, 0);
+    controls.update();
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const uniforms = {
+      uTime: { value: 0 },
+      uLight: { value: 0 },   // 0..1 Lumos Solem intensity
+      uRecoil: { value: 0 },  // 0..1 Devil's Snare retraction
+      uFlinch: { value: 0 },  // 0..1 photophobic tremor impulse
+      uBloom: { value: 0 }    // 0..1 Night-bloom flower opening
+    };
+
+    // =========================================================================
+    // 1. Palm House Conservatory Backdrop (Octagonal Planter, Palms, Glass Dome)
+    // =========================================================================
+    // Flagstone Floor
+    const floorMat = new THREE.ShaderMaterial({
+      uniforms: { uLight: uniforms.uLight },
+      vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `
+        varying vec3 vW; uniform float uLight;
+        float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+        void main(){
+          float r = length(vW.xz);
+          vec2 tile = floor(vW.xz * 1.15);
+          vec2 f = fract(vW.xz * 1.15);
+          float grout = smoothstep(0.03, 0.07, min(f.x, f.y)) * smoothstep(0.03, 0.07, min(1.0-f.x, 1.0-f.y));
+          float tone = 0.85 + 0.25 * hash(tile);
+          vec3 stone = vec3(0.07, 0.09, 0.12) * tone * (0.65 + 0.35 * grout);
+          // Warm spill from planter lanterns & Lumos Solem
+          float rimGlow = exp(-abs(r - 5.8) * 0.55) * 0.18;
+          float sunPool = exp(-r * r * 0.018) * uLight * 0.42;
+          vec3 col = stone + vec3(0.32, 0.22, 0.10) * rimGlow + vec3(0.45, 0.38, 0.22) * sunPool;
+          float fade = smoothstep(16.0, 9.5, r);
+          gl_FragColor = vec4(col * fade, 1.0);
+        }
+      `
+    });
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 48), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    // Octagonal Raised Stone & Brass-Trimmed Planter (R = 5.4m, height = 0.86m)
+    const planterGroup = new THREE.Group();
+    scene.add(planterGroup);
+
+    const curbMat = new THREE.ShaderMaterial({
+      uniforms: { uLight: uniforms.uLight },
+      vertexShader: `varying vec3 vN, vW; void main(){ vN=normalize(normalMatrix*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `
+        varying vec3 vN, vW; uniform float uLight;
+        void main(){
+          vec3 N = normalize(vN);
+          float top = smoothstep(0.45, 0.9, N.y);
+          vec3 base = mix(vec3(0.11, 0.12, 0.14), vec3(0.24, 0.19, 0.10), top);
+          float rimBand = smoothstep(0.68, 0.84, vW.y);
+          base = mix(base, vec3(0.34, 0.26, 0.12), rimBand * 0.72);
+          float diff = max(dot(N, normalize(vec3(0.25, 0.92, 0.3))), 0.0);
+          vec3 col = base * (0.48 + 0.52 * diff) + vec3(0.36, 0.28, 0.14) * uLight * (0.35 + 0.65 * top);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const outerCurb = new THREE.Mesh(new THREE.CylinderGeometry(5.52, 5.72, 0.86, 12, 1, false), curbMat);
+    outerCurb.position.y = 0.43;
+    planterGroup.add(outerCurb);
+
+    // Dark Damp Mossy Soil Mound inside Planter
+    const soilGeo = new THREE.CylinderGeometry(5.12, 5.12, 0.2, 32);
+    const soilMat = new THREE.ShaderMaterial({
+      uniforms: { uLight: uniforms.uLight, uTime: uniforms.uTime },
+      vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `
+        varying vec3 vW; uniform float uLight, uTime;
+        float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+        float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+        void main(){
+          float n = noise(vW.xz * 2.4) * 0.55 + noise(vW.xz * 7.2) * 0.30 + noise(vW.xz * 16.0) * 0.15;
+          vec3 peat = mix(vec3(0.018, 0.022, 0.019), vec3(0.048, 0.056, 0.036), n);
+          float moss = smoothstep(0.58, 0.84, noise(vW.xz * 1.8 + 3.1));
+          vec3 dirt = mix(peat, vec3(0.03, 0.085, 0.045), moss * 0.55);
+          // Dappled golden sunlight pool under Lumos Solem
+          float dapple = 0.65 + 0.35 * noise(vW.xz * 1.6 + vec2(uTime * 0.08, -uTime * 0.05));
+          float sun = exp(-dot(vW.xz, vW.xz) * 0.055) * uLight * dapple;
+          vec3 col = dirt + vec3(0.24, 0.20, 0.09) * sun;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const soil = new THREE.Mesh(soilGeo, soilMat);
+    soil.position.y = 0.72;
+    planterGroup.add(soil);
+
+    // 4 Warm Planter Rim Lanterns (matching views.jpg)
+    const lanternMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.uTime },
+      vertexShader: `varying vec3 vN, vV; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `
+        varying vec3 vN, vV; uniform float uTime;
+        void main(){
+          float core = pow(max(dot(normalize(vN), normalize(vV)), 0.0), 0.7);
+          float flick = 0.94 + 0.06 * sin(uTime * 3.2);
+          vec3 col = mix(vec3(0.95, 0.62, 0.22), vec3(1.0, 0.95, 0.78), core) * flick;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI * 0.5 + 0.42;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), lanternMat);
+      orb.position.set(Math.cos(a) * 4.75, 1.02, Math.sin(a) * 4.75);
+      planterGroup.add(orb);
+    }
+
+    // 5 Palm Trees inside Planter (anchors for climbing Devil's Snare vines!)
+    const palmSpecs = [
+      { x: 0.0, z: 0.0, h: 10.2, leanX: 0.35, leanZ: -0.25, r: 0.24 },
+      { x: -1.85, z: -0.9, h: 8.6, leanX: -0.65, leanZ: -0.4, r: 0.20 },
+      { x: 1.95, z: -0.75, h: 9.0, leanX: 0.7, leanZ: -0.35, r: 0.21 },
+      { x: -1.45, z: 1.55, h: 7.8, leanX: -0.55, leanZ: 0.6, r: 0.18 },
+      { x: 1.6, z: 1.45, h: 8.2, leanX: 0.6, leanZ: 0.55, r: 0.19 }
+    ];
+
+    const palmTrunkMat = new THREE.ShaderMaterial({
+      uniforms: { uLight: uniforms.uLight },
+      vertexShader: `varying vec3 vN, vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `
+        varying vec3 vN, vW; uniform float uLight;
+        void main(){
+          float rings = 0.5 + 0.5 * sin(vW.y * 16.0);
+          vec3 bark = mix(vec3(0.08, 0.06, 0.05), vec3(0.16, 0.12, 0.09), rings * 0.65);
+          float d = max(dot(normalize(vN), normalize(vec3(0.2, 0.85, 0.45))), 0.0);
+          vec3 col = bark * (0.45 + 0.55 * d) + vec3(0.26, 0.22, 0.11) * uLight * (0.25 + 0.75 * d);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const palmFrondMat = new THREE.ShaderMaterial({
+      uniforms: { uLight: uniforms.uLight },
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec3 vN; void main(){ vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        varying vec3 vN; uniform float uLight;
+        void main(){
+          float d = abs(dot(normalize(vN), normalize(vec3(0.1, 0.95, 0.2))));
+          vec3 col = mix(vec3(0.04, 0.12, 0.07), vec3(0.11, 0.25, 0.13), d);
+          col += vec3(0.18, 0.24, 0.08) * uLight * (0.3 + 0.7 * d);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+
+    function palmPoint(p, t) {
+      return new THREE.Vector3(
+        p.x + p.leanX * t * t,
+        0.72 + p.h * t,
+        p.z + p.leanZ * t * t
+      );
+    }
+
+    for (const p of palmSpecs) {
+      const pts = [];
+      for (let i = 0; i <= 14; i++) pts.push(palmPoint(p, i / 14));
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tGeo = new THREE.TubeGeometry(curve, 18, p.r, 8, false);
+      planterGroup.add(new THREE.Mesh(tGeo, palmTrunkMat));
+
+      const top = palmPoint(p, 1.0);
+      for (let f = 0; f < 9; f++) {
+        const ang = (f / 9) * Math.PI * 2 + p.x;
+        const len = 2.6 + (f % 3) * 0.5;
+        const fGeo = new THREE.PlaneGeometry(0.58, len, 2, 7);
+        const pos = fGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const u = pos.getX(i) / 0.29; // -1..1
+          const v = (pos.getY(i) + len * 0.5) / len; // 0..1
+          const taper = Math.sin(v * Math.PI * 0.92);
+          pos.setX(i, u * 0.34 * taper);
+          pos.setY(i, v * len * 0.72 - v * v * 1.45);
+          pos.setZ(i, v * len * 0.68);
+        }
+        fGeo.computeVertexNormals();
+        const frond = new THREE.Mesh(fGeo, palmFrondMat);
+        frond.position.copy(top);
+        frond.rotation.y = ang;
+        planterGroup.add(frond);
+      }
+    }
+
+    // Vaulted Wrought-Iron & Glass Conservatory Dome + Starry Night Sky
+    const domeRibMat = new THREE.ShaderMaterial({
+      uniforms: { uLight: uniforms.uLight },
+      transparent: true, depthWrite: false, side: THREE.BackSide,
+      vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        varying vec3 vP; uniform float uLight;
+        float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+        void main(){
+          vec3 d = normalize(vP);
+          float az = atan(d.z, d.x);
+          float el = asin(clamp(d.y, -1.0, 1.0));
+          // Conservatory iron ribs
+          float ribV = smoothstep(0.96, 0.992, abs(cos(az * 8.0)));
+          float ribH = smoothstep(0.965, 0.992, abs(cos(el * 12.0)));
+          float rib = max(ribV, ribH) * smoothstep(-0.05, 0.15, d.y);
+          // Night sky gradient + crisp pinpoint stars
+          vec3 sky = mix(vec3(0.025, 0.05, 0.11), vec3(0.012, 0.025, 0.07), clamp(d.y * 1.5, 0.0, 1.0));
+          vec2 suv = vec2(az * 24.0, el * 24.0);
+          vec2 sg = floor(suv);
+          vec2 sf = fract(suv) - 0.5;
+          float sRand = hash(sg);
+          float star = step(0.955, sRand) * smoothstep(0.14, 0.02, length(sf)) * smoothstep(0.08, 0.45, d.y);
+          vec3 glass = sky + vec3(0.82, 0.90, 1.0) * star * (0.55 + 0.45 * fract(sRand * 37.0));
+          // Warm golden reflection on glass dome when Lumos Solem is active
+          float sunCrown = pow(max(d.y, 0.0), 3.0) * uLight;
+          glass += vec3(0.55, 0.44, 0.18) * sunCrown * 0.85;
+          vec3 col = mix(glass, vec3(0.04, 0.06, 0.08), rib * 0.92);
+          gl_FragColor = vec4(col, 0.96);
+        }
+      `
+    });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(16.5, 36, 24), domeRibMat);
+    dome.position.y = 1.0;
+    scene.add(dome);
+
+    // =========================================================================
+    // 2. DEVIL'S SNARE (魔鬼网) — 3-Layer Organic Vines + Lockstep Leaves
+    // =========================================================================
+    const rand = mulberry32(19910604);
+
+    // Buffers for merged vine tubes
+    const vPos = [], vNorm = [], vUV = [], vSeed = [], vAnchor = [], vDir = [], vIdx = [];
+    // Buffers for merged snare leaves (same animation attributes!)
+    const lPos = [], lNorm = [], lUV = [], lSeed = [], lAnchor = [], lDir = [], lIdx = [];
+
+    function addLeaf(origin, tangent, normal, sideDir, scale, t, seed, anchor, dir) {
+      const baseIdx = lPos.length / 3;
+      // 7-vertex curved diamond-lanceolate leaf blade with midrib fold
+      const verts = [
+        [0.0,  0.0,   0.0],                // 0: petiole base
+        [-0.36, 0.28,  0.05],              // 1: left lower
+        [0.0,  0.34, -0.04],               // 2: midrib lower
+        [0.36, 0.28,  0.05],               // 3: right lower
+        [-0.24, 0.70,  0.02],              // 4: left upper
+        [0.0,  0.74, -0.05],               // 5: midrib upper
+        [0.24, 0.70,  0.02],               // 6: right upper
+        [0.0,  1.05, -0.14]                // 7: curved tip
+      ];
+      const uvs = [
+        [0.5, 0.0], [0.0, 0.3], [0.5, 0.32], [1.0, 0.3],
+        [0.12, 0.7], [0.5, 0.72], [0.88, 0.7], [0.5, 1.0]
+      ];
+      // Outward leaf frame: fwd = out along sideDir + slight tangent, up = normal
+      const fwd = sideDir.clone().multiplyScalar(0.82).addScaledVector(tangent, 0.45).addScaledVector(normal, 0.22).normalize();
+      const up = normal.clone().cross(fwd).cross(fwd).negate().normalize();
+      if (up.lengthSq() < 0.01) up.set(0, 1, 0);
+      const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
+
+      for (let i = 0; i < verts.length; i++) {
+        const lx = verts[i][0] * scale;
+        const ly = verts[i][1] * scale;
+        const lz = verts[i][2] * scale;
+        const p = origin.clone()
+          .addScaledVector(right, lx)
+          .addScaledVector(fwd, ly)
+          .addScaledVector(up, lz);
+        lPos.push(p.x, p.y, p.z);
+        // Slightly folded normal for crisp specular ridge
+        const n = up.clone().addScaledVector(right, lx > 0 ? -0.35 : (lx < 0 ? 0.35 : 0)).normalize();
+        lNorm.push(n.x, n.y, n.z);
+        lUV.push(uvs[i][0], uvs[i][1], t);
+        lSeed.push(seed);
+        lAnchor.push(anchor.x, anchor.y, anchor.z);
+        lDir.push(dir.x, dir.y, dir.z);
+      }
+      const tris = [
+        0, 1, 2,  0, 2, 3,
+        1, 4, 5,  1, 5, 2,
+        2, 5, 6,  2, 6, 3,
+        4, 7, 5,  5, 7, 6
+      ];
+      for (const idx of tris) lIdx.push(baseIdx + idx);
+    }
+
+    function addVine(points, rBase, rTip, radialSegs, seed, leafDensity) {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const segs = Math.max(44, Math.floor(points.length * 6.5));
+      const sampled = curve.getPoints(segs);
+      const anchor = sampled[0].clone();
+      const tipDir = sampled[sampled.length - 1].clone().sub(anchor);
+      if (tipDir.lengthSq() < 0.001) tipDir.set(1, 0, 0);
+      else tipDir.normalize();
+
+      // Parallel-transport (Bishop) frames to avoid twist pinching
+      const tangents = [];
+      for (let i = 0; i <= segs; i++) {
+        const prev = sampled[Math.max(0, i - 1)];
+        const next = sampled[Math.min(segs, i + 1)];
+        tangents.push(next.clone().sub(prev).normalize());
+      }
+      let N = new THREE.Vector3(0, 1, 0);
+      if (Math.abs(tangents[0].dot(N)) > 0.92) N.set(1, 0, 0);
+      N.sub(tangents[0].clone().multiplyScalar(tangents[0].dot(N))).normalize();
+      let B = new THREE.Vector3().crossVectors(tangents[0], N).normalize();
+
+      const baseVert = vPos.length / 3;
+      const ringStride = radialSegs + 1;
+
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        if (i > 0) {
+          const axis = new THREE.Vector3().crossVectors(tangents[i - 1], tangents[i]);
+          const sinA = axis.length();
+          if (sinA > 1e-5) {
+            axis.divideScalar(sinA);
+            const ang = Math.asin(Math.min(1, sinA));
+            N.applyAxisAngle(axis, ang).normalize();
+            B.crossVectors(tangents[i], N).normalize();
+          }
+        }
+        // Organic taper + subtle knotty swelling along nodes
+        const taper = Math.pow(1.0 - t, 0.72);
+        const knot = 1.0 + 0.14 * Math.sin(t * 28.0 + seed * 7.0) * (1.0 - t * 0.5);
+        const rad = (rTip + (rBase - rTip) * taper) * knot;
+        const p = sampled[i];
+
+        for (let j = 0; j <= radialSegs; j++) {
+          const u = j / radialSegs;
+          const phi = u * Math.PI * 2 + t * 5.0; // gentle organic spiral twist
+          const c = Math.cos(phi), s = Math.sin(phi);
+          // Slight 5-lobe ribbed stem cross-section
+          const rib = 1.0 + 0.08 * Math.sin(phi * 5.0 + seed);
+          const nx = N.x * c + B.x * s;
+          const ny = N.y * c + B.y * s;
+          const nz = N.z * c + B.z * s;
+
+          vPos.push(p.x + nx * rad * rib, p.y + ny * rad * rib, p.z + nz * rad * rib);
+          vNorm.push(nx, ny, nz);
+          vUV.push(u, t);
+          vSeed.push(seed);
+          vAnchor.push(anchor.x, anchor.y, anchor.z);
+          vDir.push(tipDir.x, tipDir.y, tipDir.z);
+        }
+
+        // Attach phyllotaxis leaves along the mid-section of the vine
+        if (leafDensity > 0 && t > 0.12 && t < 0.88 && (i % leafDensity === 0)) {
+          const leafPhi = i * 2.39996 + seed * 11.0; // golden angle
+          const side = N.clone().multiplyScalar(Math.cos(leafPhi)).addScaledVector(B, Math.sin(leafPhi)).normalize();
+          const up = tangents[i].clone().cross(side).normalize();
+          const origin = p.clone().addScaledVector(side, rad * 0.85);
+          const leafScale = (0.16 + 0.18 * (1.0 - t * 0.55)) * Math.min(1.4, rBase / 0.055);
+          addLeaf(origin, tangents[i], up, side, leafScale, t, seed, anchor, tipDir);
+        }
+      }
+
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = baseVert + i * ringStride + j;
+          const b = baseVert + (i + 1) * ringStride + j;
+          const c = baseVert + (i + 1) * ringStride + (j + 1);
+          const d = baseVert + i * ringStride + (j + 1);
+          vIdx.push(a, b, d, b, c, d);
+        }
+      }
+    }
+
+    // --- Layer A: 14 Thick Predatory Stalks cresting the planter rim & rearing outward ---
+    for (let i = 0; i < 14; i++) {
+      // Cluster slightly more heavily on the camera-facing front-left & front-right arcs
+      const baseAng = (i / 14) * Math.PI * 2 + (rand() - 0.5) * 0.25;
+      const rootR = 3.1 + rand() * 1.45;
+      const archH = 1.65 + rand() * 1.65;
+      const reachR = 5.9 + rand() * 1.35;
+      const sway = (rand() - 0.5) * 0.42;
+      const pts = [];
+      for (let k = 0; k <= 8; k++) {
+        const u = k / 8;
+        const a = baseAng + sway * Math.sin(u * Math.PI * 1.2);
+        let r, y;
+        if (u < 0.35) {
+          const lu = u / 0.35;
+          r = rootR + (5.25 - rootR) * lu;
+          y = 0.65 + Math.sin(lu * Math.PI * 0.7) * 0.58 + lu * 0.35;
+        } else if (u < 0.75) {
+          const lu = (u - 0.35) / 0.4;
+          r = 5.25 + (reachR - 5.25) * Math.sin(lu * Math.PI * 0.65);
+          y = 1.0 + Math.sin(lu * Math.PI * 0.85) * archH;
+        } else {
+          // Curled fiddlehead whip tip!
+          const lu = (u - 0.75) / 0.25;
+          const curlAng = lu * Math.PI * 1.9;
+          const curlR = 0.34 * (1.0 - lu * 0.55);
+          r = reachR - 0.25 + Math.cos(curlAng) * curlR;
+          y = 1.0 + archH * 0.48 + Math.sin(curlAng) * curlR - lu * 0.22;
+        }
+        pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+      }
+      addVine(pts, 0.092 + rand() * 0.022, 0.013, 10, rand() * 100.0, 5);
+    }
+
+    // --- Layer B: 22 Climbing Coils spiraling up the 5 palm trunks & overhanging ---
+    for (let i = 0; i < 22; i++) {
+      const palm = palmSpecs[i % palmSpecs.length];
+      const startAng = rand() * Math.PI * 2;
+      const turns = 1.6 + rand() * 1.8;
+      const maxH = 0.38 + rand() * 0.42;
+      const dirSign = rand() > 0.5 ? 1 : -1;
+      const pts = [];
+      for (let k = 0; k <= 10; k++) {
+        const u = k / 10;
+        const center = palmPoint(palm, u * maxH);
+        const ang = startAng + dirSign * u * turns * Math.PI * 2;
+        const peelOut = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.5) * (0.9 + rand() * 0.6) : 0.0;
+        const rad = palm.r + 0.06 + peelOut;
+        const droop = peelOut * 0.45;
+        pts.push(new THREE.Vector3(
+          center.x + Math.cos(ang) * rad,
+          center.y - droop,
+          center.z + Math.sin(ang) * rad
+        ));
+      }
+      addVine(pts, 0.060 + rand() * 0.016, 0.010, 8, rand() * 100.0, 6);
+    }
+
+    // --- Layer C: 36 Slender Rim-Creeping Whip-Tendrils & Ground Runners ---
+    for (let i = 0; i < 36; i++) {
+      const baseAng = (i / 36) * Math.PI * 2 + (rand() - 0.5) * 0.22;
+      const rootR = 3.8 + rand() * 1.15;
+      const drapeDown = rand() > 0.42;
+      const pts = [];
+      for (let k = 0; k <= 7; k++) {
+        const u = k / 7;
+        const a = baseAng + Math.sin(u * Math.PI * 1.6 + i) * 0.16;
+        let r, y;
+        if (drapeDown) {
+          // Spills over the brass rim down toward the stone floor and creeps outward
+          r = rootR + u * (2.6 + rand() * 0.6);
+          if (u < 0.35) {
+            y = 0.72 + Math.sin((u / 0.35) * Math.PI * 0.5) * 0.28;
+          } else {
+            const lu = (u - 0.35) / 0.65;
+            y = Math.max(0.06, 0.96 - lu * 1.02 + Math.sin(lu * Math.PI * 2.0) * 0.12);
+          }
+        } else {
+          // Low coiling tentacle weaving along the planter edge
+          r = rootR + u * 1.45 + Math.sin(u * Math.PI * 2.5) * 0.25;
+          y = 0.78 + Math.sin(u * Math.PI * 1.3) * (0.75 + rand() * 0.5);
+        }
+        pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+      }
+      addVine(pts, 0.030 + rand() * 0.011, 0.005, 7, rand() * 100.0, 7);
+    }
+
+    // Shared GLSL displacement function for both Vines & Leaves (100% rigid lockstep!)
+    const snareDisplaceGLSL = `
+      vec3 displaceSnare(vec3 pos, float t, float seed, vec3 anchor, vec3 dir) {
+        vec3 p = pos;
+        float tipW = pow(clamp(t, 0.0, 1.0), 1.18);
+        float tipCurlW = smoothstep(0.45, 1.0, t);
+
+        // 1. Expressive, weighted serpentine writhing & predatory reaching in darkness
+        float darkAmp = mix(1.0, 0.14, uRecoil);
+        vec3 side = normalize(vec3(-dir.z, 0.0, dir.x) + vec3(0.001, 0.0, 0.0));
+        vec3 radOut = normalize(vec3(dir.x, 0.0, dir.z) + vec3(0.001, 0.0, 0.0));
+
+        // Traveling S-wave along the stalk (root -> tip) + slow predatory lunge/retract
+        float phase = uTime * 1.65 - t * 4.6 + seed;
+        float swayX = sin(phase) * 0.56 + sin(uTime * 0.85 + t * 2.4 + seed * 1.9) * 0.24;
+        float swayY = cos(phase * 0.82 + 0.7) * 0.36 + sin(uTime * 1.25 - t * 3.0 + seed * 0.7) * 0.16;
+        float lunge = sin(uTime * 1.05 - t * 2.6 + seed * 1.3) * 0.42;
+
+        p += side * swayX * tipW * darkAmp;
+        p.y += swayY * tipW * darkAmp;
+        p += radOut * lunge * tipW * darkAmp;
+
+        // Probing fiddlehead tip-curl animation
+        float tipWhip = sin(uTime * 2.3 - t * 6.5 + seed * 2.1) * 0.22 * tipCurlW * darkAmp;
+        p += (side * 0.7 + vec3(0.0, 0.7, 0.0)) * tipWhip;
+
+        // 2. Dramatic photophobic flinch / whiplash spasm when Lumos Solem strikes!
+        if (uFlinch > 0.005) {
+          float whip = sin(uTime * 38.0 + t * 13.0 + seed * 3.1) * uFlinch * tipW;
+          float joltUp = sin(uFlinch * 3.14159) * tipW * 0.48;
+          p += side * whip * 0.36 - radOut * uFlinch * tipW * 0.42 + vec3(0.0, joltUp + abs(whip) * 0.16, 0.0);
+        }
+
+        // 3. Deep, unmistakable inward coiling & retraction into planter soil shadow
+        if (uRecoil > 0.001) {
+          vec3 rel = p - anchor;
+          float rEase = uRecoil * uRecoil * (3.0 - 2.0 * uRecoil);
+          float curlAngle = rEase * t * 3.35;
+          float ca = cos(curlAngle), sa = sin(curlAngle);
+          // Strongly retract horizontal reach (up to 82%) and crouch tightly down into soil
+          vec3 curled = rel;
+          curled.xz = rel.xz * (1.0 - 0.82 * rEase * pow(t, 0.82));
+          curled.y = mix(rel.y, min(rel.y * 0.18, 0.16), rEase * pow(t, 0.72));
+          // Coiling spiral wrap around Y as the vine scrambles back
+          vec2 twisted = vec2(
+            curled.x * ca - curled.z * sa * 0.55,
+            curled.x * sa * 0.55 + curled.z * ca
+          );
+          curled.xz = mix(curled.xz, twisted, rEase * tipW * 0.82);
+          p = anchor + curled;
+          p.y = max(p.y, 0.05);
+        }
+        return p;
+      }
+    `;
+
+    // Build Vine Mesh
+    const vineGeo = new THREE.BufferGeometry();
+    vineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vPos), 3));
+    vineGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vNorm), 3));
+    vineGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vUV), 2));
+    vineGeo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(vSeed), 1));
+    vineGeo.setAttribute('aAnchor', new THREE.BufferAttribute(new Float32Array(vAnchor), 3));
+    vineGeo.setAttribute('aDir', new THREE.BufferAttribute(new Float32Array(vDir), 3));
+    vineGeo.setIndex(vIdx);
+
+    const vineMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uniforms.uTime,
+        uLight: uniforms.uLight,
+        uRecoil: uniforms.uRecoil,
+        uFlinch: uniforms.uFlinch
+      },
+      vertexShader: `
+        attribute float aSeed;
+        attribute vec3 aAnchor;
+        attribute vec3 aDir;
+        uniform float uTime, uLight, uRecoil, uFlinch;
+        varying vec3 vN, vW;
+        varying vec2 vUV;
+        varying float vSeed;
+        ${snareDisplaceGLSL}
+        void main() {
+          vec3 p = displaceSnare(position, uv.y, aSeed, aAnchor, aDir);
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          vUV = uv;
+          vSeed = aSeed;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime, uLight, uRecoil;
+        varying vec3 vN, vW;
+        varying vec2 vUV;
+        varying float vSeed;
+        void main() {
+          // High-detail fibrous vine bark ridges + dark nodal rings
+          float fiber1 = sin(vUV.x * 56.0 + vUV.y * 22.0 + vSeed) * 0.5 + 0.5;
+          float fiber2 = sin(vUV.x * 112.0 - vUV.y * 36.0 + vSeed * 2.3) * 0.5 + 0.5;
+          float fiber = fiber1 * 0.65 + fiber2 * 0.35;
+          float nodes = smoothstep(0.84, 1.0, sin(vUV.y * 42.0 + vSeed * 2.0));
+          vec3 N = normalize(vN + vec3(fiber1 - 0.5, fiber2 - 0.5, fiber - 0.5) * 0.22);
+          vec3 V = normalize(cameraPosition - vW);
+          vec3 Lmoon = normalize(vec3(0.32, 0.86, 0.42));
+          vec3 Lsun = normalize(vec3(0.0, 1.0, 0.05));
+
+          // Rich deep nocturnal emerald-obsidian palette (no washed-out sage!)
+          vec3 rootCol = vec3(0.016, 0.048, 0.032);
+          vec3 midCol  = vec3(0.032, 0.118, 0.062);
+          vec3 tipCol  = vec3(0.065, 0.165, 0.070);
+          vec3 baseCol = mix(rootCol, midCol, smoothstep(0.0, 0.58, vUV.y));
+          baseCol = mix(baseCol, tipCol, smoothstep(0.62, 1.0, vUV.y));
+          baseCol *= (0.68 + 0.52 * fiber);
+          baseCol = mix(baseCol, vec3(0.055, 0.032, 0.065), nodes * 0.52);
+
+          // Moonlight diffuse + crisp damp waxy cuticle specular
+          float ndl = max(dot(N, Lmoon), 0.0);
+          vec3 H = normalize(Lmoon + V);
+          float spec = pow(max(dot(N, H), 0.0), 42.0) * (0.45 + 0.35 * fiber);
+          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+
+          float ao = smoothstep(0.0, 0.25, vUV.y) * 0.60 + 0.40;
+          vec3 shadowTint = vec3(0.015, 0.012, 0.028);
+          vec3 col = mix(shadowTint, baseCol, 0.25 + 0.75 * ndl) * ao;
+          col += vec3(0.24, 0.44, 0.32) * spec;
+          col += vec3(0.05, 0.15, 0.12) * fres * 0.45;
+
+          // Subtle warm lantern bounce near planter rim
+          float rimNear = exp(-abs(length(vW.xz) - 4.9) * 0.95) * smoothstep(2.2, 0.6, vW.y);
+          col += vec3(0.20, 0.12, 0.04) * rimNear * 0.45;
+
+          // Lumos Solem photophobic scorching golden rim light
+          float sunHit = max(dot(N, Lsun), 0.0) * 0.5 + fres * 1.15;
+          col += vec3(0.68, 0.56, 0.22) * sunHit * uLight * (0.3 + 0.7 * vUV.y);
+
+          col = 1.0 - exp(-col * 1.25);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const vineMesh = new THREE.Mesh(vineGeo, vineMat);
+    scene.add(vineMesh);
+
+    // Build Snare Leaves Mesh
+    const leafGeo = new THREE.BufferGeometry();
+    leafGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(lPos), 3));
+    leafGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(lNorm), 3));
+    leafGeo.setAttribute('aLeafUV', new THREE.BufferAttribute(new Float32Array(lUV), 3));
+    leafGeo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(lSeed), 1));
+    leafGeo.setAttribute('aAnchor', new THREE.BufferAttribute(new Float32Array(lAnchor), 3));
+    leafGeo.setAttribute('aDir', new THREE.BufferAttribute(new Float32Array(lDir), 3));
+    leafGeo.setIndex(lIdx);
+
+    const leafMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uniforms.uTime,
+        uLight: uniforms.uLight,
+        uRecoil: uniforms.uRecoil,
+        uFlinch: uniforms.uFlinch
+      },
+      side: THREE.DoubleSide,
+      vertexShader: `
+        attribute vec3 aLeafUV;
+        attribute float aSeed;
+        attribute vec3 aAnchor;
+        attribute vec3 aDir;
+        uniform float uTime, uLight, uRecoil, uFlinch;
+        varying vec3 vN, vW, vLUV;
+        ${snareDisplaceGLSL}
+        void main() {
+          vec3 p = displaceSnare(position, aLeafUV.z, aSeed, aAnchor, aDir);
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          vLUV = aLeafUV;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uLight;
+        varying vec3 vN, vW, vLUV;
+        void main() {
+          // Organic pointed ivy/leaf silhouette alpha-cutout for zero blocky triangle edges
+          float dx = abs(vLUV.x - 0.5) * 2.0;
+          float maxW = sin(pow(vLUV.y, 0.72) * 3.14159) * (1.0 - 0.18 * vLUV.y);
+          if (dx > maxW) discard;
+
+          vec3 N = normalize(gl_FrontFacing ? vN : -vN);
+          vec3 V = normalize(cameraPosition - vW);
+          vec3 Lmoon = normalize(vec3(0.32, 0.86, 0.42));
+          float midrib = exp(-dx * 14.0);
+          float sideVeins = exp(-abs(fract((vLUV.y * 5.0 - dx * 1.8)) - 0.5) * 16.0) * 0.45;
+          vec3 darkLeaf = vec3(0.022, 0.088, 0.048);
+          vec3 veinCol  = vec3(0.095, 0.225, 0.105);
+          vec3 base = mix(darkLeaf, veinCol, clamp(midrib * 0.65 + sideVeins * 0.45 + vLUV.y * 0.18, 0.0, 1.0));
+          float ndl = max(dot(N, Lmoon), 0.0);
+          float spec = pow(max(dot(N, normalize(Lmoon + V)), 0.0), 34.0) * 0.45;
+          vec3 col = base * (0.28 + 0.72 * ndl) + vec3(0.22, 0.42, 0.28) * spec;
+          // Subsurface translucent emerald-gold glow under Lumos Solem
+          col += vec3(0.34, 0.46, 0.14) * uLight * (0.25 + 0.75 * (1.0 - dx));
+          col = 1.0 - exp(-col * 1.25);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const leafMesh = new THREE.Mesh(leafGeo, leafMat);
+    scene.add(leafMesh);
+
+    // =========================================================================
+    // 3. AWAKENED LUMINOUS NIGHT-BLOOMS (14 Multi-Petal Magical Flowers)
+    // =========================================================================
+    const bPos = [], bNorm = [], bMeta = [], bCenter = [], bIdx = [];
+    // bMeta: (u_petal 0..1 width, v_petal 0..1 length, tier 0=outer 1=inner, seed)
+    function addFlower(cx, cy, cz, scale, seed) {
+      const tiers = [
+        { count: 6, len: 0.68 * scale, wid: 0.17 * scale, tier: 0.0, angOff: seed },
+        { count: 6, len: 0.50 * scale, wid: 0.13 * scale, tier: 1.0, angOff: seed + Math.PI / 6 }
+      ];
+      for (const tr of tiers) {
+        for (let k = 0; k < tr.count; k++) {
+          const ang = tr.angOff + (k / tr.count) * Math.PI * 2;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const baseIdx = bPos.length / 3;
+          // 6 rows x 3 cols sculpted pointed lotus petal
+          const rows = 5;
+          for (let r = 0; r <= rows; r++) {
+            const v = r / rows;
+            const wProfile = Math.sin(Math.pow(v, 0.78) * Math.PI) * tr.wid;
+            for (let c = -1; c <= 1; c++) {
+              const u = c * 0.5 + 0.5;
+              const radOut = (0.03 + Math.sin(v * Math.PI * 0.68) * 0.14 * scale) * (1.0 - tr.tier * 0.32);
+              const h = v * tr.len;
+              const side = c * wProfile;
+              const cup = (1.0 - c * c) * 0.055 * scale;
+              const lx = ca * (radOut + cup) - sa * side;
+              const lz = sa * (radOut + cup) + ca * side;
+              bPos.push(cx + lx, cy + h, cz + lz);
+              bNorm.push(ca, 0.4, sa);
+              bMeta.push(u, v, tr.tier, seed + k * 0.37);
+              bCenter.push(cx, cy, cz);
+            }
+          }
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < 2; c++) {
+              const a = baseIdx + r * 3 + c;
+              const b = baseIdx + (r + 1) * 3 + c;
+              const d = baseIdx + (r + 1) * 3 + (c + 1);
+              const e = baseIdx + r * 3 + (c + 1);
+              bIdx.push(a, b, e, b, d, e);
+            }
+          }
+        }
+      }
+    }
+
+    const flowerPositions = [];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.22;
+      const r = (i % 2 === 0 ? 3.55 : 4.35) + (rand() - 0.5) * 0.35;
+      const fx = Math.cos(a) * r;
+      const fz = Math.sin(a) * r;
+      const fy = 0.84 + (rand() * 0.14);
+      flowerPositions.push(new THREE.Vector3(fx, fy, fz));
+      addFlower(fx, fy, fz, 0.85 + rand() * 0.4, rand() * 10.0);
+    }
+
+    const bloomGeo = new THREE.BufferGeometry();
+    bloomGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bPos), 3));
+    bloomGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(bNorm), 3));
+    bloomGeo.setAttribute('aMeta', new THREE.BufferAttribute(new Float32Array(bMeta), 4));
+    bloomGeo.setAttribute('aCenter', new THREE.BufferAttribute(new Float32Array(bCenter), 3));
+    bloomGeo.setIndex(bIdx);
+
+    const bloomMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.uTime, uBloom: uniforms.uBloom },
+      side: THREE.DoubleSide,
+      transparent: true,
+      vertexShader: `
+        attribute vec4 aMeta;
+        attribute vec3 aCenter;
+        uniform float uTime, uBloom;
+        varying vec4 vMeta;
+        varying float vOpen;
+        void main() {
+          vec3 rel = position - aCenter;
+          float v = aMeta.y;
+          float tier = aMeta.z;
+          float seed = aMeta.w;
+          // Staggered blossoming per flower
+          float open = clamp((uBloom - fract(seed) * 0.25) / 0.75, 0.0, 1.0);
+          open = open * open * (3.0 - 2.0 * open);
+          vOpen = open;
+          vMeta = aMeta;
+
+          // Cupped 3D lotus unfurl: outer tier opens ~58 deg, inner tier stays gracefully cupped ~32 deg!
+          vec2 horiz = rel.xz;
+          float hl = max(length(horiz), 0.001);
+          vec2 outDir = horiz / hl;
+          float spreadAngle = open * mix(0.82, 0.42, tier) * pow(v, 1.15);
+          float breath = sin(uTime * 1.8 + seed) * 0.035 * open * v;
+          float ang = spreadAngle + breath;
+          float ca = cos(ang), sa = sin(ang);
+          // Graceful upward-cupped lotus curve (tip arches gently outward without flattening)
+          float newH = rel.y * ca + 0.08 * open * v;
+          float newR = hl + rel.y * sa * 0.85;
+          float lift = open * 0.34;
+          vec3 p = aCenter + vec3(outDir.x * newR, max(0.0, newH) + lift, outDir.y * newR);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec4 vMeta;
+        varying float vOpen;
+        void main() {
+          float u = vMeta.x;
+          float v = vMeta.y;
+          float tier = vMeta.z;
+          // Crisp pointed lotus petal outline with glowing veins
+          float dx = abs(u - 0.5) * 2.0;
+          float edgeSoft = smoothstep(1.0, 0.72, dx);
+          float vein = exp(-dx * 12.0) + 0.42 * exp(-abs(dx - 0.45) * 14.0);
+          vec3 closedCol = vec3(0.03, 0.11, 0.10);
+          // Emerald-jade base -> luminous warm golden-ivory tips!
+          vec3 outerPetal = mix(vec3(0.08, 0.52, 0.42), vec3(0.96, 0.84, 0.46), pow(v, 1.15));
+          vec3 innerPetal = mix(vec3(0.95, 0.68, 0.22), vec3(1.0, 0.96, 0.76), v);
+          vec3 openCol = mix(outerPetal, innerPetal, tier * 0.78);
+          openCol += vec3(1.0, 0.92, 0.55) * vein * 0.52 * vOpen;
+          vec3 col = mix(closedCol, openCol, vOpen);
+          float pulse = 0.92 + 0.08 * sin(uTime * 2.4 + vMeta.w);
+          col *= pulse * (0.72 + 0.28 * edgeSoft);
+          col = 1.0 - exp(-col * 1.25);
+          gl_FragColor = vec4(col, mix(0.86, 0.95, vOpen) * (0.35 + 0.65 * edgeSoft));
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(bloomGeo, bloomMat));
+
+    // Glowing Golden Stamen Cores inside each Night-Bloom
+    const corePos = new Float32Array(flowerPositions.length * 3);
+    for (let i = 0; i < flowerPositions.length; i++) {
+      corePos[i * 3] = flowerPositions[i].x;
+      corePos[i * 3 + 1] = flowerPositions[i].y + 0.36;
+      corePos[i * 3 + 2] = flowerPositions[i].z;
+    }
+    const coreGeo = new THREE.BufferGeometry();
+    coreGeo.setAttribute('position', new THREE.BufferAttribute(corePos, 3));
+    const coreMat = new THREE.ShaderMaterial({
+      uniforms: { uBloom: uniforms.uBloom, uTime: uniforms.uTime },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        uniform float uBloom;
+        void main(){
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((240.0 / max(-mv.z, 1.0)) * (0.15 + 0.85 * uBloom), 2.0, 68.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uBloom, uTime;
+        void main(){
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          float g = pow(1.0 - d, 2.2);
+          vec3 col = mix(vec3(0.45, 0.95, 0.65), vec3(1.0, 0.88, 0.52), 1.0 - d) * g * uBloom * 0.82;
+          gl_FragColor = vec4(1.0 - exp(-col), g * uBloom);
+        }
+      `
+    });
+    scene.add(new THREE.Points(coreGeo, coreMat));
+
+    // =========================================================================
+    // 4. LUMOS SOLEM VOLUMETRIC SUNLIGHT SHAFTS (Pouring from Glass Dome)
+    // =========================================================================
+    const shaftGroup = new THREE.Group();
+    scene.add(shaftGroup);
+    const shaftMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.uTime, uLight: uniforms.uLight },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying vec2 vUV; varying vec3 vN, vV;
+        void main(){
+          vUV = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vN = normalize(mat3(modelMatrix) * normal);
+          vV = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime, uLight;
+        varying vec2 vUV; varying vec3 vN, vV;
+        void main(){
+          if (uLight < 0.005) discard;
+          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.15);
+          float vFade = smoothstep(0.0, 0.22, vUV.y) * smoothstep(1.0, 0.35, vUV.y);
+          float rays = 0.58 + 0.42 * sin(vUV.x * 31.4159 + uTime * 0.35) * cos(vUV.x * 18.85 - uTime * 0.22);
+          float a = edge * vFade * rays * uLight * 0.44;
+          vec3 col = mix(vec3(1.0, 0.80, 0.34), vec3(1.0, 0.97, 0.84), vUV.y) * a;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.3), a);
+        }
+      `
+    });
+    const shaftSpecs = [
+      { topR: 1.8, botR: 5.2, h: 15.5, x: 0, z: 0, tilt: 0.0 },
+      { topR: 0.9, botR: 3.1, h: 15.0, x: -0.9, z: 0.6, tilt: 0.08 },
+      { topR: 0.8, botR: 2.9, h: 15.0, x: 1.0, z: -0.5, tilt: -0.07 }
+    ];
+    for (const s of shaftSpecs) {
+      const geo = new THREE.CylinderGeometry(s.topR, s.botR, s.h, 28, 1, true);
+      const m = new THREE.Mesh(geo, shaftMat);
+      m.position.set(s.x, s.h * 0.5 + 0.5, s.z);
+      m.rotation.z = s.tilt;
+      shaftGroup.add(m);
+    }
+
+    // =========================================================================
+    // 5. RISING MAGICAL POLLEN & DAMP SPORES (Points)
+    // =========================================================================
+    const PCOUNT = 280;
+    const pBase = new Float32Array(PCOUNT * 3);
+    const pSeed = new Float32Array(PCOUNT * 3); // phase, speed, size
+    for (let i = 0; i < PCOUNT; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 0.8 + Math.pow(rand(), 0.7) * 5.8;
+      pBase[i * 3] = Math.cos(a) * r;
+      pBase[i * 3 + 1] = 0.7 + rand() * 11.5;
+      pBase[i * 3 + 2] = Math.sin(a) * r;
+      pSeed[i * 3] = rand() * Math.PI * 2;
+      pSeed[i * 3 + 1] = 0.4 + rand() * 0.85;
+      pSeed[i * 3 + 2] = 0.55 + rand() * 0.95;
+    }
+    const pollenGeo = new THREE.BufferGeometry();
+    pollenGeo.setAttribute('position', new THREE.BufferAttribute(pBase, 3));
+    pollenGeo.setAttribute('aSeed', new THREE.BufferAttribute(pSeed, 3));
+
+    const pollenMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.uTime, uLight: uniforms.uLight },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed;
+        uniform float uTime, uLight;
+        varying float vAlpha, vGold;
+        void main() {
+          vec3 p = position;
+          float ph = aSeed.x;
+          float sp = aSeed.y;
+          // In dark: slow low damp spores; in Lumos Solem: spiralling golden pollen rising to glass dome!
+          float riseSpeed = mix(0.18, 1.05, uLight) * sp;
+          float maxH = mix(4.2, 13.5, uLight);
+          float y = 0.75 + mod(p.y + uTime * riseSpeed, maxH);
+          float swirl = uTime * mix(0.12, 0.42, uLight) * sp + ph;
+          float rad = length(p.xz) * mix(1.0, 0.82 + 0.25 * sin(y * 0.35 + ph), uLight);
+          p.x = cos(atan(p.z, p.x) + swirl * 0.35) * rad;
+          p.z = sin(atan(p.z, p.x) + swirl * 0.35) * rad;
+          p.y = y;
+
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float fadeY = smoothstep(0.75, 2.0, y) * smoothstep(maxH + 0.75, maxH - 2.2, y);
+          vAlpha = fadeY * mix(0.38, 0.92, uLight) * (0.65 + 0.35 * sin(uTime * 2.5 + ph));
+          vGold = fract(ph * 3.17);
+          gl_PointSize = clamp((mix(52.0, 128.0, uLight) * aSeed.z) / max(-mv.z, 1.0), 2.5, 22.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uLight;
+        varying float vAlpha, vGold;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          float g = pow(1.0 - d, 1.85);
+          vec3 sporeCol = vec3(0.24, 0.82, 0.50);
+          vec3 pollenCol = mix(vec3(0.45, 0.98, 0.68), vec3(1.0, 0.90, 0.45), smoothstep(0.2, 0.75, vGold));
+          vec3 col = mix(sporeCol, pollenCol, uLight) * g * vAlpha * 1.35;
+          gl_FragColor = vec4(1.0 - exp(-col), g * vAlpha);
+        }
+      `
+    });
+    scene.add(new THREE.Points(pollenGeo, pollenMat));
+
+    // =========================================================================
+    // 6. State Machine & Camera Controls
+    // =========================================================================
+    let isSunlight = false;
+    let lightVal = 0, recoilVal = 0, bloomVal = 0, flinchVal = 0;
+
+    const btnCast = document.getElementById('btnCast');
+    const statusEl = document.getElementById('status');
+
+    function toggleSunlight() {
+      isSunlight = !isSunlight;
+      if (isSunlight) {
+        flinchVal = 1.0; // sharp photophobic flinch when Lumos Solem bursts!
+        btnCast.textContent = '🌙 熄灭咒 Nox [L]';
+        btnCast.classList.add('active');
+        statusEl.textContent = '☀️ Lumos Solem！太阳强光驱退魔鬼网，荧光夜兰盛开、金翠孢子升空';
+      } else {
+        btnCast.textContent = '☀️ 施放 Lumos Solem [L]';
+        btnCast.classList.remove('active');
+        statusEl.textContent = '🌿 Nox · 暗夜归来：夜兰缓缓收拢，魔鬼网再度从花坛深处苏醒蔓生';
+      }
+    }
+
+    btnCast.addEventListener('click', toggleSunlight);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyL') toggleSunlight();
+    });
+
+    // Expose helper for automated testing / demo inspection
+    window.__demo = {
+      setSunlight(v) { if (Boolean(v) !== isSunlight) toggleSunlight(); },
+      setCam(mode) { setCameraPreset(mode); }
+    };
+
+    let camTargetPos = null, camTargetLook = null;
+    const camBtns = {
+      main: document.getElementById('btnCamMain'),
+      close: document.getElementById('btnCamClose'),
+      dome: document.getElementById('btnCamDome')
+    };
+
+    function setCameraPreset(mode) {
+      Object.values(camBtns).forEach(b => b.classList.remove('active'));
+      if (camBtns[mode]) camBtns[mode].classList.add('active');
+      if (mode === 'main') {
+        camTargetPos = new THREE.Vector3(2.8, 1.85, 10.4);
+        camTargetLook = new THREE.Vector3(0, 2.35, 0);
+      } else if (mode === 'close') {
+        camTargetPos = new THREE.Vector3(4.3, 2.1, 6.2);
+        camTargetLook = new THREE.Vector3(2.2, 1.35, 3.2);
+      } else if (mode === 'dome') {
+        camTargetPos = new THREE.Vector3(-4.2, 1.6, 11.2);
+        camTargetLook = new THREE.Vector3(0, 5.2, 0);
+      }
+    }
+    camBtns.main.addEventListener('click', () => setCameraPreset('main'));
+    camBtns.close.addEventListener('click', () => setCameraPreset('close'));
+    camBtns.dome.addEventListener('click', () => setCameraPreset('dome'));
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      uniforms.uTime.value += dt;
+
+      // Ceremonial, dramatic transition rates:
+      // Sunlight bursts rapidly (0.8s), Devil's Snare whips back with strong flinch & deep recoil (1.3s),
+      // Flowers unfurl gracefully AFTER snare retreats; Nox lets the vines creep back out eerily (2.8s)
+      const target = isSunlight ? 1.0 : 0.0;
+      lightVal += (target - lightVal) * (1.0 - Math.exp(-dt * (isSunlight ? 3.0 : 1.5)));
+      recoilVal += (target - recoilVal) * (1.0 - Math.exp(-dt * (isSunlight ? 2.15 : 0.95)));
+      const bloomTarget = isSunlight ? Math.max(0, (recoilVal - 0.16) / 0.84) : 0.0;
+      bloomVal += (bloomTarget - bloomVal) * (1.0 - Math.exp(-dt * (isSunlight ? 1.45 : 1.65)));
+      flinchVal *= Math.exp(-dt * 1.85);
+
+      uniforms.uLight.value = lightVal;
+      uniforms.uRecoil.value = recoilVal;
+      uniforms.uBloom.value = bloomVal;
+      uniforms.uFlinch.value = flinchVal;
+
+      if (camTargetPos && camTargetLook) {
+        camera.position.lerp(camTargetPos, 0.07);
+        controls.target.lerp(camTargetLook, 0.07);
+        if (camera.position.distanceTo(camTargetPos) < 0.04) {
+          camTargetPos = null;
+          camTargetLook = null;
+        }
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
