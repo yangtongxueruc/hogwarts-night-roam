@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>霍格沃茨 · 魔杖施法手势 Demo（4 个新原著咒语）</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #071022; color: #f0ebdf; font-family: "Georgia", "Noto Serif SC", serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #panel {
+      position: fixed; top: 16px; left: 16px; z-index: 10; width: 375px;
+      background: rgba(8, 18, 34, 0.86); border: 1px solid rgba(237, 206, 145, 0.38);
+      border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.55);
+    }
+    #panel h1 { font-size: 16px; color: #edce91; margin-bottom: 6px; letter-spacing: 0.6px; }
+    #panel .sub { font-size: 12px; color: #cfc5b0; line-height: 1.5; margin-bottom: 10px; }
+    .sec-title { font-size: 11.5px; color: #b9aa8c; letter-spacing: 0.8px; margin: 10px 0 6px; text-transform: uppercase; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    button {
+      display: flex; align-items: center; gap: 6px; text-align: left;
+      background: rgba(16, 31, 54, 0.92); color: #f0ebdf;
+      border: 1px solid rgba(237, 206, 145, 0.42); border-radius: 8px;
+      padding: 7px 10px; font-size: 12px; cursor: pointer; transition: all 0.18s;
+    }
+    button:hover { background: rgba(237, 206, 145, 0.18); border-color: #f3d796; }
+    button.active { background: rgba(237, 206, 145, 0.28); border-color: #ffeaad; box-shadow: 0 0 14px rgba(237,206,145,0.3); }
+    kbd {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 20px; height: 20px; border-radius: 4px; font-size: 11.5px;
+      background: rgba(6, 14, 26, 0.88); border: 1px solid rgba(237, 206, 145, 0.7);
+      color: #edce91; font-family: monospace; flex-shrink: 0;
+    }
+    .row { display: flex; gap: 8px; margin-top: 10px; }
+    .row button { flex: 1; justify-content: center; }
+    #info {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      background: rgba(8, 18, 34, 0.88); border: 1px solid rgba(237, 206, 145, 0.44);
+      border-radius: 999px; padding: 9px 20px; font-size: 13px; color: #f5e2b8;
+      letter-spacing: 0.5px; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="panel">
+    <h1>魔杖官方施法手势 Demo</h1>
+    <p class="sub">完全复用主游戏第一人称老魔杖 + 4 倍样条光带与火花系统。点击下方按钮或按对应键盘快捷键直接预览挥杖轨迹与配色：</p>
+
+    <div class="sec-title">✦ 4 个新增原著专属咒语</div>
+    <div class="grid">
+      <button data-spell="arresto"><kbd>T</kbd><span>减震止速<br/><small style="color:#a9c4e2">钟楼廊桥 · 官方 M 形</small></span></button>
+      <button data-spell="aguamenti"><kbd>U</kbd><span>清水如泉<br/><small style="color:#7dd8ff">草药温室 · 官方波浪 ~</small></span></button>
+      <button data-spell="accio"><kbd>J</kbd><span>飞来咒<br/><small style="color:#f5dfa0">猫头鹰棚 · 官方拱弧 ∩</small></span></button>
+      <button data-spell="locomotor"><kbd>O</kbd><span>移动咒<br/><small style="color:#f0b364">大阶梯 · 托举平推</small></span></button>
+    </div>
+
+    <div class="sec-title">已有经典咒语（对照参考）</div>
+    <div class="grid">
+      <button data-spell="leviosa"><kbd>V</kbd><span>悬浮咒 · 图书馆</span></button>
+      <button data-spell="revelio"><kbd>K</kbd><span>现形咒 · 石廊/庭院</span></button>
+      <button data-spell="patronus"><kbd>P</kbd><span>呼神护卫 · 黑湖</span></button>
+      <button data-spell="lumos"><kbd>L</kbd><span>荧光闪烁 · 点亮</span></button>
+    </div>
+
+    <div class="row">
+      <button id="btnSlow" type="button">🐢 慢动作 0.5×（关）</button>
+      <button id="btnAuto" type="button">▶ 循环连播 4 个新咒</button>
+    </div>
+  </div>
+
+  <div id="info">✦ 按 [T] [U] [J] [O] 或点击按钮，预览 4 个新原著咒语的官方挥杖手势</div>
+
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x071022);
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.02, 50);
+
+    // Subtle starry night backdrop so wand & glowing ribbon pop clearly
+    const starN = 280;
+    const starPos = new Float32Array(starN * 3);
+    for (let i = 0; i < starN; i++) {
+      starPos[i * 3] = (Math.random() - 0.5) * 18;
+      starPos[i * 3 + 1] = (Math.random() - 0.5) * 11;
+      starPos[i * 3 + 2] = -6 - Math.random() * 14;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x9cb8df, size: 0.055, transparent: true, opacity: 0.65 })));
+
+    // -------------------------------------------------------------------------
+    // 1. First-Person Elder Wand (exact same proportions & camera placement as easter-eggs.js!)
+    // -------------------------------------------------------------------------
+    const wandPivot = new THREE.Object3D();
+    scene.add(wandPivot);
+
+    function buildElderWandGeo() {
+      const prof = [
+        [0.011, 0.00], [0.014, 0.03], [0.011, 0.07], [0.0155, 0.11], [0.0105, 0.15],
+        [0.014, 0.19], [0.0095, 0.23], [0.0125, 0.27], [0.0085, 0.31], [0.0105, 0.35],
+        [0.007, 0.39], [0.0055, 0.45], [0.0038, 0.52], [0.0022, 0.58], [0.001, 0.60],
+      ];
+      const segs = 18;
+      const pos = [], nor = [], idx = [];
+      for (let j = 0; j < prof.length; j++) {
+        const [r, z] = prof[j];
+        const p0 = prof[Math.max(0, j - 1)], p1 = prof[Math.min(prof.length - 1, j + 1)];
+        let nr = p1[1] - p0[1], nz = -(p1[0] - p0[0]);
+        const nl = Math.hypot(nr, nz) || 1; nr /= nl; nz /= nl;
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          pos.push(Math.cos(a) * r, Math.sin(a) * r, -z);
+          nor.push(Math.cos(a) * nr, Math.sin(a) * nr, -nz);
+        }
+      }
+      for (let j = 0; j < prof.length - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i, b = a + segs + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    const uTipGlow = { value: 0 };
+    const uSpellCol = { value: new THREE.Color(0.8, 0.9, 1.0) };
+    const wandMat = new THREE.ShaderMaterial({
+      uniforms: { uGlow: uTipGlow, uCol: uSpellCol },
+      vertexShader: `varying vec3 vN; varying vec3 vP; void main(){ vP=position; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uGlow; uniform vec3 uCol; varying vec3 vN; varying vec3 vP;
+        void main() {
+          vec3 N = normalize(vN);
+          float ndl = max(0.0, dot(N, normalize(vec3(0.4, 0.7, 0.6))));
+          float tip = smoothstep(-0.32, -0.60, vP.z);
+          vec3 wood = vec3(0.16, 0.12, 0.10) * (0.45 + 0.65 * ndl) + vec3(0.26, 0.36, 0.52) * pow(1.0 - abs(N.z), 2.5) * 0.22;
+          wood += uCol * tip * (0.28 + 0.95 * uGlow);
+          gl_FragColor = vec4(1.0 - exp(-wood * 1.15), 1.0);
+        }
+      `,
+    });
+    const wandMesh = new THREE.Mesh(buildElderWandGeo(), wandMat);
+    wandPivot.add(wandMesh);
+
+    const wandTip = new THREE.Object3D();
+    wandTip.position.set(0, 0, -0.605);
+    wandPivot.add(wandTip);
+
+    // Glowing Wand-Tip Star Halo
+    const tipSpriteMat = new THREE.ShaderMaterial({
+      uniforms: { uGlow: uTipGlow, uCol: uSpellCol },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uGlow; uniform vec3 uCol; varying vec2 vUv;
+        void main() {
+          vec2 q = vUv - 0.5;
+          float r = length(q);
+          float core = exp(-r * r * 55.0);
+          float halo = exp(-r * r * 12.0) * 0.55;
+          float a = (core + halo) * (0.18 + 0.82 * uGlow);
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(mix(uCol, vec3(1.0), core * 0.8), clamp(a, 0.0, 0.95));
+        }
+      `,
+    });
+    const tipHalo = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.20), tipSpriteMat);
+    wandTip.add(tipHalo);
+
+    // -------------------------------------------------------------------------
+    // 2. Catmull-Rom 4x Subdivided Glowing Spell Ribbon Trail + Trailing Sparks
+    // -------------------------------------------------------------------------
+    const MAX_HIST = 44;
+    const SUB = 4;
+    const MAX_RIB = (MAX_HIST - 1) * SUB + 1;
+    const histPts = Array.from({ length: MAX_HIST }, () => new THREE.Vector3());
+    const histT = new Float32Array(MAX_HIST);
+    let histCount = 0;
+
+    const rPos = new Float32Array(MAX_RIB * 2 * 3);
+    const rAge = new Float32Array(MAX_RIB * 2);
+    const rSide = new Float32Array(MAX_RIB * 2);
+    const rIdx = [];
+    for (let i = 0; i < MAX_RIB - 1; i++) {
+      const a = i * 2;
+      rIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const rGeo = new THREE.BufferGeometry();
+    const rPosAttr = new THREE.BufferAttribute(rPos, 3);
+    const rAgeAttr = new THREE.BufferAttribute(rAge, 1);
+    rGeo.setAttribute('position', rPosAttr);
+    rGeo.setAttribute('aAge', rAgeAttr);
+    rGeo.setAttribute('aSide', new THREE.BufferAttribute(rSide, 1));
+    rGeo.setIndex(rIdx);
+    const rMat = new THREE.ShaderMaterial({
+      uniforms: { uCol: uSpellCol },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `attribute float aAge; attribute float aSide; varying float vAge; varying float vSide; void main(){ vAge=aAge; vSide=aSide; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uCol; varying float vAge; varying float vSide;
+        void main() {
+          if (vAge >= 1.0) discard;
+          float across = exp(-vSide * vSide * 5.2);
+          float fade = pow(1.0 - vAge, 1.45);
+          float core = exp(-vSide * vSide * 22.0);
+          vec3 col = mix(uCol, vec3(1.0), core * 0.65);
+          float a = across * fade * 0.85;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.15), clamp(a, 0.0, 0.85));
+        }
+      `,
+    });
+    const ribbonMesh = new THREE.Mesh(rGeo, rMat);
+    ribbonMesh.frustumCulled = false;
+    scene.add(ribbonMesh);
+
+    const SP_N = 140;
+    const spPos = new Float32Array(SP_N * 3), spVel = new Float32Array(SP_N * 3), spAge = new Float32Array(SP_N);
+    spAge.fill(1.0);
+    const spGeo = new THREE.BufferGeometry();
+    const spPosAttr = new THREE.BufferAttribute(spPos, 3);
+    const spAgeAttr = new THREE.BufferAttribute(spAge, 1);
+    spGeo.setAttribute('position', spPosAttr);
+    spGeo.setAttribute('aAge', spAgeAttr);
+    const spMat = new THREE.ShaderMaterial({
+      uniforms: { uCol: uSpellCol },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute float aAge; varying float vA;
+        void main() {
+          vA = (1.0 - aAge) * smoothstep(0.0, 0.08, aAge);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(12.0 * (1.0 - aAge * 0.5) / max(0.3, -mv.z), 2.0, 11.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uCol; varying float vA;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 18.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          gl_FragColor = vec4(mix(uCol, vec3(1.0), 0.45), m * vA * 0.9);
+        }
+      `,
+    });
+    const sparkPts = new THREE.Points(spGeo, spMat);
+    sparkPts.frustumCulled = false;
+    scene.add(sparkPts);
+    let spHead = 0;
+
+    // -------------------------------------------------------------------------
+    // 3. Official Canon Wand Gestures (matched 1-to-1 to Wizards Unite / Hogwarts Mystery / Wonderbook!)
+    // -------------------------------------------------------------------------
+    function evalPolylineSmooth(pts, t) {
+      // Smooth Catmull-Rom / quadratic-rounded polyline so sharp M / corner vertices stay crisp yet twist-free!
+      const segs = pts.length - 1;
+      const f = Math.max(0, Math.min(segs - 1e-5, t * segs));
+      const i = Math.floor(f);
+      const u = f - i;
+      const e = u * u * (3 - 2 * u);
+      const a = pts[i], b = pts[i + 1];
+      return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e];
+    }
+
+    function evalGesture(name, t) {
+      const env = Math.sin(t * Math.PI);
+      // --- 4 NEW OFFICIAL CANON SPELLS ---
+      if (name === 'arresto') {
+        // Arresto Momentum (减震止速): Exact official Wizards Unite & Hogwarts Mystery M-shape!
+        const mPts = [
+          [-0.145, -0.095],
+          [-0.075,  0.115],
+          [ 0.000, -0.085],
+          [ 0.075,  0.115],
+          [ 0.145, -0.095],
+        ];
+        const [x, y] = evalPolylineSmooth(mPts, t);
+        const dz = -0.045 * env;
+        return { dx: x, dy: y, dz, rx: y * 2.1, ry: -x * 2.3 };
+      }
+      if (name === 'aguamenti') {
+        // Aguamenti (清水如泉): Exact official Wizards Unite smooth left-to-right single wave (~)!
+        // Left valley (-0.08, -0.10) -> graceful rise through center -> high right crest (+0.08, +0.10) -> right downward arrow
+        const e = t * t * (3 - 2 * t);
+        const x = -0.165 + e * 0.33;
+        const y = -Math.sin(e * Math.PI * 2.0) * 0.095 + (e - 0.5) * 0.045;
+        const dz = -0.05 * env;
+        return { dx: x, dy: y, dz, rx: y * 2.4, ry: -x * 2.2 };
+      }
+      if (name === 'accio') {
+        // Accio (飞来咒): Exact official Wizards Unite & Wonderbook left-to-right rainbow arch (∩)!
+        const e = t * t * (3 - 2 * t);
+        const a = Math.PI * (1.0 - e); // PI (left) -> PI/2 (top) -> 0 (right)
+        const x = Math.cos(a) * 0.16;
+        const y = Math.sin(a) * 0.175 - 0.065;
+        const dz = -0.05 * Math.sin(e * Math.PI) + 0.03 * e;
+        return { dx: x, dy: y, dz, rx: y * 2.1, ry: -x * 2.3 };
+      }
+      if (name === 'locomotor') {
+        // Locomotor (移动咒): Canon conductor's vertical lift -> smooth rounded corner -> broad horizontal sweep!
+        const lPts = [
+          [-0.125, -0.105],
+          [-0.125,  0.075],
+          [-0.085,  0.105],
+          [ 0.145,  0.090],
+        ];
+        const [x, y] = evalPolylineSmooth(lPts, t);
+        const dz = -0.055 * env;
+        return { dx: x, dy: y, dz, rx: y * 2.0, ry: -x * 2.3 };
+      }
+      // --- EXISTING 4 SPELLS ---
+      if (name === 'leviosa') {
+        if (t < 0.58) {
+          const u = t / 0.58;
+          const x = -0.10 + u * 0.16;
+          const y = -Math.sin(u * Math.PI) * 0.085;
+          return { dx: x * Math.sin(u * Math.PI * 0.85), dy: y, dz: -0.02 * u, rx: y * 2.5, ry: -x * 2.4 };
+        }
+        const u = (t - 0.58) / 0.42;
+        const flick = Math.sin(u * Math.PI);
+        return { dx: 0.05 * flick, dy: 0.11 * flick, dz: -0.06 * flick, rx: 0.48 * flick, ry: -0.22 * flick };
+      }
+      if (name === 'revelio') {
+        if (t < 0.65) {
+          const u = t / 0.65;
+          const a = Math.PI * 1.15 - u * Math.PI * 1.45;
+          const x = Math.cos(a) * 0.085, y = Math.sin(a) * 0.075 + 0.04;
+          return { dx: x * Math.sin(u * Math.PI * 0.85), dy: y * Math.sin(u * Math.PI * 0.85), dz: -0.03 * env, rx: y * 2.0, ry: -x * 2.5 };
+        }
+        const u = (t - 0.65) / 0.35;
+        const y = 0.02 - u * 0.11;
+        return { dx: 0.01 * (1 - u), dy: y * (1 - u * 0.4), dz: -0.05 * (1 - u), rx: y * 2.4, ry: 0 };
+      }
+      if (name === 'patronus') {
+        if (t < 0.78) {
+          const u = t / 0.78, a = u * Math.PI * 3.2, r = 0.02 + u * 0.095;
+          const x = Math.cos(a) * r, y = Math.sin(a) * r;
+          return { dx: x, dy: y, dz: 0.03 * u, rx: y * 2.2, ry: -x * 2.6 };
+        }
+        const u = (t - 0.78) / 0.22, th = Math.sin(u * Math.PI);
+        return { dx: -0.03 * th, dy: 0.03 * th, dz: -0.11 * th, rx: 0.18 * th, ry: 0.15 * th };
+      }
+      if (name === 'lumos') {
+        const a = t * Math.PI * 2.0 - Math.PI * 0.5;
+        const x = Math.cos(a) * 0.065 * env, y = (Math.sin(a) * 0.065 + 0.055 * t) * env;
+        return { dx: x, dy: y, dz: -0.04 * env, rx: y * 2.2, ry: -x * 2.8 };
+      }
+      return { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
+    }
+
+    const SPELLS = {
+      arresto:   { dur: 1.15, col: [0.78, 0.90, 1.0], label: 'T · 减震止速（Arresto Momentum）：官方标准 M 形轨迹 · 冰金光带（钟楼廊桥）' },
+      aguamenti: { dur: 1.00, col: [0.35, 0.86, 1.0], label: 'U · 清水如泉（Aguamenti）：官方标准左谷右峰波浪 ~ 弧 · 清澈水蓝光带（草药温室）' },
+      accio:     { dur: 0.90, col: [1.0, 0.90, 0.58], label: 'J · 飞来咒（Accio）：官方标准左向右倒 U 拱弧 ∩ · 暖银金光带（猫头鹰棚）' },
+      locomotor: { dur: 1.05, col: [1.0, 0.74, 0.28], label: 'O · 移动咒（Locomotor）：原著垂直托举 + 横向指挥引导 · 古铜金光带（大阶梯）' },
+      leviosa:   { dur: 0.88, col: [1.0, 0.88, 0.42], label: 'V · 悬浮咒（Wingardium Leviosa）：一挥一抖 Swish & Flick（图书馆）' },
+      revelio:   { dur: 0.95, col: [1.0, 0.84, 0.36], label: 'K · 现形咒（Revelio）：展弧下扫现形（西翼石廊 / 变形庭院）' },
+      patronus:  { dur: 1.15, col: [0.58, 0.86, 1.0], label: 'P · 呼神护卫（Expecto Patronum）：螺旋蓄力前推（黑湖）' },
+      lumos:     { dur: 0.82, col: [0.68, 0.90, 1.0], label: 'L · 荧光闪烁（Lumos）：优雅画圆点亮（大阶梯 / 船屋 / 大礼堂）' },
+    };
+
+    const infoEl = document.getElementById('info');
+    let gesture = null;
+    let slowMo = false;
+    let autoPlay = false;
+    const autoSeq = ['arresto', 'aguamenti', 'accio', 'locomotor'];
+    let autoIdx = 0;
+    let autoTimer = 0;
+    let clockTime = 0;
+
+    function triggerSpell(id) {
+      const sp = SPELLS[id];
+      if (!sp) return;
+      gesture = { name: id, start: clockTime, dur: sp.dur };
+      uSpellCol.value.set(sp.col[0], sp.col[1], sp.col[2]);
+      histCount = 0;
+      infoEl.textContent = '✦ ' + sp.label;
+      document.querySelectorAll('button[data-spell]').forEach((b) => b.classList.toggle('active', b.dataset.spell === id));
+    }
+
+    document.querySelectorAll('button[data-spell]').forEach((b) => {
+      b.onclick = () => { autoPlay = false; btnAuto.classList.remove('active'); triggerSpell(b.dataset.spell); };
+    });
+    const btnSlow = document.getElementById('btnSlow');
+    btnSlow.onclick = () => {
+      slowMo = !slowMo;
+      btnSlow.classList.toggle('active', slowMo);
+      btnSlow.textContent = slowMo ? '🐢 慢动作 0.5×（开）' : '🐢 慢动作 0.5×（关）';
+    };
+    const btnAuto = document.getElementById('btnAuto');
+    btnAuto.onclick = () => {
+      autoPlay = !autoPlay;
+      btnAuto.classList.toggle('active', autoPlay);
+      if (autoPlay) { autoIdx = 0; autoTimer = 0; triggerSpell(autoSeq[0]); }
+    };
+
+    const keyMap = { KeyT: 'arresto', KeyU: 'aguamenti', KeyJ: 'accio', KeyO: 'locomotor', KeyV: 'leviosa', KeyK: 'revelio', KeyP: 'patronus', KeyL: 'lumos' };
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      if (keyMap[e.code]) { autoPlay = false; btnAuto.classList.remove('active'); triggerSpell(keyMap[e.code]); }
+    });
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const tipWorld = new THREE.Vector3();
+    const tmpP = new THREE.Vector3(), tmpN = new THREE.Vector3(), tmpT = new THREE.Vector3();
+    let last = performance.now();
+
+    // Auto-play Arresto Momentum once on load so user immediately sees a live stroke!
+    setTimeout(() => triggerSpell('arresto'), 450);
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (document.hidden) { last = now; return; }
+      const rawDt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      const dt = rawDt * (slowMo ? 0.5 : 1.0);
+      clockTime += dt;
+
+      if (autoPlay && !gesture) {
+        autoTimer += rawDt;
+        if (autoTimer > 0.75) {
+          autoTimer = 0;
+          autoIdx = (autoIdx + 1) % autoSeq.length;
+          triggerSpell(autoSeq[autoIdx]);
+        }
+      }
+
+      let g = { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
+      let glowTarget = 0.12;
+      if (gesture) {
+        const gt = (clockTime - gesture.start) / gesture.dur;
+        if (gt >= 1.0) {
+          gesture = null;
+        } else {
+          g = evalGesture(gesture.name, gt);
+          glowTarget = 0.4 + 0.6 * Math.sin(gt * Math.PI);
+        }
+      }
+      uTipGlow.value += (glowTarget - uTipGlow.value) * Math.min(1.0, rawDt * 12.0);
+
+      // Exact same base first-person wand pose as easter-eggs.js (centered slightly nicely for demo view!)
+      wandPivot.position.set(0.24 + g.dx, -0.18 + Math.sin(clockTime * 1.5) * 0.005 + g.dy, -0.34 + g.dz);
+      wandPivot.rotation.set(0.18 + g.rx, 0.30 + g.ry, -0.14);
+      wandPivot.updateMatrixWorld(true);
+      wandTip.getWorldPosition(tipWorld);
+
+      // Sample wand tip into ribbon history while casting
+      if (gesture) {
+        if (histCount < MAX_HIST) {
+          histPts[histCount].copy(tipWorld);
+          histT[histCount] = clockTime;
+          histCount++;
+        } else {
+          for (let i = 0; i < MAX_HIST - 1; i++) { histPts[i].copy(histPts[i + 1]); histT[i] = histT[i + 1]; }
+          histPts[MAX_HIST - 1].copy(tipWorld);
+          histT[MAX_HIST - 1] = clockTime;
+        }
+        // Shed sparks
+        for (let s = 0; s < 2; s++) {
+          const i = spHead; spHead = (spHead + 1) % SP_N;
+          spPos[i * 3] = tipWorld.x + (Math.random() - 0.5) * 0.018;
+          spPos[i * 3 + 1] = tipWorld.y + (Math.random() - 0.5) * 0.018;
+          spPos[i * 3 + 2] = tipWorld.z + (Math.random() - 0.5) * 0.018;
+          spVel[i * 3] = (Math.random() - 0.5) * 0.22;
+          spVel[i * 3 + 1] = (Math.random() - 0.3) * 0.22;
+          spVel[i * 3 + 2] = (Math.random() - 0.5) * 0.12;
+          spAge[i] = 0.0;
+        }
+      }
+
+      // Build Catmull-Rom 4x subdivided smooth ribbon
+      const fadeDur = 1.15;
+      let vIdx = 0;
+      if (histCount >= 2) {
+        const totalSegs = (histCount - 1) * SUB;
+        for (let s = 0; s <= totalSegs && vIdx < MAX_RIB; s++) {
+          const f = s / SUB;
+          const idx0 = Math.min(histCount - 2, Math.floor(f));
+          const u = f - idx0;
+          const p0 = histPts[Math.max(0, idx0 - 1)];
+          const p1 = histPts[idx0];
+          const p2 = histPts[idx0 + 1];
+          const p3 = histPts[Math.min(histCount - 1, idx0 + 2)];
+          const u2 = u * u, u3 = u2 * u;
+          tmpP.set(
+            0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+            0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3),
+            0.5 * ((2 * p1.z) + (-p0.z + p2.z) * u + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u3)
+          );
+          tmpT.subVectors(p2, p1).normalize();
+          tmpN.set(-tmpT.y, tmpT.x, 0).normalize();
+          const tSample = histT[idx0] + (histT[idx0 + 1] - histT[idx0]) * u;
+          const age = Math.min(1.0, (clockTime - tSample) / fadeDur);
+          const w = 0.017 * (1.0 - age * 0.65) * Math.sin(Math.min(1, s / Math.max(1, totalSegs)) * Math.PI);
+          rPos[vIdx * 6]     = tmpP.x - tmpN.x * w; rPos[vIdx * 6 + 1] = tmpP.y - tmpN.y * w; rPos[vIdx * 6 + 2] = tmpP.z;
+          rPos[vIdx * 6 + 3] = tmpP.x + tmpN.x * w; rPos[vIdx * 6 + 4] = tmpP.y + tmpN.y * w; rPos[vIdx * 6 + 5] = tmpP.z;
+          rAge[vIdx * 2] = age; rAge[vIdx * 2 + 1] = age;
+          rSide[vIdx * 2] = -1; rSide[vIdx * 2 + 1] = 1;
+          vIdx++;
+        }
+      }
+      for (let i = vIdx; i < MAX_RIB; i++) {
+        rAge[i * 2] = 1.0; rAge[i * 2 + 1] = 1.0;
+      }
+      rPosAttr.needsUpdate = true;
+      rAgeAttr.needsUpdate = true;
+
+      for (let i = 0; i < SP_N; i++) {
+        if (spAge[i] < 1.0) {
+          spAge[i] = Math.min(1.0, spAge[i] + dt * 1.1);
+          spPos[i * 3]     += spVel[i * 3] * dt;
+          spPos[i * 3 + 1] += spVel[i * 3 + 1] * dt;
+          spPos[i * 3 + 2] += spVel[i * 3 + 2] * dt;
+        }
+      }
+      spPosAttr.needsUpdate = true;
+      spAgeAttr.needsUpdate = true;
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

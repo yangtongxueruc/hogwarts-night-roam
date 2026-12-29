@@ -2294,13 +2294,71 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const flick = Math.sin(u * Math.PI);
         return { dx: 0.05 * flick, dy: 0.11 * flick, dz: -0.06 * flick, rx: 0.48 * flick, ry: -0.22 * flick };
       }
+      const evalPolylineSmooth = (pts, uNorm) => {
+        const segs = pts.length - 1;
+        const f = Math.max(0, Math.min(segs - 1e-5, uNorm * segs));
+        const i = Math.floor(f);
+        const u = f - i;
+        const e = u * u * (3 - 2 * u);
+        const a = pts[i], b = pts[i + 1];
+        return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e];
+      };
+      if (name === 'arresto') {
+        // Arresto Momentum (减震止速): Official Wizards Unite & Hogwarts Mystery M-shape
+        const mPts = [
+          [-0.145, -0.095],
+          [-0.075,  0.115],
+          [ 0.000, -0.085],
+          [ 0.075,  0.115],
+          [ 0.145, -0.095],
+        ];
+        const [x, y] = evalPolylineSmooth(mPts, t);
+        return { dx: x, dy: y, dz: -0.045 * env, rx: y * 2.1, ry: -x * 2.3 };
+      }
+      if (name === 'aguamenti') {
+        // Aguamenti (清水如泉): Official Wizards Unite smooth left-to-right single wave (~)
+        const e = t * t * (3 - 2 * t);
+        const x = -0.165 + e * 0.33;
+        const y = -Math.sin(e * Math.PI * 2.0) * 0.095 + (e - 0.5) * 0.045;
+        return { dx: x, dy: y, dz: -0.05 * env, rx: y * 2.4, ry: -x * 2.2 };
+      }
+      if (name === 'accio') {
+        // Accio (飞来咒): Official Wizards Unite & Wonderbook left-to-right rainbow arch (∩)
+        const e = t * t * (3 - 2 * t);
+        const a = Math.PI * (1.0 - e);
+        const x = Math.cos(a) * 0.16;
+        const y = Math.sin(a) * 0.175 - 0.065;
+        const dz = -0.05 * Math.sin(e * Math.PI) + 0.03 * e;
+        return { dx: x, dy: y, dz, rx: y * 2.1, ry: -x * 2.3 };
+      }
+      if (name === 'locomotor') {
+        // Locomotor (移动咒): Canon vertical lift -> rounded corner -> broad horizontal sweep
+        const lPts = [
+          [-0.125, -0.105],
+          [-0.125,  0.075],
+          [-0.085,  0.105],
+          [ 0.145,  0.090],
+        ];
+        const [x, y] = evalPolylineSmooth(lPts, t);
+        return { dx: x, dy: y, dz: -0.055 * env, rx: y * 2.0, ry: -x * 2.3 };
+      }
       return { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
     }
 
     function startGesture(name, duration, rgb) {
       gesture = { name, start: lastClock, duration };
       sTrailColorUniform.value.set(rgb[0], rgb[1], rgb[2]);
-      const fadeMap = { patronus: 1.25, revelio: 0.95, leviosa: 0.90, lumos: 0.72, nox: 0.48 };
+      const fadeMap = {
+        patronus: 1.25,
+        arresto: 1.20,
+        aguamenti: 1.05,
+        accio: 0.95,
+        locomotor: 1.05,
+        revelio: 0.95,
+        leviosa: 0.90,
+        lumos: 0.72,
+        nox: 0.48,
+      };
       trailFadeDur = fadeMap[name] || 0.85;
       histCount = 0;
       window.__HOGWARTS_UI__?.forceRender();
@@ -2391,6 +2449,54 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       }
     }
 
+    function castArresto() {
+      startGesture('arresto', 1.15, [0.78, 0.90, 1.0]);
+      if (spellHooks?.onArresto?.(lastClock, lastCamPos)) {
+        return;
+      }
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      burstUniforms.uDir.value.copy(lastCamFwd);
+      burstUniforms.uMode.value = 0.0;
+      burstAnim = { start: lastClock + 0.35, duration: 2.4 };
+      window.__HOGWARTS_UI__?.toast('✦ Arresto Momentum · 减震止速！');
+    }
+
+    function castAguamenti() {
+      startGesture('aguamenti', 1.00, [0.35, 0.86, 1.0]);
+      if (spellHooks?.onAguamenti?.(lastClock, lastCamPos)) {
+        return;
+      }
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      burstUniforms.uDir.value.copy(lastCamFwd);
+      burstUniforms.uMode.value = 0.0;
+      burstAnim = { start: lastClock + 0.30, duration: 2.4 };
+      window.__HOGWARTS_UI__?.toast('✦ Aguamenti · 清水如泉！');
+    }
+
+    function castAccio() {
+      startGesture('accio', 0.90, [1.0, 0.90, 0.58]);
+      if (spellHooks?.onAccio?.(lastClock, lastCamPos)) {
+        return;
+      }
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      burstUniforms.uDir.value.copy(lastCamFwd);
+      burstUniforms.uMode.value = 1.0;
+      burstAnim = { start: lastClock + 0.28, duration: 2.5 };
+      window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒！');
+    }
+
+    function castLocomotor() {
+      startGesture('locomotor', 1.05, [1.0, 0.74, 0.28]);
+      if (spellHooks?.onLocomotor?.(lastClock, lastCamPos)) {
+        return;
+      }
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      burstUniforms.uDir.value.copy(lastCamFwd);
+      burstUniforms.uMode.value = 1.0;
+      burstAnim = { start: lastClock + 0.32, duration: 2.6 };
+      window.__HOGWARTS_UI__?.toast('✦ Locomotor · 移动咒！');
+    }
+
     function setWandStyle(nextStyle, silent = false) {
       if (nextStyle !== 'none' && !WAND_PALETTES[nextStyle]) return;
       wandStyle = nextStyle;
@@ -2437,6 +2543,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       castRevelio,
       castPatronus,
       castLeviosa,
+      castArresto,
+      castAguamenti,
+      castAccio,
+      castLocomotor,
       setWandStyle,
       syncButton,
       isOn: () => lumosOn,
@@ -5814,7 +5924,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const dIn = Math.hypot(camPos.x - OX, camPos.y - OY, camPos.z - 100.1);
         if (dIn < 9.0 && clock - lastGuideToast > 28.0) {
           lastGuideToast = clock;
-          window.__HOGWARTS_UI__?.toast('✦ 猫头鹰棚 · 飞出拱窗外可见海德薇衔信盘旋，按 V 键可令漫天录取信旋舞升空');
+          window.__HOGWARTS_UI__?.toast('✦ 猫头鹰棚 · 可飞出拱窗外探索，按 J 键施放飞来咒 (Accio)');
         }
 
         const Y_MIN = 6.2;
@@ -10080,6 +10190,641 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   }
 
   // ---------------------------------------------------------------------------
+  // 15. 钟楼廊桥 · 赫敏的时间转换器与大雪倒流 (《阿兹卡班的囚徒》)
+  //     - Hooks game.js's 30,300 real snowflakes + adds 1,400 local Clock Tower
+  //       lush snowflakes so snowfall freezes dead in mid-air then reverses UPWARD!
+  //     - Scheme A: Cast V (or K) to summon a canon-accurate 24K antique-gold 3-ring
+  //       Time-Turner (engraved inscription + Roman numerals + filigree stars + glass
+  //       hourglass) in foreground world space, resonating with the distant Clock Tower
+  //       dial (-60.41, -140.52, 95.12) whose golden hands spin rapidly counter-clockwise!
+  // ---------------------------------------------------------------------------
+  function createClockTowerTimeTurnerEasterEgg(THREE, scene, uniforms) {
+    const rand = mulberry32(19940606); // June 6, 1994 — Prisoner of Azkaban Time-Turner night!
+    const SPAWN_X = -251.0, SPAWN_Y = -406.0, SPAWN_Z = 125.0;
+    const DIAL_X = -53.40, DIAL_Y = -148.60, DIAL_Z = 95.12;
+
+    const group = new THREE.Object3D();
+    scene.add(group);
+
+    // 15a. Hook game.js's native 30,300 falling snow Points to obey our reversible uSnowClock!
+    const snowClockUniform = { value: 0.0 };
+    const nativeSnowMaterials = [];
+    for (const child of scene.children) {
+      const mat = child?.material;
+      if (child?.isPoints && mat && mat.defines && mat.defines.SPAN !== undefined && typeof mat.vertexShader === 'string') {
+        if (!mat.uniforms.snowClock) {
+          mat.uniforms.snowClock = snowClockUniform;
+          mat.vertexShader = mat.vertexShader
+            .replace('uniform float pixels,clock;', 'uniform float pixels,clock,snowClock;')
+            .replace('float t=clock*(.58+.62*s);', 'float t=snowClock*(.58+.62*s);')
+            .replace('clock*.45', 'snowClock*.45');
+          mat.needsUpdate = true;
+        }
+        nativeSnowMaterials.push(mat);
+      }
+    }
+
+    // 15b. Enhanced Local Clock Tower Snowfall + Shimmering Time-Sand Volume (1,400 particles wrapping around camera)
+    const LOCAL_SNOW_N = 1400;
+    const lsPos = new Float32Array(LOCAL_SNOW_N * 3);
+    const lsSeed = new Float32Array(LOCAL_SNOW_N * 3);
+    for (let i = 0; i < LOCAL_SNOW_N; i++) {
+      lsPos[i * 3]     = rand();
+      lsPos[i * 3 + 1] = rand();
+      lsPos[i * 3 + 2] = rand();
+      lsSeed[i * 3]     = rand() * Math.PI * 2;
+      lsSeed[i * 3 + 1] = 0.55 + rand() * 0.85;
+      lsSeed[i * 3 + 2] = rand(); // > 0.80 = golden time-sand sparkle during reversal!
+    }
+    const lsGeo = new THREE.BufferGeometry();
+    lsGeo.setAttribute('position', new THREE.BufferAttribute(lsPos, 3));
+    lsGeo.setAttribute('aSeed', new THREE.BufferAttribute(lsSeed, 3));
+    const ttMagicUniform = { value: 0.0 };
+    const ttFadeUniform  = { value: 0.0 };
+    const ttSandUniform  = { value: 0.65 };
+    const lsMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSnowClock: snowClockUniform,
+        uMagic: ttMagicUniform,
+        pixels: uniforms.pixels,
+      },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed;
+        uniform float uSnowClock; uniform float uMagic; uniform float pixels;
+        varying float vA; varying float vGold;
+        void main() {
+          float SPAN = 38.0;
+          float t = uSnowClock * aSeed.y;
+          vec3 p = position * SPAN;
+          p.z -= t * (1.25 + position.y * 0.85);
+          p.x += sin(t * 0.72 + aSeed.x) * 0.85 + t * 0.22;
+          p.y += cos(t * 0.64 + aSeed.x * 1.3) * 0.75 + t * 0.14;
+          vec3 rel = mod(p - cameraPosition + SPAN * 0.5, SPAN) - SPAN * 0.5;
+          p = rel + cameraPosition;
+          float d = length(rel);
+          float cov = (1.0 - smoothstep(13.0, 18.8, d)) * smoothstep(0.6, 2.2, d);
+          vGold = step(0.78, aSeed.z) * uMagic;
+          float baseA = vGold > 0.1 ? (0.45 + 0.45 * uMagic) : (0.58 + 0.22 * uMagic);
+          vA = cov * baseA * (0.78 + 0.22 * sin(aSeed.x + t * 2.4));
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float sz = (vGold > 0.1 ? 0.032 : 0.026) * (0.65 + 0.75 * aSeed.y);
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * sz / max(1.0, -mv.z), 2.0, 13.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vA; varying float vGold;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 16.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          vec3 col = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 0.84, 0.44), vGold);
+          gl_FragColor = vec4(col, m * vA);
+        }
+      `,
+    });
+    const localSnowPts = new THREE.Points(lsGeo, lsMat);
+    localSnowPts.frustumCulled = false;
+    group.add(localSnowPts);
+
+    // 15c. Distant Clock Tower Dial Resonance (-60.41, -140.52, 95.12)
+    //      Luminous antique-gold arcane ring + rapidly counter-clockwise rewinding hands + expanding shockwaves!
+    const dialUniforms = {
+      uTime: uniforms.clock,
+      uMagic: ttMagicUniform,
+      uRewAngle: { value: 0.0 },
+    };
+    const dialMat = new THREE.ShaderMaterial({
+      uniforms: dialUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uMagic; uniform float uRewAngle;
+        varying vec2 vUv;
+        void main() {
+          if (uMagic < 0.01) discard;
+          vec2 q = (vUv - 0.5) * 2.0;
+          float r = length(q);
+          if (r > 1.0) discard;
+          float a = atan(q.y, q.x);
+          // Dial rim ring + 12 Roman tick marks + expanding time ripple shockwaves!
+          float dialRim = exp(-abs(r - 0.34) * 32.0);
+          float outerRune = exp(-abs(r - 0.44) * 28.0) * (0.45 + 0.55 * sin(a * 12.0 - uTime * 2.8));
+          float wave1 = exp(-abs(r - fract(uTime * 0.45)) * 16.0) * (1.0 - r) * 0.85;
+          float wave2 = exp(-abs(r - fract(uTime * 0.45 + 0.5)) * 16.0) * (1.0 - r) * 0.65;
+          // Counter-clockwise spinning golden hour & minute light hands!
+          vec2 dMin = vec2(cos(uRewAngle), sin(uRewAngle));
+          vec2 dHr  = vec2(cos(uRewAngle * 0.18 + 1.2), sin(uRewAngle * 0.18 + 1.2));
+          float pMin = dot(q, dMin), perpMin = abs(q.x * (-dMin.y) + q.y * dMin.x);
+          float pHr  = dot(q, dHr),  perpHr  = abs(q.x * (-dHr.y)  + q.y * dHr.x);
+          float hMin = smoothstep(0.022, 0.005, perpMin) * step(0.0, pMin) * smoothstep(0.32, 0.28, pMin);
+          float hHr  = smoothstep(0.030, 0.008, perpHr)  * step(0.0, pHr)  * smoothstep(0.22, 0.18, pHr);
+          float core = exp(-r * r * 18.0) * 0.65;
+          float glow = (dialRim * 1.1 + outerRune * 0.75 + wave1 + wave2 + (hMin + hHr) * 1.2 + core) * uMagic;
+          if (glow < 0.015) discard;
+          vec3 col = mix(vec3(0.98, 0.80, 0.38), vec3(0.76, 0.90, 1.0), r * 0.35);
+          gl_FragColor = vec4(1.0 - exp(-col * 1.1), clamp(glow * 0.72, 0.0, 0.74));
+        }
+      `,
+    });
+    const dialPivot = new THREE.Object3D();
+    dialPivot.position.set(DIAL_X - 1.4, DIAL_Y - 1.5, DIAL_Z);
+    group.add(dialPivot);
+    const dialHolder = new THREE.Object3D();
+    dialHolder.rotation.x = Math.PI * 0.5; // Z-UP plane
+    dialPivot.add(dialHolder);
+    const dialMesh = new THREE.Mesh(new THREE.PlaneGeometry(46.0, 46.0), dialMat);
+    dialMesh.frustumCulled = false;
+    dialHolder.add(dialMesh);
+
+    // 15d. Lazy-built Canon 3-Ring Hermione Time-Turner (0 KB download — built once on first visit!)
+    const ttWorldPivot = new THREE.Object3D();
+    ttWorldPivot.visible = false;
+    group.add(ttWorldPivot);
+    const ttYUp = new THREE.Object3D();
+    ttYUp.rotation.x = Math.PI * 0.5; // maps Y-UP Time-Turner cleanly into Z-UP world!
+    ttWorldPivot.add(ttYUp);
+
+    let ttBuilt = false;
+    let midPivot = null, innerPivot = null, haloMesh = null;
+
+    function buildTimeTurnerOnce() {
+      if (ttBuilt) return;
+      ttBuilt = true;
+
+      function createInscriptionTex() {
+        const c = document.createElement('canvas');
+        c.width = 2048; c.height = 160;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 0, c.height);
+        g.addColorStop(0.0, '#6e501f'); g.addColorStop(0.16, '#dfb966');
+        g.addColorStop(0.50, '#c89e46'); g.addColorStop(0.84, '#dfb966'); g.addColorStop(1.0, '#624518');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = 'rgba(50,32,8,0.68)';
+        ctx.fillRect(0, 14, c.width, 5); ctx.fillRect(0, c.height - 19, c.width, 5);
+        const text = '✦  I MARK THE HOURS, EVERY ONE, NOR HAVE I YET OUTRUN THE SUN.   ✦   MY USE AND VALUE, UNTO YOU, ARE GAUGED BY WHAT YOU HAVE TO DO.  ';
+        ctx.font = 'bold 31px "Georgia", "Times New Roman", serif';
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        const scaleX = (c.width - 24) / ctx.measureText(text).width;
+        ctx.save(); ctx.translate(12, c.height * 0.52); ctx.scale(scaleX, 1.0);
+        ctx.fillStyle = 'rgba(255,240,190,0.5)'; ctx.fillText(text, 1.5, 2.0);
+        ctx.fillStyle = '#332006'; ctx.fillText(text, 0, 0);
+        ctx.restore();
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = 1000; // THREE.RepeatWrapping
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function createRomanTex() {
+        const c = document.createElement('canvas');
+        c.width = 1024; c.height = 128;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 0, c.height);
+        g.addColorStop(0.0, '#725320'); g.addColorStop(0.20, '#e2be6c');
+        g.addColorStop(0.50, '#c59a42'); g.addColorStop(0.80, '#e2be6c'); g.addColorStop(1.0, '#634619');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = 'rgba(52,34,9,0.65)';
+        ctx.fillRect(0, 12, c.width, 4); ctx.fillRect(0, c.height - 16, c.width, 4);
+        const nums = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+        ctx.font = 'bold 34px "Georgia", serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let i = 0; i < 12; i++) {
+          const x = (i + 0.5) * (c.width / 12);
+          ctx.fillStyle = 'rgba(255,240,185,0.48)'; ctx.fillText(nums[i], x + 1, c.height * 0.52 + 1.5);
+          ctx.fillStyle = '#382207'; ctx.fillText(nums[i], x, c.height * 0.52);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = 1000;
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function buildBandRingGeo(rIn, rOut, hD, segs) {
+        const bev = Math.min((rOut - rIn) * 0.16, hD * 0.24);
+        const pos = [], nor = [], uv = [], idx = [];
+        let vc = 0;
+        function strip(pA, pB, nA, nB, vA, vB, cwOff) {
+          const base = vc;
+          for (let s = 0; s <= segs; s++) {
+            const uR = s / segs, a = uR * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+            const uT = 1.0 - uR + cwOff;
+            pos.push(ca * pA[0], sa * pA[0], pA[1], ca * pB[0], sa * pB[0], pB[1]);
+            nor.push(ca * nA[0], sa * nA[0], nA[1], ca * nB[0], sa * nB[0], nB[1]);
+            uv.push(uT, vA, uT, vB);
+          }
+          for (let s = 0; s < segs; s++) {
+            const i0 = base + s * 2;
+            idx.push(i0, i0 + 2, i0 + 3, i0, i0 + 3, i0 + 1);
+          }
+          vc += (segs + 1) * 2;
+        }
+        strip([rIn + bev, hD], [rOut - bev, hD], [0, 1], [0, 1], 0.04, 0.96, 0.25);
+        strip([rOut - bev, -hD], [rIn + bev, -hD], [0, -1], [0, -1], 0.96, 0.04, 0.25);
+        strip([rOut - bev, hD], [rOut, hD - bev], [0.7, 0.7], [1, 0], 0.02, 0.02, 0);
+        strip([rOut, hD - bev], [rOut, -hD + bev], [1, 0], [1, 0], 0.02, 0.02, 0);
+        strip([rOut, -hD + bev], [rOut - bev, -hD], [1, 0], [0.7, -0.7], 0.02, 0.02, 0);
+        strip([rIn, -hD + bev], [rIn, hD - bev], [-1, 0], [-1, 0], 0.02, 0.02, 0);
+        strip([rIn, hD - bev], [rIn + bev, hD], [-1, 0], [-0.7, 0.7], 0.02, 0.02, 0);
+        strip([rIn + bev, -hD], [rIn, -hD + bev], [-0.7, -0.7], [-1, 0], 0.02, 0.02, 0);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+        geo.setIndex(idx);
+        return geo;
+      }
+
+      function buildLatheY(prof, segs) {
+        const pos = [], nor = [], uv = [], idx = [], N = prof.length;
+        for (let j = 0; j < N; j++) {
+          const [r, y] = prof[j];
+          const p0 = prof[Math.max(0, j - 1)], p1 = prof[Math.min(N - 1, j + 1)];
+          let nr = p1[1] - p0[1], ny = -(p1[0] - p0[0]);
+          const nl = Math.hypot(nr, ny) || 1; nr /= nl; ny /= nl;
+          for (let i = 0; i <= segs; i++) {
+            const u = i / segs, a = u * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+            pos.push(ca * r, y, sa * r);
+            nor.push(ca * nr, ny, sa * nr);
+            uv.push(u, j / (N - 1));
+          }
+        }
+        for (let j = 0; j < N - 1; j++) {
+          for (let i = 0; i < segs; i++) {
+            const a = j * (segs + 1) + i, b = a + segs + 1;
+            idx.push(a, a + 1, b, b, a + 1, b + 1);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+        geo.setIndex(idx);
+        return geo;
+      }
+
+      function buildStar3D(rOut, rIn, depth) {
+        const pos = [0, 0, depth, 0, 0, -depth], nor = [0, 0, 1, 0, 0, -1], uv = [0.5, 0.5, 0.5, 0.5], idx = [];
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + Math.PI / 2, r = i % 2 === 0 ? rOut : rIn;
+          const x = Math.cos(a) * r, y = Math.sin(a) * r, l = Math.hypot(x, y) || 1;
+          pos.push(x, y, depth * 0.25, x, y, -depth * 0.25);
+          nor.push(x / l * 0.35, y / l * 0.35, 0.93, x / l * 0.35, y / l * 0.35, -0.93);
+          uv.push(0.5, 0.5, 0.5, 0.5);
+        }
+        for (let i = 0; i < 10; i++) {
+          const n = (i + 1) % 10, f0 = 2 + i * 2, f1 = 2 + n * 2, b0 = 3 + i * 2, b1 = 3 + n * 2;
+          idx.push(0, f0, f1, 1, b1, b0, f0, b0, b1, f0, b1, f1);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+        geo.setIndex(idx);
+        return geo;
+      }
+
+      function buildArcGeo(rArc, a0, a1, tubeR, segs) {
+        const pos = [], nor = [], uv = [], idx = [], rS = 7;
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs, a = a0 + (a1 - a0) * t, ca = Math.cos(a), sa = Math.sin(a);
+          for (let j = 0; j <= rS; j++) {
+            const b = (j / rS) * Math.PI * 2, cb = Math.cos(b), sb = Math.sin(b), rr = rArc + cb * tubeR;
+            pos.push(ca * rr, sa * rr, sb * tubeR);
+            nor.push(ca * cb, sa * cb, sb);
+            uv.push(t, j / rS);
+          }
+        }
+        for (let i = 0; i < segs; i++) {
+          for (let j = 0; j < rS; j++) {
+            const a = i * (rS + 1) + j, b = a + rS + 1;
+            idx.push(a, b, b + 1, a, b + 1, a + 1);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+        geo.setIndex(idx);
+        return geo;
+      }
+
+      // Moonlit Hogwarts night-blended antique gold shader (cool navy shadow rim + warm gold specular!)
+      function makeGoldMat(tex) {
+        return new THREE.ShaderMaterial({
+          uniforms: {
+            uMap: { value: tex },
+            uHasMap: { value: tex ? 1.0 : 0.0 },
+            uTime: uniforms.clock,
+            uMagic: ttMagicUniform,
+            uFade: ttFadeUniform,
+          },
+          transparent: true, side: THREE.DoubleSide,
+          vertexShader: `
+            varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+            void main() {
+              vUv = uv;
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vW = wp.xyz;
+              vN = normalize(mat3(modelMatrix) * normal);
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uMagic; uniform float uFade;
+            varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+            void main() {
+              if (uFade < 0.02) discard;
+              vec3 N = normalize(vN);
+              vec3 V = normalize(cameraPosition - vW);
+              vec3 L1 = normalize(vec3(0.55, 0.70, 0.65));
+              vec3 L2 = normalize(vec3(-0.65, -0.35, 0.55));
+              vec3 base = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.80, 0.62, 0.26);
+              float ndl1 = max(0.0, dot(N, L1));
+              float ndl2 = max(0.0, dot(N, L2));
+              float spec1 = pow(max(0.0, dot(N, normalize(V + L1))), 34.0);
+              float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 2.6);
+              // Blend naturally into Hogwarts blue-silver night light!
+              vec3 nightAmb = vec3(0.18, 0.24, 0.36);
+              vec3 col = base * (nightAmb + vec3(0.82, 0.72, 0.52) * ndl1 + vec3(0.28, 0.38, 0.54) * ndl2)
+                       + vec3(1.0, 0.88, 0.56) * spec1 * (0.75 + 0.35 * uMagic)
+                       + vec3(0.52, 0.72, 0.96) * fres * 0.36
+                       + vec3(1.0, 0.80, 0.38) * fres * 0.32 * uMagic;
+              gl_FragColor = vec4(1.0 - exp(-col * 1.05), clamp(uFade, 0.0, 0.96));
+            }
+          `,
+        });
+      }
+
+      const outerMat = makeGoldMat(createInscriptionTex());
+      const midMat   = makeGoldMat(createRomanTex());
+      const goldMat  = makeGoldMat(null);
+
+      // Outer Inscribed Ring + Top Bail + Side Knobs
+      ttYUp.add(new THREE.Mesh(buildBandRingGeo(0.89, 1.05, 0.068, 84), outerMat));
+      ttYUp.add(new THREE.Mesh(buildLatheY([[0.055, 1.02], [0.082, 1.07], [0.048, 1.13], [0.068, 1.17], [0.032, 1.21]], 18), goldMat));
+      const bailLoop = new THREE.Mesh(buildBandRingGeo(0.085, 0.125, 0.022, 28), goldMat);
+      bailLoop.position.set(0, 1.27, 0); bailLoop.rotation.y = Math.PI * 0.5;
+      ttYUp.add(bailLoop);
+      const knobGeo = buildLatheY([[0.045, 0], [0.072, 0.04], [0.085, 0.08], [0.062, 0.13], [0.025, 0.16], [0.0, 0.175]], 18);
+      for (const side of [-1, 1]) {
+        const kb = new THREE.Mesh(knobGeo, goldMat);
+        kb.position.set(side * 1.02, 0, 0); kb.rotation.z = -side * Math.PI * 0.5;
+        ttYUp.add(kb);
+        const pin = new THREE.Mesh(buildLatheY([[0.024, 0], [0.024, 0.14]], 10), goldMat);
+        pin.position.set(side * 0.94, 0, 0); pin.rotation.z = side * Math.PI * 0.5;
+        ttYUp.add(pin);
+      }
+
+      // Middle Roman Ring
+      midPivot = new THREE.Object3D();
+      ttYUp.add(midPivot);
+      midPivot.add(new THREE.Mesh(buildBandRingGeo(0.70, 0.83, 0.056, 76), midMat));
+      for (const side of [-1, 1]) {
+        const pin = new THREE.Mesh(buildLatheY([[0.022, 0], [0.022, 0.13]], 10), goldMat);
+        pin.position.set(0, side * 0.62, 0);
+        if (side < 0) pin.rotation.z = Math.PI;
+        midPivot.add(pin);
+      }
+
+      // Inner Ring + Connected 5-Pointed Filigree Stars
+      innerPivot = new THREE.Object3D();
+      midPivot.add(innerPivot);
+      innerPivot.add(new THREE.Mesh(buildBandRingGeo(0.55, 0.635, 0.052, 64), goldMat));
+      const bigStarG = buildStar3D(0.112, 0.048, 0.024);
+      const smStarG  = buildStar3D(0.068, 0.029, 0.019);
+      for (const side of [-1, 1]) {
+        const aM = side > 0 ? 0.0 : Math.PI;
+        innerPivot.add(new THREE.Mesh(buildArcGeo(0.415, aM - 0.72, aM + 0.72, 0.014, 20), goldMat));
+        const s0 = new THREE.Mesh(bigStarG, goldMat); s0.position.set(side * 0.415, 0, 0); innerPivot.add(s0);
+        const s1 = new THREE.Mesh(smStarG, goldMat);  s1.position.set(Math.cos(aM + 0.54) * 0.415, Math.sin(aM + 0.54) * 0.415, 0); innerPivot.add(s1);
+        const s2 = new THREE.Mesh(smStarG, goldMat);  s2.position.set(Math.cos(aM - 0.54) * 0.415, Math.sin(aM - 0.54) * 0.415, 0); innerPivot.add(s2);
+        for (const da of [-0.66, 0.0, 0.66]) {
+          const ang = aM + da;
+          const st = new THREE.Mesh(buildLatheY([[0.014, 0], [0.014, 0.16]], 8), goldMat);
+          st.position.set(Math.cos(ang) * 0.41, Math.sin(ang) * 0.41, 0);
+          st.rotation.z = ang - Math.PI * 0.5;
+          innerPivot.add(st);
+        }
+      }
+
+      // Central Blown-Glass Hourglass + Fine Sparkling Golden Quartz Sand
+      const capProf = [[0.0, 0.48], [0.055, 0.47], [0.16, 0.43], [0.22, 0.39], [0.21, 0.36], [0.16, 0.35]];
+      const topC = new THREE.Mesh(buildLatheY(capProf, 24), goldMat);
+      innerPivot.add(topC);
+      const botC = new THREE.Mesh(buildLatheY(capProf, 24), goldMat); botC.scale.y = -1;
+      innerPivot.add(botC);
+      const rodG = buildLatheY([[0.013, -0.37], [0.013, 0.37]], 8);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+        const rd = new THREE.Mesh(rodG, goldMat); rd.position.set(Math.cos(a) * 0.195, 0, Math.sin(a) * 0.195);
+        innerPivot.add(rd);
+      }
+
+      const glassProf = [
+        [0.145, -0.35], [0.165, -0.28], [0.158, -0.18], [0.105, -0.09],
+        [0.026, -0.02], [0.020, 0.0], [0.026, 0.02],
+        [0.105, 0.09], [0.158, 0.18], [0.165, 0.28], [0.145, 0.35],
+      ];
+      const glassMat = new THREE.ShaderMaterial({
+        uniforms: { uMagic: ttMagicUniform, uFade: ttFadeUniform },
+        transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vW=wp.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+        fragmentShader: `
+          uniform float uMagic; uniform float uFade; varying vec3 vN; varying vec3 vW;
+          void main() {
+            if (uFade < 0.02) discard;
+            vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
+            float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 2.3);
+            float spec = pow(max(0.0, dot(N, normalize(V + normalize(vec3(0.5,0.6,0.8))))), 42.0);
+            vec3 col = mix(vec3(0.74, 0.88, 1.0), vec3(1.0, 0.90, 0.66), 0.38 + 0.42 * uMagic) * (0.28 + fres * 0.85) + vec3(1.0, 0.98, 0.92) * spec;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.1), clamp((0.12 + fres * 0.54 + spec * 0.42) * uFade, 0.0, 0.78));
+          }
+        `,
+      });
+      const glassM = new THREE.Mesh(buildLatheY(glassProf, 30), glassMat); glassM.renderOrder = 12;
+      innerPivot.add(glassM);
+
+      const sandProf = [
+        [0.0, -0.335], [0.135, -0.33], [0.145, -0.25], [0.125, -0.15],
+        [0.016, -0.02], [0.014, 0.0], [0.016, 0.02],
+        [0.125, 0.15], [0.145, 0.25], [0.135, 0.33], [0.0, 0.335],
+      ];
+      const sandMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: uniforms.clock, uMagic: ttMagicUniform, uSand: ttSandUniform, uFade: ttFadeUniform },
+        transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        vertexShader: `varying vec3 vPos; varying vec3 vN; void main(){ vPos=position; vN=normalize(normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uTime; uniform float uMagic; uniform float uSand; uniform float uFade;
+          varying vec3 vPos; varying vec3 vN;
+          void main() {
+            if (uFade < 0.02) discard;
+            float y = vPos.y;
+            bool inTop = (y > 0.015) && (y < 0.04 + uSand * 0.28);
+            bool inBot = (y < -0.015) && (y > -0.34) && (y < -0.34 + (1.05 - uSand) * 0.29);
+            bool inStream = length(vPos.xz) < 0.022 && abs(y) < 0.30;
+            if (!inTop && !inBot && !inStream) discard;
+            float grain = fract(sin(dot(floor(vPos.xy * 110.0 + vPos.z * 90.0), vec2(12.9898, 78.233))) * 43758.5453);
+            float tw = pow(grain, 6.0) * (0.55 + 0.45 * sin(uTime * 7.0 + grain * 40.0));
+            float shade = 0.70 + 0.30 * max(0.0, dot(normalize(vN), normalize(vec3(0.4, 0.6, 0.7))));
+            vec3 col = mix(vec3(0.90, 0.76, 0.44), vec3(1.0, 0.96, 0.84), 0.38 + tw * 0.62 + 0.25 * uMagic) * shade;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.18), (inStream ? 0.85 : 0.94) * uFade);
+          }
+        `,
+      });
+      const sandM = new THREE.Mesh(buildLatheY(sandProf, 24), sandMat); sandM.renderOrder = 11;
+      innerPivot.add(sandM);
+
+      // Soft Antique-Gold Time Ripple Halo behind foreground Time-Turner
+      const haloMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: uniforms.clock, uMagic: ttMagicUniform, uFade: ttFadeUniform },
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uTime; uniform float uMagic; uniform float uFade; varying vec2 vUv;
+          void main() {
+            if (uFade < 0.02) discard;
+            vec2 q = (vUv - 0.5) * 2.0;
+            float r = length(q);
+            if (r > 1.0) discard;
+            float a = atan(q.y, q.x);
+            float r1 = exp(-abs(r - 0.52) * 24.0);
+            float r2 = exp(-abs(r - 0.76) * 22.0) * (0.45 + 0.55 * sin(a * 12.0 + uTime * 2.8));
+            float wv = exp(-abs(r - fract(uTime * 0.48)) * 16.0) * (1.0 - r);
+            float g = (exp(-r * r * 5.0) * 0.22 + r1 * 0.42 + r2 * 0.38 + wv * 0.55) * uMagic * uFade;
+            if (g < 0.01) discard;
+            vec3 col = mix(vec3(0.98, 0.80, 0.40), vec3(0.74, 0.88, 1.0), r * 0.38);
+            gl_FragColor = vec4(1.0 - exp(-col * 1.08), clamp(g * 0.65, 0.0, 0.65));
+          }
+        `,
+      });
+      haloMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.8), haloMat);
+      haloMesh.position.z = -0.22;
+      ttYUp.add(haloMesh);
+    }
+
+    let lastClock = -1;
+    let snowClockVal = 0.0;
+    let revAge = -1; // -1 = idle; [0..9.2s] = Freeze (1.1s) -> Reverse (6.4s) -> Settle (1.7s)
+    let midRotX = 0.25, innerRotY = 0.35;
+    let dialRewAngle = 1.1;
+    let anchorPos = new THREE.Vector3();
+    let anchorYaw = 0;
+
+    return {
+      group,
+      isNear(camPos) {
+        // Covers the Clock Tower overlook (-251, -406, 125), the covered wooden bridge, and Clock Tower courtyard!
+        const dSpawn = Math.hypot(camPos.x - SPAWN_X, camPos.y - SPAWN_Y);
+        const dDial  = Math.hypot(camPos.x - DIAL_X, camPos.y - DIAL_Y);
+        return (dSpawn < 115 && camPos.z > 65) || (dDial < 145 && camPos.z > 55 && camPos.y < -125);
+      },
+      triggerTimeTurn(clock, camPos, camForward) {
+        buildTimeTurnerOnce();
+        revAge = 0.0;
+        // Anchor the Time-Turner cleanly in world space ~3.6m ahead & slightly left of player
+        // so it balances the wand on the right and frames the Clock Tower in center-right!
+        const fx = camForward ? camForward.x : 0.581;
+        const fy = camForward ? camForward.y : 0.814;
+        const fz = camForward ? camForward.z : -0.093;
+        const fLen = Math.hypot(fx, fy) || 1;
+        const ux = fx / fLen, uy = fy / fLen;
+        // Player's LEFT vector in Z-UP is (-uy, ux, 0)
+        const lx = -uy, ly = ux;
+        anchorPos.set(
+          camPos.x + ux * 3.75 + lx * 1.08,
+          camPos.y + uy * 3.75 + ly * 1.08,
+          camPos.z + fz * 3.75 - 0.06
+        );
+        // Face smoothly toward the player (in Z-UP with rotX=+PI/2, +Z maps to -Y -> rotZ = atan2(toCamX, -toCamY))
+        anchorYaw = Math.atan2(camPos.x - anchorPos.x, -(camPos.y - anchorPos.y));
+        ttWorldPivot.position.copy(anchorPos);
+        ttWorldPivot.rotation.set(0, 0, anchorYaw);
+        ttWorldPivot.visible = true;
+      },
+      update(clock, camPos, camForward, reflecting, enabled) {
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        lastClock = clock;
+
+        const near = enabled && this.isNear(camPos);
+        group.visible = !reflecting && near;
+
+        // Compute reversible snowClock (runs normally everywhere else; freezes & reverses during Time-Turner!)
+        let timeScale = 1.0;
+        let magicTarget = 0.0;
+        let fadeTarget = 0.0;
+
+        if (enabled && revAge >= 0) {
+          revAge += dt;
+          if (revAge < 1.1) {
+            // Phase 1: Materialize & Time Freeze (snow decelerates to 0 in mid-air!)
+            const u = revAge / 1.1;
+            timeScale = Math.max(0.0, 1.0 - u * 1.15);
+            magicTarget = u * 0.75;
+            fadeTarget = Math.min(1.0, u * 1.35);
+          } else if (revAge < 7.5) {
+            // Phase 2: Full Time Reversal! Snow flows UPWARD, Time-Turner spins 3 turns, Clock Dial rewinds!
+            const u = (revAge - 1.1) / 6.4;
+            const env = Math.sin(u * Math.PI);
+            timeScale = -2.6 * (0.38 + 0.62 * env);
+            magicTarget = 1.0;
+            fadeTarget = 1.0;
+            midRotX      += dt * (4.8 * (0.4 + 0.6 * env));
+            innerRotY    -= dt * (6.4 * (0.4 + 0.6 * env));
+            dialRewAngle += dt * (5.2 * (0.35 + 0.65 * env)); // Counter-clockwise fast rewind!
+            ttSandUniform.value = 0.24 + 0.64 * u;
+          } else if (revAge < 9.2) {
+            // Phase 3: Smooth settle back to present & dissolve into golden dust
+            const u = (revAge - 7.5) / 1.7;
+            timeScale = -0.5 * (1.0 - u) + 1.0 * u;
+            magicTarget = 1.0 - u;
+            fadeTarget = 1.0 - u;
+            midRotX   += dt * 0.6 * (1.0 - u);
+            innerRotY -= dt * 0.9 * (1.0 - u);
+          } else {
+            revAge = -1;
+          }
+        }
+
+        snowClockVal += dt * timeScale;
+        snowClockUniform.value = snowClockVal;
+
+        if (!near) {
+          ttWorldPivot.visible = false;
+          return false;
+        }
+
+        ttMagicUniform.value += (magicTarget - ttMagicUniform.value) * Math.min(1.0, dt * 4.5);
+        ttFadeUniform.value  += (fadeTarget  - ttFadeUniform.value)  * Math.min(1.0, dt * 5.0);
+        dialUniforms.uRewAngle.value = dialRewAngle;
+
+        // Orient distant Clock Tower dial resonance ring smoothly toward camera
+        dialPivot.visible = ttMagicUniform.value > 0.015;
+        if (dialPivot.visible) {
+          dialPivot.rotation.z = Math.atan2(camPos.x - dialPivot.position.x, -(camPos.y - dialPivot.position.y));
+        }
+
+        // Update foreground 24K antique-gold Time-Turner
+        const showTT = ttBuilt && ttFadeUniform.value > 0.015;
+        ttWorldPivot.visible = showTT;
+        if (showTT) {
+          const sc = 0.42 * (0.72 + 0.28 * ttFadeUniform.value);
+          ttWorldPivot.scale.setScalar(sc);
+          ttWorldPivot.position.set(
+            anchorPos.x,
+            anchorPos.y,
+            anchorPos.z + Math.sin(clock * 1.6) * 0.055
+          );
+          ttWorldPivot.rotation.z = anchorYaw + Math.sin(clock * 0.6) * 0.14;
+          if (midPivot) midPivot.rotation.x = midRotX;
+          if (innerPivot) innerPivot.rotation.y = innerRotY;
+        }
+
+        return true;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Secrets Registry, Persistence & UI Controller
   // ---------------------------------------------------------------------------
   const SECRETS = [
@@ -10090,6 +10835,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'fireflies', name: '林边小屋 · 森林萤火虫', place: 14 },
     { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
     { id: 'grandstaircase', name: '大阶梯 · 旋转阶梯与活肖像', place: 3 },
+    { id: 'clocktower', name: '钟楼廊桥 · 时间转换器与大雪倒流', place: 13 },
     { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
     { id: 'owlery', name: '猫头鹰棚 · 海德薇与火漆信', place: 15 },
     { id: 'boathouse', name: '湖畔船屋 · 新生提灯小船', place: 16 },
@@ -10183,6 +10929,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       else if (e.code === 'KeyK') lumos.castRevelio();
       else if (e.code === 'KeyP') lumos.castPatronus();
       else if (e.code === 'KeyV') lumos.castLeviosa();
+      else if (e.code === 'KeyT') lumos.castArresto();
+      else if (e.code === 'KeyU') lumos.castAguamenti();
+      else if (e.code === 'KeyJ') lumos.castAccio();
+      else if (e.code === 'KeyO') lumos.castLocomotor();
       else if (e.code === 'KeyB') {
         fireworks.triggerGrandFinale();
         window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！');
@@ -10278,10 +11028,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
     const HINTS = {
       greenhouse: [
-        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+        { key: 'U', label: '清水如泉 · Aguamenti', action: () => lumos.castAguamenti() },
       ],
       owlery: [
-        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+        { key: 'J', label: '飞来咒 · Accio', action: () => lumos.castAccio() },
         { note: '✦ 可飞出拱窗外探索' },
       ],
       boathouse: [
@@ -10295,7 +11045,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       ],
       grandstaircase: [
         { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
-        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+        { key: 'O', label: '移动咒 · Locomotor', action: () => lumos.castLocomotor() },
+      ],
+      clocktower: [
+        { key: 'T', label: '减震止速 · Arresto Momentum', action: () => lumos.castArresto() },
       ],
       library: [
         { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
@@ -10312,6 +11065,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       ],
       greathall: [
         { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
       ],
       fireflies: [
         { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
@@ -10376,11 +11130,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const greenhouse = createGreenhouseEasterEgg(THREE, scene, uniforms);
       const transfiguration = createTransfigurationEasterEgg(THREE, scene, chunks, uniforms);
       const grandStaircase = createGrandStaircaseEasterEgg(THREE, scene, shader, chunks, uniforms);
+      const clockTower = createClockTowerTimeTurnerEasterEgg(THREE, scene, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
         window.__HOGWARTS_UI__?.toast('✦ 恭喜发现霍格沃茨全部魔法秘密！城堡庆典烟花秀为你绽放！');
       };
+      let latestCamForward = new THREE.Vector3(0, 1, 0);
       const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
         onLumos(clock, camPos, isOn) {
           if (boathouse.isNear(camPos)) {
@@ -10401,6 +11157,44 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               window.__HOGWARTS_UI__?.toast('✦ Nox · 大阶梯烛火缓缓熄灭，重归静谧暗夜。');
               return true;
             }
+          }
+          return false;
+        },
+        onArresto(clock, camPos) {
+          if (clockTower.isNear(camPos)) {
+            clockTower.triggerTimeTurn(clock, camPos, latestCamForward);
+            notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Arresto Momentum · 减震止速！时间转换器转动三圈，大雪凝滞并向夜空倒卷！');
+            return true;
+          }
+          return false;
+        },
+        onAguamenti(clock, camPos) {
+          if (greenhouse.isNear(camPos)) {
+            greenhouse.triggerLeviosa(clock);
+            notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Aguamenti · 清水如泉！魔法浇花壶洒下甘霖，曼德拉草连根拔起！');
+            return true;
+          }
+          return false;
+        },
+        onAccio(clock, camPos) {
+          if (owlery.isNear(camPos)) {
+            owlery.triggerLeviosa(clock);
+            notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒！霍格沃茨火漆录取信飞旋升空，海德薇灵动追视！');
+            return true;
+          }
+          return false;
+        },
+        onLocomotor(clock, camPos) {
+          if (grandStaircase.isNear(camPos)) {
+            const spoke = grandStaircase.triggerShift(clock, camPos);
+            notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
+            if (!spoke) {
+              window.__HOGWARTS_UI__?.toast('✦ Locomotor · 移动咒！大阶梯轰然转向，中庭烛灯盛燃，活肖像们苏醒串门！');
+            }
+            return true;
           }
           return false;
         },
@@ -10430,9 +11224,21 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             }
             return true;
           }
+          if (clockTower.isNear(camPos)) {
+            clockTower.triggerTimeTurn(clock, camPos, latestCamForward);
+            notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ 时间转换器转动三圈——大雪在半空凝滞，随后向夜空倒卷而上！');
+            return true;
+          }
           return false;
         },
         onRevelio(clock, camPos) {
+          if (clockTower.isNear(camPos)) {
+            clockTower.triggerTimeTurn(clock, camPos, latestCamForward);
+            notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Revelio · 时间转换器浮现，钟楼表盘逆转，漫天大雪倒流升空！');
+            return true;
+          }
           if (grandStaircase.isNear(camPos)) {
             const spoke = grandStaircase.triggerShift(clock, camPos);
             notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
@@ -10466,6 +11272,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           lumos.renderOverlay(renderer, aspect);
         },
         update(clock, camPos, camForward, reflecting) {
+          if (camForward) latestCamForward.copy(camForward);
           const inHall = greatHall.update(clock, camPos, reflecting, enabled);
           const atTower = aurora.update(clock, camPos, reflecting, enabled);
           const atLake = patronus.update(clock, camPos, reflecting, enabled);
@@ -10478,6 +11285,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atGreenhouse = greenhouse.update(clock, camPos, reflecting, enabled);
           const atTransfiguration = transfiguration.update(clock, camPos, reflecting, enabled);
           const atGrandStaircase = grandStaircase.update(clock, camPos, reflecting, enabled);
+          const atClockTower = clockTower.update(clock, camPos, camForward, reflecting, enabled);
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -10495,10 +11303,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               if (atGreenhouse) notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
               if (atTransfiguration) notifyDiscovery('transfiguration', '变形庭院 · 麦格教授的银虎斑猫', onAllSecretsFound);
               if (atGrandStaircase) notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
+              if (atClockTower) notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
 
               const hintId = atGreenhouse ? 'greenhouse'
                 : atTransfiguration ? 'transfiguration'
                 : atGrandStaircase ? 'grandstaircase'
+                : atClockTower ? 'clocktower'
                 : atOwlery ? 'owlery'
                 : atBoathouse ? 'boathouse'
                 : atWestWing ? 'marauder'

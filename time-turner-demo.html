@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>钟楼廊桥 · 赫敏的时间转换器 & 大雪倒流 Demo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070d1a; color: #f0ebdf; font-family: "Georgia", "Noto Serif SC", serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: fixed; top: 16px; left: 16px; z-index: 10; max-width: 390px;
+      background: rgba(8, 18, 34, 0.84); border: 1px solid rgba(237, 206, 145, 0.38);
+      border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.55);
+    }
+    #hud h1 { font-size: 16px; color: #edce91; letter-spacing: 0.8px; margin-bottom: 6px; }
+    #hud p { font-size: 12.5px; line-height: 1.55; color: #d5ccb8; margin-bottom: 10px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: rgba(18, 34, 58, 0.9); color: #f0ebdf;
+      border: 1px solid rgba(237, 206, 145, 0.55); border-radius: 999px;
+      padding: 6px 13px; font-size: 12.5px; cursor: pointer; transition: all 0.2s;
+    }
+    button:hover { background: rgba(237, 206, 145, 0.22); color: #fff4d6; }
+    button.active { background: rgba(237, 206, 145, 0.30); border-color: #f6dc9c; color: #fff6db; box-shadow: 0 0 14px rgba(237,206,145,0.35); }
+    #status {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
+      background: rgba(8, 18, 34, 0.86); border: 1px solid rgba(237, 206, 145, 0.42);
+      border-radius: 999px; padding: 8px 18px; font-size: 13px; color: #f3dfb3;
+      letter-spacing: 0.6px; pointer-events: none; transition: opacity 0.3s;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h1>钟楼廊桥 · 时间转换器（Time-Turner）</h1>
+    <p>
+      严格还原《阿兹卡班的囚徒》原著与电影道具细节：三层嵌套古金陀螺仪环、外环完整铭文
+      <em>“I MARK THE HOURS, EVERY ONE…”</em>、内环双侧镂空五角星、中央吹制玻璃沙漏与流沙。<br/>
+      拖动鼠标 360° 赏析细节，滚轮缩放，点击下方按钮或按 <strong>V</strong> 键体验「转动三圈 · 大雪空中凝滞并逆向倒流」！
+    </p>
+    <div class="btns">
+      <button id="btnTurn" type="button">⏳ 转动时间转换器（V）</button>
+      <button id="btnClose" type="button">🔍 特写铭文</button>
+      <button id="btnWide" type="button">🌙 夜景全景</button>
+    </div>
+  </div>
+  <div id="status">✦ 静谧夜雪 · 按 [V] 转动时间转换器，让大雪凝滞并逆流回溯</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x071022);
+    scene.fog = new THREE.FogExp2(0x071022, 0.028);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 160);
+    camera.position.set(0.35, 0.25, 3.65);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 1.65;
+    controls.maxDistance = 9.0;
+    controls.target.set(0, 0, 0);
+
+    // -------------------------------------------------------------------------
+    // 1. High-Res Engraved Canon Inscription Texture for the Outer Gold Ring
+    //    "I MARK THE HOURS, EVERY ONE, NOR HAVE I YET OUTRUN THE SUN.
+    //     MY USE AND VALUE, UNTO YOU, ARE GAUGED BY WHAT YOU HAVE TO DO."
+    // -------------------------------------------------------------------------
+    function createInscriptionTexture() {
+      const c = document.createElement('canvas');
+      c.width = 2048; c.height = 160;
+      const ctx = c.getContext('2d');
+      // Burnished antique gold base with subtle brushed metal grain
+      const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+      grad.addColorStop(0.0, '#7a5922');
+      grad.addColorStop(0.14, '#e6c572');
+      grad.addColorStop(0.50, '#d2a94e');
+      grad.addColorStop(0.86, '#e6c572');
+      grad.addColorStop(1.0, '#6c4c1b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      // Subtle horizontal brushed-gold streaks
+      for (let i = 0; i < 400; i++) {
+        const y = Math.random() * c.height;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,244,200,0.06)' : 'rgba(50,32,8,0.06)';
+        ctx.fillRect(0, y, c.width, 1);
+      }
+
+      // Raised double rim border grooves
+      ctx.fillStyle = 'rgba(55,36,10,0.68)';
+      ctx.fillRect(0, 14, c.width, 5);
+      ctx.fillRect(0, c.height - 19, c.width, 5);
+      ctx.fillStyle = 'rgba(255,242,195,0.45)';
+      ctx.fillRect(0, 19, c.width, 2);
+      ctx.fillRect(0, c.height - 21, c.width, 2);
+
+      // Canon engraved inscription in sharp serif capitals!
+      const text = '✦  I MARK THE HOURS, EVERY ONE, NOR HAVE I YET OUTRUN THE SUN.   ✦   MY USE AND VALUE, UNTO YOU, ARE GAUGED BY WHAT YOU HAVE TO DO.  ';
+      ctx.font = 'bold 31px "Georgia", "Times New Roman", serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      // Fit cleanly across 2048px circumference
+      const tw = ctx.measureText(text).width;
+      const scaleX = (c.width - 24) / tw;
+      ctx.save();
+      ctx.translate(12, c.height * 0.52);
+      ctx.scale(scaleX, 1.0);
+      // Engraved bevel highlight (1px below-right) + dark recessed ink
+      ctx.fillStyle = 'rgba(255, 240, 190, 0.55)';
+      ctx.fillText(text, 1.5, 2.0);
+      ctx.fillStyle = '#332006';
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function createRomanTicksTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 128;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+      grad.addColorStop(0.0, '#7f5e24');
+      grad.addColorStop(0.20, '#ebcb79');
+      grad.addColorStop(0.50, '#cfa447');
+      grad.addColorStop(0.80, '#ebcb79');
+      grad.addColorStop(1.0, '#6e4e1c');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = 'rgba(55,36,10,0.65)';
+      ctx.fillRect(0, 12, c.width, 4);
+      ctx.fillRect(0, c.height - 16, c.width, 4);
+      const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+      ctx.font = 'bold 34px "Georgia", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 12; i++) {
+        const x = (i + 0.5) * (c.width / 12);
+        ctx.fillStyle = 'rgba(255,240,185,0.5)';
+        ctx.fillText(numerals[i], x + 1, c.height * 0.52 + 1.5);
+        ctx.fillStyle = '#3b2408';
+        ctx.fillText(numerals[i], x, c.height * 0.52);
+        // Tiny star separator
+        const sx = i * (c.width / 12);
+        ctx.font = '20px Georgia, serif';
+        ctx.fillText('✦', sx, c.height * 0.52);
+        ctx.font = 'bold 34px "Georgia", serif';
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Custom Procedural Geometry Builders (100% compatible with game.js THREE subset!)
+    // -------------------------------------------------------------------------
+    // Beveled flat-band solid ring with UV mapped squarely across BOTH wide front & back faces
+    // so the canon engraved inscription & Roman numerals are razor-sharp and readable head-on!
+    function buildBeveledBandRingGeo(rInner, rOuter, halfDepth, segs = 96) {
+      const bev = Math.min((rOuter - rInner) * 0.16, halfDepth * 0.24);
+      const pos = [], nor = [], uv = [], idx = [];
+      let vCursor = 0;
+
+      function addStrip(pA, pB, nA, nB, vA, vB, cwOffset = 0) {
+        const base = vCursor;
+        for (let s = 0; s <= segs; s++) {
+          const uRaw = s / segs;
+          const a = uRaw * Math.PI * 2;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          // Clockwise reading order (u = 1 - uRaw + offset) so top arch reads cleanly left-to-right upright!
+          const uTex = 1.0 - uRaw + cwOffset;
+          pos.push(ca * pA[0], sa * pA[0], pA[1],  ca * pB[0], sa * pB[0], pB[1]);
+          nor.push(ca * nA[0], sa * nA[0], nA[1],  ca * nB[0], sa * nB[0], nB[1]);
+          uv.push(uTex, vA,  uTex, vB);
+        }
+        for (let s = 0; s < segs; s++) {
+          const i0 = base + s * 2, i1 = i0 + 1, i2 = i0 + 2, i3 = i0 + 3;
+          idx.push(i0, i2, i3, i0, i3, i1);
+        }
+        vCursor += (segs + 1) * 2;
+      }
+
+      // 1. Wide FRONT flat face (+Z): clockwise left-to-right with letter tops pointing radially outward (upright across top arch!)
+      addStrip([rInner + bev, halfDepth], [rOuter - bev, halfDepth], [0, 1], [0, 1], 0.04, 0.96, 0.25);
+      // 2. Wide BACK flat face (-Z): readable clockwise when flipped around!
+      addStrip([rOuter - bev, -halfDepth], [rInner + bev, -halfDepth], [0, -1], [0, -1], 0.96, 0.04, 0.25);
+      // 3. Outer & Inner beveled rim edges (use clean gold edge v=0.02 so no distorted text on thin rim)
+      addStrip([rOuter - bev, halfDepth], [rOuter, halfDepth - bev], [0.7, 0.7], [1, 0], 0.02, 0.02);
+      addStrip([rOuter, halfDepth - bev], [rOuter, -halfDepth + bev], [1, 0], [1, 0], 0.02, 0.02);
+      addStrip([rOuter, -halfDepth + bev], [rOuter - bev, -halfDepth], [1, 0], [0.7, -0.7], 0.02, 0.02);
+      addStrip([rInner, -halfDepth + bev], [rInner, halfDepth - bev], [-1, 0], [-1, 0], 0.02, 0.02);
+      addStrip([rInner, halfDepth - bev], [rInner + bev, halfDepth], [-1, 0], [-0.7, 0.7], 0.02, 0.02);
+      addStrip([rInner + bev, -halfDepth], [rInner, -halfDepth + bev], [-0.7, -0.7], [-1, 0], 0.02, 0.02);
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    // Lathe surface along Y-axis from profile [[r, y], ...]
+    function buildLatheYGeo(profile, segs = 40) {
+      const pos = [], nor = [], uv = [], idx = [];
+      const N = profile.length;
+      for (let j = 0; j < N; j++) {
+        const [r, y] = profile[j];
+        const prev = profile[Math.max(0, j - 1)], next = profile[Math.min(N - 1, j + 1)];
+        const dr = next[0] - prev[0], dy = next[1] - prev[1];
+        let nr = dy, ny = -dr;
+        const nl = Math.hypot(nr, ny) || 1;
+        nr /= nl; ny /= nl;
+        const v = j / (N - 1);
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const a = u * Math.PI * 2;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          pos.push(ca * r, y, sa * r);
+          nor.push(ca * nr, ny, sa * nr);
+          uv.push(u, v);
+        }
+      }
+      for (let j = 0; j < N - 1; j++) {
+        for (let i = 0; i < segs; i++) {
+          const a = j * (segs + 1) + i;
+          const b = a + segs + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    // 3D 5-Pointed Celestial Star (flanking the hourglass inside the inner ring, just like the film prop!)
+    function buildStar3DGeo(rOut, rIn, depth) {
+      const pos = [], nor = [], uv = [], idx = [];
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+        const r = i % 2 === 0 ? rOut : rIn;
+        pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+      }
+      // Front center (0) & Back center (1)
+      pos.push(0, 0, depth,  0, 0, -depth);
+      nor.push(0, 0, 1,      0, 0, -1);
+      uv.push(0.5, 0.5,      0.5, 0.5);
+      for (let i = 0; i < 10; i++) {
+        const [x, y] = pts[i];
+        const l = Math.hypot(x, y) || 1;
+        pos.push(x, y, depth * 0.25,  x, y, -depth * 0.25);
+        nor.push(x / l * 0.35, y / l * 0.35, 0.93,  x / l * 0.35, y / l * 0.35, -0.93);
+        uv.push(0.5 + x / rOut * 0.5, 0.5 + y / rOut * 0.5,  0.5 + x / rOut * 0.5, 0.5 + y / rOut * 0.5);
+      }
+      for (let i = 0; i < 10; i++) {
+        const n = (i + 1) % 10;
+        const f0 = 2 + i * 2, f1 = 2 + n * 2;
+        const b0 = 3 + i * 2, b1 = 3 + n * 2;
+        idx.push(0, f0, f1);
+        idx.push(1, b1, b0);
+        idx.push(f0, b0, b1, f0, b1, f1);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Burnished 24K Antique Gold Shader (PBR-like anisotropic glint + moonlight rim)
+    // -------------------------------------------------------------------------
+    const uTime = { value: 0 };
+    const uMagic = { value: 0 }; // 0 = calm idle, 1 = active Time-Turner reversal!
+
+    function makeGoldMat(mapTex = null) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uMap: { value: mapTex },
+          uHasMap: { value: mapTex ? 1.0 : 0.0 },
+          uTime,
+          uMagic,
+        },
+        side: THREE.DoubleSide,
+        vertexShader: `
+          varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uMagic;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+          void main() {
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            vec3 L1 = normalize(vec3(0.55, 0.72, 0.65));  // warm key light
+            vec3 L2 = normalize(vec3(-0.65, 0.35, -0.5)); // cool moonlight rim
+            vec3 base = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.84, 0.66, 0.28);
+            float ndl1 = max(0.0, dot(N, L1));
+            float ndl2 = max(0.0, dot(N, L2));
+            float spec1 = pow(max(0.0, dot(N, normalize(V + L1))), 36.0);
+            float spec2 = pow(max(0.0, dot(N, normalize(V + L2))), 24.0);
+            float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 2.8);
+            // Rich metallic antique gold reflection
+            vec3 col = base * (0.28 + 0.78 * ndl1 + 0.22 * ndl2)
+                     + vec3(1.0, 0.90, 0.60) * spec1 * (0.95 + 0.45 * uMagic)
+                     + vec3(0.62, 0.78, 1.0) * (spec2 * 0.32 + fres * 0.28)
+                     + vec3(1.0, 0.80, 0.36) * fres * (0.35 + 0.55 * uMagic);
+            // Subtle enchanted golden glint sweep when spinning!
+            float sweep = pow(0.5 + 0.5 * sin(vW.x * 4.5 + vW.y * 4.5 - uTime * 5.0), 6.0) * uMagic;
+            col += vec3(1.0, 0.88, 0.52) * sweep * 0.38;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.12), 1.0);
+          }
+        `,
+      });
+    }
+
+    const outerGoldMat = makeGoldMat(createInscriptionTexture());
+    const midGoldMat   = makeGoldMat(createRomanTicksTexture());
+    const solidGoldMat = makeGoldMat(null);
+
+    // -------------------------------------------------------------------------
+    // 4. Assemble Canon-Accurate 3-Ring Hermione Time-Turner
+    // -------------------------------------------------------------------------
+    const ttRoot = new THREE.Object3D();
+    scene.add(ttRoot);
+
+    // 4a. Outer Inscribed Fixed Ring (wider flat face R = 0.89..1.05 so inscription is bold & legible!)
+    const outerRing = new THREE.Mesh(buildBeveledBandRingGeo(0.89, 1.05, 0.068, 96), outerGoldMat);
+    ttRoot.add(outerRing);
+
+    // Ornate Top Chain Bail + Pendant Loop (at +Y top of Outer Ring)
+    const bailPost = new THREE.Mesh(buildLatheYGeo([[0.055, 1.02], [0.082, 1.07], [0.048, 1.13], [0.068, 1.17], [0.032, 1.21]], 20), solidGoldMat);
+    ttRoot.add(bailPost);
+    const bailLoop = new THREE.Mesh(buildBeveledBandRingGeo(0.085, 0.125, 0.022, 32), solidGoldMat);
+    bailLoop.position.set(0, 1.27, 0);
+    bailLoop.rotation.y = Math.PI * 0.5;
+    ttRoot.add(bailLoop);
+
+    // Turned Horizontal Pivot Knobs on Outer Ring (Left & Right at +-X)
+    const knobGeo = buildLatheYGeo([[0.045, 0], [0.072, 0.04], [0.085, 0.08], [0.062, 0.13], [0.025, 0.16], [0.0, 0.175]], 20);
+    for (const side of [-1, 1]) {
+      const knob = new THREE.Mesh(knobGeo, solidGoldMat);
+      knob.position.set(side * 1.02, 0, 0);
+      knob.rotation.z = -side * Math.PI * 0.5;
+      ttRoot.add(knob);
+      // Connecting pin from Outer Ring to Middle Ring
+      const pin = new THREE.Mesh(buildLatheYGeo([[0.024, 0], [0.024, 0.14]], 12), solidGoldMat);
+      pin.position.set(side * 0.94, 0, 0);
+      pin.rotation.z = side * Math.PI * 0.5;
+      ttRoot.add(pin);
+    }
+
+    // 4b. Middle Gimbal Ring (pivots on X-axis!)
+    const midPivot = new THREE.Object3D();
+    ttRoot.add(midPivot);
+    const midRing = new THREE.Mesh(buildBeveledBandRingGeo(0.70, 0.83, 0.056, 84), midGoldMat);
+    midPivot.add(midRing);
+
+    // Vertical Pivot Pins connecting Middle Ring to Inner Ring (at +-Y)
+    for (const side of [-1, 1]) {
+      const pin = new THREE.Mesh(buildLatheYGeo([[0.022, 0], [0.022, 0.13]], 12), solidGoldMat);
+      pin.position.set(0, side * 0.62, 0);
+      if (side < 0) pin.rotation.z = Math.PI;
+      midPivot.add(pin);
+    }
+
+    // 4c. Inner Star-Flanked Hourglass Ring (pivots on Y-axis inside Middle Ring!)
+    const innerPivot = new THREE.Object3D();
+    midPivot.add(innerPivot);
+    const innerRing = new THREE.Mesh(buildBeveledBandRingGeo(0.55, 0.635, 0.058, 72), solidGoldMat);
+    innerPivot.add(innerRing);
+
+    // Canon 5-Pointed Celestial Stars mounted solidly on curved antique-gold filigree arcs (ZERO floating stars!)
+    function buildFiligreeArcGeo(rArc, aStart, aEnd, tubeR, segs = 24) {
+      const pos = [], nor = [], uv = [], idx = [];
+      const rSeg = 8;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const a = aStart + (aEnd - aStart) * t;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        for (let j = 0; j <= rSeg; j++) {
+          const b = (j / rSeg) * Math.PI * 2;
+          const cb = Math.cos(b), sb = Math.sin(b);
+          const rr = rArc + cb * tubeR;
+          pos.push(ca * rr, sa * rr, sb * tubeR);
+          nor.push(ca * cb, sa * cb, sb);
+          uv.push(t, j / rSeg);
+        }
+      }
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < rSeg; j++) {
+          const a = i * (rSeg + 1) + j, b = a + rSeg + 1;
+          idx.push(a, b, b + 1, a, b + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
+    const starGeo = buildStar3DGeo(0.112, 0.048, 0.024);
+    const smallStarGeo = buildStar3DGeo(0.068, 0.029, 0.019);
+    for (const side of [-1, 1]) {
+      const aMid = side > 0 ? 0.0 : Math.PI;
+      // Sleek curved filigree arc connecting all 3 stars solidly to the inner ring!
+      const arc = new THREE.Mesh(buildFiligreeArcGeo(0.415, aMid - 0.72, aMid + 0.72, 0.014, 24), solidGoldMat);
+      innerPivot.add(arc);
+
+      const bigStar = new THREE.Mesh(starGeo, solidGoldMat);
+      bigStar.position.set(side * 0.415, 0, 0);
+      innerPivot.add(bigStar);
+
+      const stTop = new THREE.Mesh(smallStarGeo, solidGoldMat);
+      stTop.position.set(Math.cos(aMid + 0.54) * 0.415, Math.sin(aMid + 0.54) * 0.415, 0);
+      stTop.rotation.z = side * 0.35;
+      innerPivot.add(stTop);
+
+      const stBot = new THREE.Mesh(smallStarGeo, solidGoldMat);
+      stBot.position.set(Math.cos(aMid - 0.54) * 0.415, Math.sin(aMid - 0.54) * 0.415, 0);
+      stBot.rotation.z = -side * 0.35;
+      innerPivot.add(stBot);
+
+      // 3 radial bridge pins anchoring the filigree arc & stars squarely into the inner ring!
+      for (const da of [-0.66, 0.0, 0.66]) {
+        const ang = aMid + da;
+        const strut = new THREE.Mesh(buildLatheYGeo([[0.014, 0], [0.014, 0.16]], 10), solidGoldMat);
+        strut.position.set(Math.cos(ang) * 0.41, Math.sin(ang) * 0.41, 0);
+        strut.rotation.z = ang - Math.PI * 0.5;
+        innerPivot.add(strut);
+      }
+    }
+
+    // 4d. Central Miniature Blown-Glass Hourglass + Shimmering Golden Time Sand!
+    const hgGroup = new THREE.Object3D();
+    innerPivot.add(hgGroup);
+
+    // Turned Gold Top & Bottom Hourglass Endcaps + 3 Slender Guard Pillars
+    const capProfile = [
+      [0.0, 0.48], [0.055, 0.47], [0.16, 0.43], [0.22, 0.39], [0.21, 0.36], [0.16, 0.35],
+    ];
+    const topCap = new THREE.Mesh(buildLatheYGeo(capProfile, 28), solidGoldMat);
+    hgGroup.add(topCap);
+    const botCap = new THREE.Mesh(buildLatheYGeo(capProfile, 28), solidGoldMat);
+    botCap.scale.y = -1;
+    hgGroup.add(botCap);
+
+    // 3 slender antique-gold guard rods framing the glass bulb
+    const rodGeo = buildLatheYGeo([[0.013, -0.37], [0.013, 0.37]], 10);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+      const rod = new THREE.Mesh(rodGeo, solidGoldMat);
+      rod.position.set(Math.cos(a) * 0.195, 0, Math.sin(a) * 0.195);
+      hgGroup.add(rod);
+    }
+
+    // Blown-Glass Double-Bulb Hourglass Shell
+    const glassProfile = [
+      [0.145, -0.35], [0.165, -0.28], [0.158, -0.18], [0.105, -0.09],
+      [0.026, -0.02], [0.020,  0.00], [0.026,  0.02],
+      [0.105,  0.09], [0.158,  0.18], [0.165,  0.28], [0.145,  0.35],
+    ];
+    const glassMat = new THREE.ShaderMaterial({
+      uniforms: { uTime, uMagic },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime; uniform float uMagic;
+        varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          vec3 L = normalize(vec3(0.5, 0.8, 0.6));
+          float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 2.4);
+          float spec = pow(max(0.0, dot(N, normalize(V + L))), 48.0);
+          vec3 col = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.92, 0.72), 0.35 + 0.45 * uMagic) * (0.28 + fres * 0.85)
+                   + vec3(1.0, 0.98, 0.92) * spec * 1.1;
+          float a = clamp(0.10 + fres * 0.56 + spec * 0.45, 0.0, 0.78);
+          gl_FragColor = vec4(1.0 - exp(-col * 1.15), a);
+        }
+      `,
+    });
+    const glassMesh = new THREE.Mesh(buildLatheYGeo(glassProfile, 36), glassMat);
+    glassMesh.renderOrder = 4;
+    hgGroup.add(glassMesh);
+
+    // Shimmering Golden-White Sand inside Upper & Lower Bulbs + Flowing Center Stream!
+    const uSandLevel = { value: 0.62 };
+    const sandMat = new THREE.ShaderMaterial({
+      uniforms: { uTime, uMagic, uSandLevel },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec3 vPos; varying vec3 vN;
+        void main() {
+          vPos = position; vN = normalize(normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime; uniform float uMagic; uniform float uSandLevel;
+        varying vec3 vPos; varying vec3 vN;
+        void main() {
+          float y = vPos.y;
+          bool inTop = (y > 0.015) && (y < 0.04 + uSandLevel * 0.28);
+          bool inBot = (y < -0.015) && (y > -0.34) && (y < -0.34 + (1.05 - uSandLevel) * 0.29);
+          bool inStream = abs(length(vPos.xz)) < 0.022 && abs(y) < 0.30;
+          if (!inTop && !inBot && !inStream) discard;
+          // Fine sparkling golden-white quartz sand grains (zero diagonal zebra striping!)
+          float grain = fract(sin(dot(floor(vPos.xy * 110.0 + vPos.z * 90.0), vec2(12.9898, 78.233))) * 43758.5453);
+          float twinkle = pow(grain, 6.0) * (0.55 + 0.45 * sin(uTime * 7.0 + grain * 40.0));
+          float shade = 0.68 + 0.32 * max(0.0, dot(normalize(vN), normalize(vec3(0.4, 0.7, 0.6))));
+          vec3 col = mix(vec3(0.90, 0.76, 0.44), vec3(1.0, 0.96, 0.84), 0.38 + twinkle * 0.62 + 0.25 * uMagic) * shade;
+          float a = inStream ? (0.76 + 0.22 * uMagic) : 0.94;
+          gl_FragColor = vec4(1.0 - exp(-col * (1.15 + 0.35 * uMagic)), a);
+        }
+      `,
+    });
+    const sandProfile = [
+      [0.0, -0.335], [0.135, -0.33], [0.145, -0.25], [0.125, -0.15],
+      [0.016, -0.02], [0.014, 0.00], [0.016, 0.02],
+      [0.125, 0.15], [0.145, 0.25], [0.135, 0.33], [0.0, 0.335],
+    ];
+    const sandMesh = new THREE.Mesh(buildLatheYGeo(sandProfile, 28), sandMat);
+    sandMesh.renderOrder = 3;
+    hgGroup.add(sandMesh);
+
+    // -------------------------------------------------------------------------
+    // 5. Golden Time-Ripple Halo + Reversing Night Snowfall Field!
+    // -------------------------------------------------------------------------
+    const haloMat = new THREE.ShaderMaterial({
+      uniforms: { uTime, uMagic },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uMagic;
+        varying vec2 vUv;
+        void main() {
+          vec2 q = (vUv - 0.5) * 2.0;
+          float r = length(q);
+          if (r > 1.0) discard;
+          float a = atan(q.y, q.x);
+          float ring1 = exp(-abs(r - 0.54) * 26.0);
+          float ring2 = exp(-abs(r - 0.78) * 22.0) * (0.45 + 0.55 * sin(a * 12.0 + uTime * 2.5));
+          float wave = exp(-abs(r - fract(uTime * 0.42)) * 18.0) * uMagic * (1.0 - r);
+          float core = exp(-r * r * 5.0) * (0.16 + 0.26 * uMagic);
+          float glow = (core + ring1 * (0.18 + 0.45 * uMagic) + ring2 * 0.48 * uMagic + wave * 0.65);
+          if (glow < 0.01) discard;
+          vec3 col = mix(vec3(0.98, 0.80, 0.40), vec3(0.76, 0.90, 1.0), r * 0.38);
+          gl_FragColor = vec4(1.0 - exp(-col * 1.1), clamp(glow * 0.72, 0.0, 0.72));
+        }
+      `,
+    });
+    const haloMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), haloMat);
+    haloMesh.position.z = -0.25;
+    ttRoot.add(haloMesh);
+
+    // 650 Crisp Snowflakes + Golden Time-Sand Sparkles that FREEZE & REVERSE UPWARD!
+    const SNOW_N = 650;
+    const sPos = new Float32Array(SNOW_N * 3);
+    const sSeed = new Float32Array(SNOW_N * 3);
+    for (let i = 0; i < SNOW_N; i++) {
+      sPos[i * 3]     = (Math.random() - 0.5) * 14.0;
+      sPos[i * 3 + 1] = (Math.random() - 0.5) * 10.0;
+      sPos[i * 3 + 2] = (Math.random() - 0.5) * 10.0;
+      sSeed[i * 3]     = Math.random() * Math.PI * 2;
+      sSeed[i * 3 + 1] = 0.6 + Math.random() * 0.8;
+      sSeed[i * 3 + 2] = Math.random(); // >0.78 = golden time-sand dust!
+    }
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+    sGeo.setAttribute('aSeed', new THREE.BufferAttribute(sSeed, 3));
+    const uSnowClock = { value: 0 };
+    const snowMat = new THREE.ShaderMaterial({
+      uniforms: { uSnowClock, uMagic, uTime },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed; uniform float uSnowClock; uniform float uMagic; uniform float uTime;
+        varying float vGold; varying float vA;
+        void main() {
+          vec3 p = position;
+          float t = uSnowClock * aSeed.y;
+          p.y = mod(p.y - t * 1.15 + 5.0, 10.0) - 5.0;
+          p.x += sin(t * 0.75 + aSeed.x) * 0.45;
+          p.z += cos(t * 0.65 + aSeed.x) * 0.45;
+          vGold = step(0.76, aSeed.z) * (0.25 + 0.75 * uMagic);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float d = max(1.0, -mv.z);
+          vA = (vGold > 0.1 ? (0.35 + 0.55 * uMagic) : 0.62) * smoothstep(14.0, 2.0, d);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((vGold > 0.1 ? 26.0 : 22.0) * aSeed.y / d, 2.0, 11.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vGold; varying float vA;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 18.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          vec3 col = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 0.84, 0.44), vGold);
+          gl_FragColor = vec4(col, m * vA);
+        }
+      `,
+    });
+    scene.add(new THREE.Points(sGeo, snowMat));
+
+    // -------------------------------------------------------------------------
+    // 6. Interactive Time-Reversal Choreography (Freeze -> 3-Turn Reverse -> Resume)
+    // -------------------------------------------------------------------------
+    const btnTurn = document.getElementById('btnTurn');
+    const statusEl = document.getElementById('status');
+    let revAge = -1; // -1 = idle normal snow; [0..8.5s] = Freeze (1.0s) -> Reverse (6.0s) -> Settle (1.5s)
+    let snowClockVal = 0;
+
+    function triggerTimeTurn() {
+      revAge = 0.0;
+      btnTurn.classList.add('active');
+    }
+    btnTurn.onclick = triggerTimeTurn;
+    document.getElementById('btnClose').onclick = () => {
+      camera.position.set(0.05, 0.08, 2.95);
+      controls.target.set(0, 0.04, 0);
+    };
+    document.getElementById('btnWide').onclick = () => {
+      camera.position.set(0.45, 0.28, 4.1);
+      controls.target.set(0, 0, 0);
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyV' || e.code === 'KeyK') triggerTimeTurn();
+    });
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let last = performance.now();
+    let clockTime = 0;
+    let midRotX = 0.28, innerRotY = 0.35;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (document.hidden) { last = now; return; }
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      clockTime += dt;
+      uTime.value = clockTime;
+
+      let timeScale = 1.0;
+      let magicTarget = 0.0;
+
+      if (revAge >= 0) {
+        revAge += dt;
+        if (revAge < 1.1) {
+          // Phase 1: Dramatic Time Freeze (snow decelerates to 0!)
+          const u = revAge / 1.1;
+          timeScale = Math.max(0.0, 1.0 - u * 1.15);
+          magicTarget = u * 0.65;
+          statusEl.textContent = '✦ 时间凝滞 · 满天大雪悬停在半空中…';
+        } else if (revAge < 7.1) {
+          // Phase 2: Time Reversal! Snow flows UPWARD, gyroscopic rings spin 3 full turns!
+          const u = (revAge - 1.1) / 6.0;
+          const env = Math.sin(u * Math.PI);
+          timeScale = -2.4 * (0.35 + 0.65 * env);
+          magicTarget = 1.0;
+          midRotX   += dt * (4.6 * (0.4 + 0.6 * env));
+          innerRotY -= dt * (6.2 * (0.4 + 0.6 * env));
+          uSandLevel.value = 0.25 + 0.62 * u; // Sand rises back into upper bulb!
+          statusEl.textContent = '✦ 时间倒流 · 沙漏逆流，漫天大雪向夜空倒卷而上！';
+        } else if (revAge < 8.6) {
+          // Phase 3: Smooth settle back to present
+          const u = (revAge - 7.1) / 1.5;
+          timeScale = -0.5 * (1.0 - u) + 1.0 * u;
+          magicTarget = 1.0 - u;
+          statusEl.textContent = '✦ 时光归位 · 重回霍格沃茨月夜';
+        } else {
+          revAge = -1;
+          btnTurn.classList.remove('active');
+          statusEl.textContent = '✦ 静谧夜雪 · 按 [V] 转动时间转换器，让大雪凝滞并逆流回溯';
+        }
+      } else {
+        // Gentle idle hypnotic gyroscopic drift
+        midRotX += dt * 0.28;
+        innerRotY += dt * 0.42;
+        uSandLevel.value = 0.78 - ((clockTime * 0.025) % 0.52);
+      }
+
+      snowClockVal += dt * timeScale;
+      uSnowClock.value = snowClockVal;
+      uMagic.value += (magicTarget - uMagic.value) * Math.min(1.0, dt * 4.5);
+
+      ttRoot.position.y = Math.sin(clockTime * 1.15) * 0.055;
+      ttRoot.rotation.y = Math.sin(clockTime * 0.38) * 0.22;
+      midPivot.rotation.x = midRotX;
+      innerPivot.rotation.y = innerRotY;
+      haloMesh.lookAt(camera.position);
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
