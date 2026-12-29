@@ -2,7 +2,7 @@
 
 > 在月色与飘雪中自由漫步霍格沃茨，手持魔杖施放原著经典魔咒，探索散落在城堡各处的 **17 项魔法秘密**。
 
-👉 **[立即在线试玩（GitHub Pages）]([https://yangtongxueruc.github.io/hogwarts-night-roam/])**  
+👉 **[立即在线试玩（GitHub Pages）](https://yangtongxueruc.github.io/hogwarts-night-roam/)**  
 *(需要支持 WebGL 2 的现代浏览器；桌面端与移动端触屏均已适配)*
 
 ---
