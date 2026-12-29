@@ -1576,12 +1576,14 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   float ld=length(toFrag);
   vec3 lDir=toFrag/max(0.001,ld);
   float facing=0.42+0.58*max(0.0,dot(n,-lDir));
-  float nearAura=0.72/(1.0+ld*ld*0.055);
-  float gentleFill=smoothstep(0.30,0.92,dot(lDir,normalize(lumosDir)))*exp(-ld*0.085)*0.36;
+  float nearAura=0.46/(1.0+ld*ld*0.075);
+  float gentleFill=smoothstep(0.30,0.92,dot(lDir,normalize(lumosDir)))*exp(-ld*0.085)*0.28;
   float cutoff=1.0-smoothstep(14.0,26.0,ld);
-  vec3 wandLight=vec3(0.72,0.85,0.98)*lumosPower*(nearAura+gentleFill)*cutoff*facing;
+  // Soft highlight shoulder: brightens dark shadows strongly without blowing out already-lit cream marble!
+  float headroom=clamp(1.0-max(col.r,max(col.g,col.b))*0.72,0.12,1.0);
+  vec3 wandLight=vec3(0.72,0.85,0.98)*lumosPower*(nearAura+gentleFill)*cutoff*facing*headroom;
   col+=base*wandLight;
-  col+=vec3(0.42,0.62,0.85)*pow(max(0.0,dot(n,normalize(v-lDir))),26.0)*lumosPower*nearAura*cutoff*0.24;
+  col+=vec3(0.42,0.62,0.85)*pow(max(0.0,dot(n,normalize(v-lDir))),26.0)*lumosPower*nearAura*cutoff*0.16*headroom;
  }`
         );
       shader.needsUpdate = true;
@@ -8767,6 +8769,1317 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   }
 
   // ---------------------------------------------------------------------------
+  // 14. 大阶梯 · 旋转阶梯与会动的魔法肖像画
+  //     - Surgically detaches real native Hogwarts stair flights (Tiers 2..5) from
+  //       world.gz chunks & rotates them smoothly around the exact octagonal tower
+  //       axis (34.0, -68.0) with authentic Hogwarts inertia + golden docking dust.
+  //     - Overlays 8 museum Baroque living oil portraits flush inside the real native
+  //       gilded frames: natural blinking, breathing, head-turn/eye-tracking, AND
+  //       classic Hogwarts "串门" (characters walking out of their frame to visit
+  //       neighboring frames and chat!).
+  // ---------------------------------------------------------------------------
+  function createGrandStaircaseEasterEgg(THREE, scene, shader, chunks, uniforms) {
+    const CX = 34.0;
+    const CY = -68.0;
+    const rand = mulberry32(19910901);
+    const group = new THREE.Object3D();
+    scene.add(group);
+
+    // 14a0. Patch native world shader with Grand Staircase midnight slumber -> Lumos golden wave!
+    //       Scoped strictly to Grand Staircase interior (r < 12.6m around (34,-68), Z in [55.5, 113]).
+    const stairLightUniform = { value: 0.0 };
+    const stairWaveZUniform = { value: 54.0 };
+    if (shader && shader.uniforms && typeof shader.fragmentShader === 'string') {
+      shader.uniforms.uStairLight = stairLightUniform;
+      shader.uniforms.uStairWaveZ = stairWaveZUniform;
+      shader.fragmentShader =
+        'uniform float uStairLight;\nuniform float uStairWaveZ;\n' +
+        shader.fragmentShader.replace(
+          /gl_FragColor\s*=\s*vec4\(([^;]+)\);(?!.*gl_FragColor)/s,
+          `if (p.x > 21.0 && p.x < 47.0 && p.y > -81.0 && p.y < -55.0 && p.z > 55.5 && p.z < 113.5) {
+            float _rGS = length(p.xy - vec2(34.0, -68.0));
+            if (_rGS < 12.6) {
+              float _edgeGS = 1.0 - smoothstep(11.3, 12.6, _rGS);
+              float _wave = smoothstep(p.z - 4.5, p.z + 2.5, uStairWaveZ) * uStairLight;
+              float _ring = exp(-abs(p.z - uStairWaveZ) * 0.42) * uStairLight * (1.0 - smoothstep(106.0, 114.5, uStairWaveZ));
+              vec3 _dimCol = col * vec3(0.27, 0.33, 0.47);
+              vec3 _litBase = col + vec3(0.26, 0.18, 0.06) * _ring;
+              // Soft filmic highlight compression so marble balusters stay rich & detailed when Lumos is active!
+              vec3 _litCol = _litBase / (1.0 + max(vec3(0.0), _litBase - 0.82) * 0.65);
+              col = mix(col, mix(_dimCol, _litCol, _wave), _edgeGS);
+            }
+          }
+          gl_FragColor = vec4($1);`
+        );
+      shader.needsUpdate = true;
+    }
+
+    // 14a. Clone native Hogwarts shader so rotated stairs keep world lighting/sconces & Lumos dimming
+    //      while locking triplanar marble/wood texture coordinates to local stair space!
+    const stairVert = (shader.vertexShader || '')
+      .replace('varying vec3 p;', 'varying vec3 p; varying vec3 pLocal;')
+      .replace(
+        /p\s*=\s*position\s*;/,
+        'pLocal=position+vec3(34.0,-68.0,0.0); p=(modelMatrix*vec4(position,1.0)).xyz;'
+      );
+    const stairFrag = (shader.fragmentShader || '')
+      .replace('varying vec3 p;', 'varying vec3 p; varying vec3 pLocal;')
+      .replace(
+        'vec2 q=(a.z>max(a.x,a.y))?p.xy:(a.x>a.y?p.yz:p.xz);',
+        'vec3 nL=normalize(cross(dFdx(pLocal),dFdy(pLocal))); vec3 aL=abs(nL); vec2 q=(aL.z>max(aL.x,aL.y))?pLocal.xy:(aL.x>aL.y?pLocal.yz:pLocal.xz);'
+      );
+    const movingStairMat = new THREE.ShaderMaterial({
+      uniforms: shader.uniforms,
+      side: THREE.DoubleSide,
+      vertexShader: stairVert,
+      fragmentShader: stairFrag,
+    });
+
+    function makeFlightDef(angLoDeg, angHiDeg, zLo, zHi) {
+      const a0 = angLoDeg * Math.PI / 180;
+      const a1 = angHiDeg * Math.PI / 180;
+      const rEnd = 8.15;
+      const x0 = CX + Math.cos(a0) * rEnd, y0 = CY + Math.sin(a0) * rEnd;
+      const x1 = CX + Math.cos(a1) * rEnd, y1 = CY + Math.sin(a1) * rEnd;
+      const dx = x1 - x0, dy = y1 - y0;
+      const L = Math.hypot(dx, dy);
+      return { x0, y0, ux: dx / L, uy: dy / L, L, zLo, zHi };
+    }
+
+    function inFlightPrism(x, y, z, fl, isCarpet, isBalconyChord) {
+      if (!isCarpet && isBalconyChord) return false;
+      const r = Math.hypot(x - CX, y - CY);
+      const rLimit = isCarpet ? 8.32 : 8.05;
+      if (r > rLimit) return false;
+      const rx = x - fl.x0, ry = y - fl.y0;
+      const t = (rx * fl.ux + ry * fl.uy) / fl.L;
+      if (t < -0.10 || t > 1.10) return false;
+      const perp = Math.abs(rx * (-fl.uy) + ry * fl.ux);
+      if (!isCarpet && r > 7.85 && perp > 1.78) return false;
+      if (perp > 2.20) return false;
+      const tc = Math.max(0.0, Math.min(1.0, t));
+      const zExp = fl.zLo + (fl.zHi - fl.zLo) * tc;
+      return z >= (zExp - 1.35) && z <= (zExp + 2.05);
+    }
+
+    // 4 real rotating tiers (Tier 1 at Z=63.26..69.54 stays STATIC so player spawn stairs are rock-solid!)
+    const TIER_SPECS = [
+      {
+        name: 'tier2', zLo: 69.52, zHi: 75.80, dir: 1, phase: 4.6,
+        stops: [0, Math.PI * 0.5, Math.PI, Math.PI * 0.5], // 0 -> +90 -> +180 -> +90 -> 0 (exact octagonal bays!)
+        holdDur: 5.4, moveDur: 4.2,
+        flights: [makeFlightDef(178.5, -46.8, 69.52, 75.80), makeFlightDef(-1.5, 133.2, 69.52, 75.80)],
+      },
+      {
+        name: 'tier3', zLo: 75.78, zHi: 82.06, dir: -1, phase: 2.2,
+        stops: [0, -Math.PI * 0.5, -Math.PI, -Math.PI * 0.5],
+        holdDur: 5.8, moveDur: 4.5,
+        flights: [makeFlightDef(-91.5, 43.2, 75.78, 82.06), makeFlightDef(88.5, -136.8, 75.78, 82.06)],
+      },
+      {
+        name: 'tier4', zLo: 82.04, zHi: 88.32, dir: 1, phase: 3.4,
+        stops: [0, Math.PI * 0.25, Math.PI * 0.75, Math.PI * 0.25],
+        holdDur: 6.2, moveDur: 4.8,
+        flights: [makeFlightDef(-1.5, 133.2, 82.04, 88.32), makeFlightDef(178.5, -46.8, 82.04, 88.32)],
+      },
+      {
+        name: 'tier5', zLo: 88.30, zHi: 94.58, dir: -1, phase: 1.0,
+        stops: [0, -Math.PI * 0.5, -Math.PI * 0.25, -Math.PI * 0.75],
+        holdDur: 6.6, moveDur: 5.0,
+        flights: [makeFlightDef(88.5, -136.8, 88.30, 94.58), makeFlightDef(-91.5, 43.2, 88.30, 94.58)],
+      },
+    ];
+
+    const tierBuffers = TIER_SPECS.map(() => ({
+      pos: [], uv: [], kind: [], heat: [], vis: [], out: [],
+    }));
+
+    // Surgically extract real staircase triangles (Tiers 2..5) from world chunks!
+    if (Array.isArray(chunks)) {
+      for (const chunk of chunks) {
+        const geo = chunk?.geometry;
+        if (!geo) continue;
+        const bb = geo.boundingBox;
+        if (bb && (bb.max.x < 24 || bb.min.x > 44 || bb.max.y < -78 || bb.min.y > -58 || bb.max.z < 68 || bb.min.z > 97)) {
+          continue;
+        }
+        const posAttr = geo.attributes.position;
+        const kindAttr = geo.attributes.kind;
+        const heatAttr = geo.attributes.heat;
+        const visAttr = geo.attributes.visibility;
+        const outAttr = geo.attributes.outdoors;
+        const uvAttr = geo.attributes.uv;
+        if (!posAttr || !kindAttr) continue;
+
+        const pArr = posAttr.array;
+        const kArr = kindAttr.array;
+        const hArr = heatAttr ? heatAttr.array : null;
+        const vArr = visAttr ? visAttr.array : null;
+        const oArr = outAttr ? outAttr.array : null;
+        const uArr = uvAttr ? uvAttr.array : null;
+        const hNorm = heatAttr && heatAttr.normalized ? 255.0 : 1.0;
+        const vNorm = visAttr && visAttr.normalized ? 255.0 : 1.0;
+        const oNorm = outAttr && outAttr.normalized ? 255.0 : 1.0;
+
+        const idxAttr = geo.index;
+        let dirtyIdx = false;
+        let dirtyPos = false;
+
+        if (idxAttr) {
+          const iArr = idxAttr.array;
+          for (let t = 0; t < iArr.length; t += 3) {
+            const i0 = iArr[t], i1 = iArr[t + 1], i2 = iArr[t + 2];
+            const x0 = pArr[i0 * 3], y0 = pArr[i0 * 3 + 1], z0 = pArr[i0 * 3 + 2];
+            const x1 = pArr[i1 * 3], y1 = pArr[i1 * 3 + 1], z1 = pArr[i1 * 3 + 2];
+            const x2 = pArr[i2 * 3], y2 = pArr[i2 * 3 + 1], z2 = pArr[i2 * 3 + 2];
+            const cz = (z0 + z1 + z2) / 3;
+            if (cz < 68.2 || cz > 96.6) continue;
+            const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
+            const dx = cx - CX, dy = cy - CY;
+            const rCentroid = Math.hypot(dx, dy);
+            if (rCentroid > 8.15) continue;
+            const r0 = Math.hypot(x0 - CX, y0 - CY);
+            const r1 = Math.hypot(x1 - CX, y1 - CY);
+            const r2 = Math.hypot(x2 - CX, y2 - CY);
+            const rMinVert = Math.min(r0, r1, r2);
+            const rMaxVert = Math.max(r0, r1, r2);
+            const zSpan = Math.max(z0, z1, z2) - Math.min(z0, z1, z2);
+            // Keep 100% of steep stair handrails/stringers/soffits (zSpan >= 3.5, max vertex r = 8.86m)
+            // Block 100% of flat balcony ring chords (rMinVert > 7.95 && zSpan < 3.5) and balcony-embedded slabs (rMaxVert > 8.95)!
+            if (rMaxVert > 8.95) continue;
+            if (rMinVert > 7.95 && zSpan < 3.5) continue;
+
+            for (let ti = 0; ti < TIER_SPECS.length; ti++) {
+              const fls = TIER_SPECS[ti].flights;
+              if (inFlightPrism(cx, cy, cz, fls[0], false, false) || inFlightPrism(cx, cy, cz, fls[1], false, false)) {
+                const buf = tierBuffers[ti];
+                const verts = [i0, i1, i2];
+                for (let k = 0; k < 3; k++) {
+                  const vi = verts[k];
+                  buf.pos.push(pArr[vi * 3] - CX, pArr[vi * 3 + 1] - CY, pArr[vi * 3 + 2]);
+                  buf.uv.push(uArr ? uArr[vi * 2] : 0, uArr ? uArr[vi * 2 + 1] : 0);
+                  buf.kind.push(kArr[vi]);
+                  buf.heat.push(hArr ? hArr[vi] / hNorm : 0.35);
+                  buf.vis.push(vArr ? vArr[vi] / vNorm : 0.65);
+                  buf.out.push(oArr ? oArr[vi] / oNorm : 0.0);
+                }
+                iArr[t + 1] = i0;
+                iArr[t + 2] = i0;
+                dirtyIdx = true;
+                break;
+              }
+            }
+          }
+          if (dirtyIdx) idxAttr.needsUpdate = true;
+        } else {
+          // Non-indexed UV chunks (crimson Persian carpet runners, kind === 184)
+          const count = posAttr.count;
+          for (let t = 0; t + 2 < count; t += 3) {
+            if (kArr[t] !== 184) continue;
+            const x0 = pArr[t * 3], y0 = pArr[t * 3 + 1], z0 = pArr[t * 3 + 2];
+            const x1 = pArr[(t + 1) * 3], y1 = pArr[(t + 1) * 3 + 1], z1 = pArr[(t + 1) * 3 + 2];
+            const x2 = pArr[(t + 2) * 3], y2 = pArr[(t + 2) * 3 + 1], z2 = pArr[(t + 2) * 3 + 2];
+            const cz = (z0 + z1 + z2) / 3;
+            if (cz < 68.5 || cz > 96.0) continue;
+            const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
+            const dx = cx - CX, dy = cy - CY;
+            if (dx * dx + dy * dy > 8.35 * 8.35) continue;
+
+            for (let ti = 0; ti < TIER_SPECS.length; ti++) {
+              const fls = TIER_SPECS[ti].flights;
+              if (inFlightPrism(cx, cy, cz, fls[0], true, false) || inFlightPrism(cx, cy, cz, fls[1], true, false)) {
+                const buf = tierBuffers[ti];
+                for (let k = 0; k < 3; k++) {
+                  const vi = t + k;
+                  buf.pos.push(pArr[vi * 3] - CX, pArr[vi * 3 + 1] - CY, pArr[vi * 3 + 2]);
+                  buf.uv.push(uArr ? uArr[vi * 2] : 0, uArr ? uArr[vi * 2 + 1] : 0);
+                  buf.kind.push(kArr[vi]);
+                  buf.heat.push(hArr ? hArr[vi] / hNorm : 0.45);
+                  buf.vis.push(vArr ? vArr[vi] / vNorm : 0.65);
+                  buf.out.push(oArr ? oArr[vi] / oNorm : 0.0);
+                  pArr[vi * 3] = 0; pArr[vi * 3 + 1] = 0; pArr[vi * 3 + 2] = -999;
+                }
+                dirtyPos = true;
+                break;
+              }
+            }
+          }
+          if (dirtyPos) posAttr.needsUpdate = true;
+        }
+      }
+    }
+
+    const tierMeshes = TIER_SPECS.map((sp, ti) => {
+      const buf = tierBuffers[ti];
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf.pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf.uv), 2));
+      geo.setAttribute('kind', new THREE.BufferAttribute(new Float32Array(buf.kind), 1));
+      geo.setAttribute('heat', new THREE.BufferAttribute(new Float32Array(buf.heat), 1));
+      geo.setAttribute('visibility', new THREE.BufferAttribute(new Float32Array(buf.vis), 1));
+      geo.setAttribute('outdoors', new THREE.BufferAttribute(new Float32Array(buf.out), 1));
+      const mesh = new THREE.Mesh(geo, movingStairMat);
+      mesh.position.set(CX, CY, 0);
+      mesh.frustumCulled = false;
+      scene.add(mesh); // Always in scene (at rotation.z=0 when disabled so stairs never vanish!)
+      return {
+        mesh, sp,
+        angle: 0,
+        stopIdx: 0,
+        nextStopIdx: 0,
+        moving: false,
+        stateTime: 0,
+        delayLeft: 0,
+      };
+    });
+
+    // 14b. Golden antique stone-dust & magic pivot motes drifting in the octagonal atrium
+    const DUST_N = 180;
+    const dPos = new Float32Array(DUST_N * 3);
+    const dSeed = new Float32Array(DUST_N * 3);
+    for (let i = 0; i < DUST_N; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 1.8 + rand() * 6.5;
+      dPos[i * 3] = CX + Math.cos(a) * r;
+      dPos[i * 3 + 1] = CY + Math.sin(a) * r;
+      dPos[i * 3 + 2] = 63.0 + rand() * 34.0;
+      dSeed[i * 3] = a;
+      dSeed[i * 3 + 1] = 0.4 + rand() * 0.8;
+      dSeed[i * 3 + 2] = rand();
+    }
+    const dGeo = new THREE.BufferGeometry();
+    dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+    dGeo.setAttribute('aSeed', new THREE.BufferAttribute(dSeed, 3));
+    const dustUniforms = {
+      uTime: uniforms.clock,
+      uActivity: { value: 0.0 },
+      pixels: uniforms.pixels,
+    };
+    const dustMat = new THREE.ShaderMaterial({
+      uniforms: dustUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed; uniform float uTime; uniform float uActivity; uniform float pixels;
+        varying float vA; varying float vWarm;
+        void main() {
+          vec3 p = position;
+          float ang = aSeed.x + uTime * (0.08 + 0.24 * uActivity) * aSeed.y;
+          float rad = length(p.xy - vec2(34.0, -68.0));
+          p.x = 34.0 + cos(ang) * rad;
+          p.y = -68.0 + sin(ang) * rad;
+          p.z = 63.0 + mod(p.z - 63.0 - uTime * (0.18 + 0.65 * uActivity) * aSeed.y + 34.0, 34.0);
+          float tw = 0.55 + 0.45 * sin(uTime * 2.2 * aSeed.y + aSeed.z * 18.0);
+          vA = (0.18 + 0.52 * uActivity) * tw;
+          vWarm = aSeed.z;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.017 + 0.012 * uActivity) / max(1.0, -mv.z), 1.5, 6.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vA; varying float vWarm;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 18.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          vec3 col = mix(vec3(0.98, 0.82, 0.44), vec3(1.0, 0.93, 0.74), vWarm);
+          gl_FragColor = vec4(col, m * vA);
+        }
+      `,
+    });
+    const dustPts = new THREE.Points(dGeo, dustMat);
+    dustPts.frustumCulled = false;
+    group.add(dustPts);
+
+    // 14b3. 方案 C: Grand Atrium 3-Tier Wrought-Iron & Brass Chandelier hanging down the exact
+    //       empty central cylinder (r < 1.80m) from the stained-glass skylight cupola (Z = 110.2)!
+    //       Merged into 3 clean draw calls: iron/brass metalwork, 30 wax candles, 30 flickering flames.
+    const CUPOLA_Z = 110.2;
+    const chandelierPivot = new THREE.Object3D();
+    chandelierPivot.position.set(CX, CY, CUPOLA_Z);
+    group.add(chandelierPivot);
+
+    function appendTube(outPos, outNor, outCol, p0, p1, r0, r1, segs, col) {
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 1e-5) return;
+      const ax = dx / len, ay = dy / len, az = dz / len;
+      let ux = Math.abs(az) < 0.9 ? -ay : 1, uy = Math.abs(az) < 0.9 ? ax : 0, uz = 0;
+      const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+      const vx = ay * uz - az * uy, vy = az * ux - ax * uz, vz = ax * uy - ay * ux;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const n0x = ux * c0 + vx * s0, n0y = uy * c0 + vy * s0, n0z = uz * c0 + vz * s0;
+        const n1x = ux * c1 + vx * s1, n1y = uy * c1 + vy * s1, n1z = uz * c1 + vz * s1;
+        const q0 = [p0[0] + n0x * r0, p0[1] + n0y * r0, p0[2] + n0z * r0];
+        const q1 = [p0[0] + n1x * r0, p0[1] + n1y * r0, p0[2] + n1z * r0];
+        const q2 = [p1[0] + n1x * r1, p1[1] + n1y * r1, p1[2] + n1z * r1];
+        const q3 = [p1[0] + n0x * r1, p1[1] + n0y * r1, p1[2] + n0z * r1];
+        const verts = [q0, q1, q2, q0, q2, q3];
+        const norms = [[n0x, n0y, n0z], [n1x, n1y, n1z], [n1x, n1y, n1z], [n0x, n0y, n0z], [n1x, n1y, n1z], [n0x, n0y, n0z]];
+        for (let k = 0; k < 6; k++) {
+          outPos.push(verts[k][0], verts[k][1], verts[k][2]);
+          outNor.push(norms[k][0], norms[k][1], norms[k][2]);
+          outCol.push(col[0], col[1], col[2]);
+        }
+      }
+    }
+
+    function appendRing(outPos, outNor, outCol, zLocal, R, tubeR, segs, col) {
+      const radialSegs = 6;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        for (let j = 0; j < radialSegs; j++) {
+          const b0 = (j / radialSegs) * Math.PI * 2, b1 = ((j + 1) / radialSegs) * Math.PI * 2;
+          const cb0 = Math.cos(b0), sb0 = Math.sin(b0), cb1 = Math.cos(b1), sb1 = Math.sin(b1);
+          const pt = (c, s, cb, sb) => [(R + cb * tubeR) * c, (R + cb * tubeR) * s, zLocal + sb * tubeR];
+          const nm = (c, s, cb, sb) => [cb * c, cb * s, sb];
+          const p00 = pt(c0, s0, cb0, sb0), p10 = pt(c1, s1, cb0, sb0);
+          const p11 = pt(c1, s1, cb1, sb1), p01 = pt(c0, s0, cb1, sb1);
+          const n00 = nm(c0, s0, cb0, sb0), n10 = nm(c1, s1, cb0, sb0);
+          const n11 = nm(c1, s1, cb1, sb1), n01 = nm(c0, s0, cb1, sb1);
+          const vs = [p00, p10, p11, p00, p11, p01];
+          const ns = [n00, n10, n11, n00, n11, n01];
+          for (let k = 0; k < 6; k++) {
+            outPos.push(vs[k][0], vs[k][1], vs[k][2]);
+            outNor.push(ns[k][0], ns[k][1], ns[k][2]);
+            outCol.push(col[0], col[1], col[2]);
+          }
+        }
+      }
+    }
+
+    const ironPos = [], ironNor = [], ironCol = [];
+    const waxPos = [], waxNor = [], waxCol = [];
+    const flamePos = [], flameSeed = [];
+    const COL_IRON = [0.15, 0.13, 0.12];
+    const COL_BRASS = [0.76, 0.56, 0.25];
+    const COL_WAX = [0.94, 0.88, 0.74];
+
+    // Central wrought-iron suspension chain from cupola (local z=0) down to bottom finial (local z=-38.0 -> world Z=72.2)
+    appendTube(ironPos, ironNor, ironCol, [0, 0, 0], [0, 0, -37.2], 0.042, 0.042, 8, COL_IRON);
+    // Decorative brass collars along the chain
+    for (const czW of [96.0, 91.0, 86.4, 83.2, 80.0, 76.8, 73.6]) {
+      const zl = czW - CUPOLA_Z;
+      appendTube(ironPos, ironNor, ironCol, [0, 0, zl + 0.16], [0, 0, zl - 0.16], 0.095, 0.095, 8, COL_BRASS);
+    }
+    // Ornate bottom brass finial drop below Tier 1 chandelier ring (world Z = 73.6 -> 72.1)
+    const finTop = 73.6 - CUPOLA_Z;
+    appendTube(ironPos, ironNor, ironCol, [0, 0, finTop], [0, 0, finTop - 0.65], 0.12, 0.22, 10, COL_IRON);
+    appendTube(ironPos, ironNor, ironCol, [0, 0, finTop - 0.65], [0, 0, finTop - 1.45], 0.22, 0.015, 10, COL_BRASS);
+
+    const CHANDELIER_TIERS = [
+      { zW: 73.6, r: 1.44, candles: 12, rodTopZ: 76.8 },
+      { zW: 80.0, r: 1.22, candles: 10, rodTopZ: 83.2 },
+      { zW: 86.4, r: 1.00, candles: 8,  rodTopZ: 89.4 },
+    ];
+    for (const ct of CHANDELIER_TIERS) {
+      const zl = ct.zW - CUPOLA_Z;
+      const rodTopL = ct.rodTopZ - CUPOLA_Z;
+      // Outer forged wrought-iron hoop + inner antique-brass trim ring
+      appendRing(ironPos, ironNor, ironCol, zl, ct.r, 0.055, 28, COL_IRON);
+      appendRing(ironPos, ironNor, ironCol, zl + 0.055, ct.r * 0.96, 0.026, 28, COL_BRASS);
+      appendRing(ironPos, ironNor, ironCol, zl - 0.055, ct.r * 0.96, 0.026, 28, COL_BRASS);
+      // 6 diagonal suspension chains & horizontal Gothic spokes to central column
+      for (let s = 0; s < 6; s++) {
+        const a = (s / 6) * Math.PI * 2;
+        const ex = Math.cos(a) * ct.r, ey = Math.sin(a) * ct.r;
+        appendTube(ironPos, ironNor, ironCol, [0, 0, rodTopL], [ex, ey, zl + 0.04], 0.024, 0.024, 6, COL_IRON);
+        appendTube(ironPos, ironNor, ironCol, [0, 0, zl], [ex, ey, zl], 0.022, 0.022, 6, COL_IRON);
+      }
+      // Brass saucers + dripping-wax pillar candles + flame emitters
+      for (let c = 0; c < ct.candles; c++) {
+        const a = (c / ct.candles) * Math.PI * 2 + 0.13;
+        const cxL = Math.cos(a) * ct.r, cyL = Math.sin(a) * ct.r;
+        const ch = 0.28 + (c % 3) * 0.065;
+        appendTube(ironPos, ironNor, ironCol, [cxL, cyL, zl + 0.04], [cxL, cyL, zl + 0.09], 0.095, 0.115, 8, COL_BRASS);
+        appendTube(waxPos, waxNor, waxCol, [cxL, cyL, zl + 0.09], [cxL, cyL, zl + 0.09 + ch], 0.042, 0.036, 7, COL_WAX);
+        flamePos.push(cxL, cyL, zl + 0.14 + ch);
+        flameSeed.push(rand() * Math.PI * 2, 0.8 + rand() * 0.5, 0.85 + rand() * 0.3);
+      }
+    }
+
+    const chandelierBoostUniform = { value: 0.0 };
+    const metalGeo = new THREE.BufferGeometry();
+    metalGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ironPos), 3));
+    metalGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(ironNor), 3));
+    metalGeo.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(ironCol), 3));
+    const metalMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.clock, uBoost: chandelierBoostUniform, uLit: stairLightUniform, uWaveZ: stairWaveZUniform },
+      side: THREE.DoubleSide,
+      vertexShader: `
+        attribute vec3 aCol; varying vec3 vCol; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vCol = aCol;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime; uniform float uBoost; uniform float uLit; uniform float uWaveZ;
+        varying vec3 vCol; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float litW = smoothstep(vW.z - 2.5, vW.z + 1.5, uWaveZ) * uLit;
+          float flick = 0.88 + 0.12 * sin(uTime * 5.7 + vW.z * 0.8) * cos(uTime * 3.9 + vW.x);
+          vec3 L = normalize(vec3(0.3, -0.4, 0.85));
+          float ndl = max(0.0, dot(N, L));
+          float spec = pow(max(0.0, dot(N, normalize(V + L))), 22.0);
+          float rim = pow(1.0 - max(0.0, abs(dot(N, V))), 2.6);
+          vec3 cold = vec3(0.14, 0.19, 0.28) * (0.55 + 0.45 * ndl);
+          vec3 warm = vec3(1.0, 0.78, 0.42) * ((0.55 + 0.45 * ndl) * flick + uBoost * 0.38) * litW;
+          vec3 col = vCol * (cold + warm * 0.92)
+                   + vec3(1.0, 0.82, 0.48) * (spec * 0.48 + rim * 0.24) * litW * (0.75 + 0.4 * uBoost)
+                   + vec3(0.35, 0.48, 0.72) * rim * 0.14 * (1.0 - litW);
+          gl_FragColor = vec4(1.0 - exp(-col * 1.15), 1.0);
+        }
+      `,
+    });
+    const metalMesh = new THREE.Mesh(metalGeo, metalMat);
+    metalMesh.frustumCulled = false;
+    chandelierPivot.add(metalMesh);
+
+    const waxGeo = new THREE.BufferGeometry();
+    waxGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(waxPos), 3));
+    waxGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(waxNor), 3));
+    const waxMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.clock, uBoost: chandelierBoostUniform, uLit: stairLightUniform, uWaveZ: stairWaveZUniform },
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime; uniform float uBoost; uniform float uLit; uniform float uWaveZ;
+        varying vec3 vN; varying vec3 vW;
+        void main() {
+          vec3 N = normalize(vN);
+          float litW = smoothstep(vW.z - 2.0, vW.z + 1.0, uWaveZ) * uLit;
+          float flick = 0.90 + 0.10 * sin(uTime * 6.3 + vW.x * 3.0);
+          vec3 dimWax = vec3(0.24, 0.26, 0.32) * (0.55 + 0.35 * max(0.0, N.z + 0.4));
+          vec3 litWax = vec3(0.95, 0.82, 0.58) * (0.62 + 0.35 * max(0.0, N.z + 0.4)) * flick
+                      + vec3(1.0, 0.76, 0.34) * (0.30 + 0.35 * uBoost);
+          gl_FragColor = vec4(1.0 - exp(-mix(dimWax, litWax, litW) * 1.15), 1.0);
+        }
+      `,
+    });
+    const waxMesh = new THREE.Mesh(waxGeo, waxMat);
+    waxMesh.frustumCulled = false;
+    chandelierPivot.add(waxMesh);
+
+    const flGeo = new THREE.BufferGeometry();
+    flGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(flamePos), 3));
+    flGeo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(flameSeed), 3));
+    const flMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: uniforms.clock, uBoost: chandelierBoostUniform, uLit: stairLightUniform, uWaveZ: stairWaveZUniform, pixels: uniforms.pixels },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aSeed; uniform float uTime; uniform float uBoost; uniform float uLit; uniform float uWaveZ; uniform float pixels;
+        varying float vFl;
+        void main() {
+          vec3 p = position;
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          // Tier-by-tier bottom-to-top ignition wave!
+          float ign = smoothstep(wp.z - 1.6, wp.z + 1.2, uWaveZ) * uLit;
+          float fl = 0.82 + 0.18 * sin(uTime * 8.4 * aSeed.y + aSeed.x) * cos(uTime * 5.2 + aSeed.x * 1.7);
+          p.z += (fl - 0.85) * 0.04 + uBoost * 0.05;
+          vFl = (fl + uBoost * 0.55) * ign;
+          vec4 mv = viewMatrix * wp;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.28 + 0.15 * uBoost) * aSeed.z * (0.25 + 0.75 * ign) / max(1.0, -mv.z), 0.0, 48.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vFl;
+        void main() {
+          if (vFl < 0.02) discard;
+          vec2 q = gl_PointCoord - 0.5;
+          vec2 fq = vec2(q.x * 2.4, (q.y - 0.06) * 1.55);
+          float core = exp(-dot(fq, fq) * 14.0);
+          float halo = exp(-dot(q, q) * 12.0) * 0.52;
+          float a = (core + halo) * vFl;
+          if (a < 0.015) discard;
+          vec3 col = mix(vec3(1.0, 0.54, 0.14), vec3(1.0, 0.96, 0.78), clamp(core * 1.35, 0.0, 1.0));
+          gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
+        }
+      `,
+    });
+    const flamePts = new THREE.Points(flGeo, flMat);
+    flamePts.frustumCulled = false;
+    chandelierPivot.add(flamePts);
+
+    // 14b4. 方案 A: Nearly Headless Nick (差点没头的尼克) — 3D Curved Relief + Dual-Layer Pearlescent Ghost
+    //       Gliding gracefully through the Grand Staircase atrium around the 3-tier chandelier, phasing
+    //       ethereally past walls with trailing silver-blue ectoplasm mist & polite courteous bow!
+    const nickUniforms = {
+      uMap: { value: null },
+      uHasMap: { value: 0.0 },
+      uTime: uniforms.clock,
+      uBoost: { value: 0.0 },
+      uFade: { value: 1.0 },
+    };
+    function buildGhostReliefGeo(w, h, segX, segY) {
+      const geo = new THREE.PlaneGeometry(w, h, segX, segY);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        const nx = x / (w * 0.5), ny = y / (h * 0.5);
+        const cylZ = -(nx * nx) * 0.22;
+        const chest = Math.exp(-((nx * nx) * 3.0 + Math.pow((ny + 0.04) * 1.9, 2.0))) * 0.14;
+        const head  = Math.exp(-((nx * nx) * 7.5 + Math.pow((ny - 0.54) * 3.6, 2.0))) * 0.11;
+        pos.setZ(i, cylZ + chest + head);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    const nickMat = new THREE.ShaderMaterial({
+      uniforms: nickUniforms,
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          // Gentle cape & mist billow toward lower cloak
+          float wave = smoothstep(0.75, 0.05, uv.y) * 0.065;
+          p.z += sin(uv.y * 5.2 - uTime * 2.3 + uv.x * 3.2) * wave;
+          p.x += sin(uv.y * 3.8 - uTime * 1.7) * wave * 0.45;
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uBoost; uniform float uFade;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          if (uHasMap < 0.5 || uFade < 0.02) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          if (tex.a < 0.02) discard;
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 1.75);
+          float wisp = 0.84 + 0.16 * sin(vUv.y * 18.0 - uTime * 2.8 + vUv.x * 7.0);
+          float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 pearl = vec3(0.74, 0.88, 1.0);
+          vec3 col = tex.rgb * (1.06 * wisp) + pearl * (fres * 0.55 + uBoost * 0.28);
+          float sheer = mix(0.46, 0.78, smoothstep(0.18, 0.82, lum) + fres * 0.42);
+          float alpha = clamp(tex.a * sheer * uFade, 0.0, 0.82);
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), alpha);
+        }
+      `,
+    });
+    const nickEchoMat = new THREE.ShaderMaterial({
+      uniforms: nickUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime; varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          p.z += sin(uv.y * 4.5 - uTime * 1.9 + uv.x * 2.6) * 0.085;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uBoost; uniform float uFade;
+        varying vec2 vUv;
+        void main() {
+          if (uHasMap < 0.5 || uFade < 0.02) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          if (tex.a < 0.02) discard;
+          float wisp = 0.72 + 0.28 * sin(vUv.y * 13.0 - uTime * 2.4);
+          vec3 col = vec3(0.62, 0.84, 1.0) * (1.0 + 0.4 * uBoost);
+          float a = tex.a * (0.20 + 0.14 * uBoost) * wisp * uFade;
+          if (a < 0.008) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    // Z-UP wrapper so local Y is UP on Nick's relief card!
+    const nickPivot = new THREE.Object3D();
+    group.add(nickPivot);
+    const nickCardHolder = new THREE.Object3D();
+    nickCardHolder.rotation.x = Math.PI * 0.5; // maps PlaneGeometry +Y to world +Z (UP)!
+    nickPivot.add(nickCardHolder);
+    const nickGeo = buildGhostReliefGeo(1.62, 2.04, 18, 24);
+    const nickMesh = new THREE.Mesh(nickGeo, nickMat);
+    nickMesh.renderOrder = 10;
+    nickMesh.frustumCulled = false;
+    nickCardHolder.add(nickMesh);
+    const nickEcho = new THREE.Mesh(nickGeo, nickEchoMat);
+    nickEcho.position.set(0, 0.03, -0.14);
+    nickEcho.scale.set(1.06, 1.03, 1.0);
+    nickEcho.renderOrder = 9;
+    nickEcho.frustumCulled = false;
+    nickCardHolder.add(nickEcho);
+
+    // 64 trailing pearlescent ectoplasm mist motes following Nearly Headless Nick!
+    const NICK_TRAIL_N = 64;
+    const ntPos = new Float32Array(NICK_TRAIL_N * 3);
+    const ntAge = new Float32Array(NICK_TRAIL_N);
+    const ntSeed = new Float32Array(NICK_TRAIL_N * 3);
+    for (let i = 0; i < NICK_TRAIL_N; i++) {
+      ntPos[i * 3 + 2] = -999;
+      ntAge[i] = i / NICK_TRAIL_N;
+      ntSeed[i * 3] = (rand() - 0.5) * 0.85;
+      ntSeed[i * 3 + 1] = (rand() - 0.5) * 0.85;
+      ntSeed[i * 3 + 2] = (rand() - 0.5) * 1.15;
+    }
+    const ntGeo = new THREE.BufferGeometry();
+    const ntPosAttr = new THREE.BufferAttribute(ntPos, 3);
+    const ntAgeAttr = new THREE.BufferAttribute(ntAge, 1);
+    ntGeo.setAttribute('position', ntPosAttr);
+    ntGeo.setAttribute('aAge', ntAgeAttr);
+    const ntMat = new THREE.ShaderMaterial({
+      uniforms: { pixels: uniforms.pixels, uBoost: nickUniforms.uBoost },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute float aAge; uniform float pixels; uniform float uBoost; varying float vA;
+        void main() {
+          float env = smoothstep(0.0, 0.14, aAge) * smoothstep(1.0, 0.25, aAge);
+          vA = env * (0.42 + 0.32 * uBoost);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * (0.042 + 0.020 * uBoost) * (1.0 - aAge * 0.45) / max(1.0, -mv.z), 2.0, 14.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vA;
+        void main() {
+          float m = exp(-dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) * 14.0);
+          if (m < 0.02 || vA < 0.01) discard;
+          gl_FragColor = vec4(vec3(0.72, 0.88, 1.0), m * vA);
+        }
+      `,
+    });
+    const nickTrailPts = new THREE.Points(ntGeo, ntMat);
+    nickTrailPts.frustumCulled = false;
+    group.add(nickTrailPts);
+    let nickTrailHead = 0;
+    let nickTrailAcc = 0;
+    let nickGreetLast = -99;
+
+    // 14c. 8 Living Museum Oil Portraits flush inside the exact native gilded wall frames!
+    //      Tiles (2x2 atlas, WebGL flipY=true):
+    //        0: (0.0, 0.5) Bearded Headmaster (Rembrandt)
+    //        1: (0.5, 0.5) Lady in Crimson Gown / Fat Lady (Nicolaes Maes)
+    //        2: (0.0, 0.0) Sir Cadogan / Armored Knight (Rembrandt)
+    //        3: (0.5, 0.0) Red-Cap Alchemist Wizard (Rembrandt)
+    const PORTRAIT_META = [
+      { ox: 0.0, oy: 0.5, head: [0.50, 0.64, 0.24, 0.22], eyeL: [0.505, 0.655], eyeR: [0.585, 0.655], eyeRsz: 0.032 },
+      { ox: 0.5, oy: 0.5, head: [0.50, 0.72, 0.17, 0.16], eyeL: [0.485, 0.745], eyeR: [0.545, 0.745], eyeRsz: 0.025 },
+      { ox: 0.0, oy: 0.0, head: [0.53, 0.67, 0.22, 0.20], eyeL: [0.495, 0.665], eyeR: [0.525, 0.665], eyeRsz: 0.026 },
+      { ox: 0.5, oy: 0.0, head: [0.48, 0.66, 0.26, 0.23], eyeL: [0.415, 0.625], eyeR: [0.545, 0.625], eyeRsz: 0.036 },
+    ];
+
+    // Exact native gilded frame centers, inward normals & inner canvas sizes measured from world.gz!
+    const FRAME_SPECS = [
+      // Hero Pair A: Flanking the central Gothic arch straight ahead on arrival (Z = 72.82)!
+      { pos: [29.653, -57.506, 72.820], n: [ 0.3827, -0.9239], w: 2.24, h: 2.71, tile: 0, phase: 0.0, role: 'travelerA', neighborTile: 1 },
+      { pos: [38.347, -57.506, 72.820], n: [-0.3827, -0.9239], w: 2.24, h: 2.81, tile: 1, phase: 1.7, role: 'hostA',     visitorTile: 0 },
+      // Hero Pair B: Flanking left & right upper gallery walls (Z = 72.82)!
+      { pos: [23.506, -63.653, 72.820], n: [ 0.9239, -0.3827], w: 2.24, h: 2.81, tile: 2, phase: 3.1, role: 'travelerB', neighborTile: 3 },
+      { pos: [44.494, -63.653, 72.820], n: [-0.9239, -0.3827], w: 2.24, h: 2.71, tile: 3, phase: 4.4, role: 'hostB',     visitorTile: 2 },
+      // Back upper gallery walls (Z = 72.82)
+      { pos: [25.968, -76.032, 72.820], n: [ 0.7071,  0.7071], w: 2.24, h: 2.61, tile: 3, phase: 2.5, role: 'idle' },
+      { pos: [38.347, -78.494, 72.820], n: [-0.3827,  0.9239], w: 2.24, h: 2.71, tile: 2, phase: 5.2, role: 'idle' },
+      // Lower eye-level flanks (Z = 66.45)
+      { pos: [23.691, -63.069, 66.450], n: [ 0.9021, -0.4315], w: 1.59, h: 1.90, tile: 2, phase: 1.1, role: 'idle' },
+      { pos: [44.777, -64.198, 66.450], n: [-0.9430, -0.3327], w: 1.59, h: 1.86, tile: 0, phase: 3.8, role: 'idle' },
+    ];
+
+    const sharedPortraitAtlas = { value: null };
+    const sharedPortraitMask = { value: null };
+    const sharedHasAtlas = { value: 0.0 };
+    let gsAssetsStarted = false;
+    function ensureGrandStaircaseAssets() {
+      if (gsAssetsStarted) return;
+      gsAssetsStarted = true;
+      let loadedCount = 0;
+      const onReady = () => {
+        loadedCount++;
+        if (loadedCount >= 2) sharedHasAtlas.value = 1.0;
+      };
+      const imgRgb = new Image();
+      imgRgb.crossOrigin = 'anonymous';
+      imgRgb.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = imgRgb.width; c.height = imgRgb.height;
+        c.getContext('2d').drawImage(imgRgb, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        sharedPortraitAtlas.value = tex;
+        onReady();
+      };
+      imgRgb.src = 'assets/staircase_portraits.jpg';
+
+      const imgMask = new Image();
+      imgMask.crossOrigin = 'anonymous';
+      imgMask.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = imgMask.width; c.height = imgMask.height;
+        c.getContext('2d').drawImage(imgMask, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        sharedPortraitMask.value = tex;
+        onReady();
+      };
+      imgMask.src = 'assets/staircase_portraits_mask.jpg';
+
+      const imgNick = new Image();
+      imgNick.crossOrigin = 'anonymous';
+      imgNick.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = imgNick.width; c.height = imgNick.height;
+        c.getContext('2d').drawImage(imgNick, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        nickUniforms.uMap.value = tex;
+        nickUniforms.uHasMap.value = 1.0;
+      };
+      imgNick.src = 'assets/nearly_headless_nick.png';
+    }
+
+    function buildWallQuadGeo(pos, n, w, h) {
+      const nx = n[0], ny = n[1];
+      // Viewer looks along -N, so viewer's RIGHT in Z-UP is (-ny, nx, 0)
+      const rx = -ny, ry = nx;
+      const eps = 0.036;
+      const cx = pos[0] + nx * eps, cy = pos[1] + ny * eps, cz = pos[2];
+      const hw = w * 0.5, hh = h * 0.5;
+      const p = new Float32Array([
+        cx - rx * hw, cy - ry * hw, cz - hh, // BL (0,0)
+        cx + rx * hw, cy + ry * hw, cz - hh, // BR (1,0)
+        cx + rx * hw, cy + ry * hw, cz + hh, // TR (1,1)
+        cx - rx * hw, cy - ry * hw, cz + hh, // TL (0,1)
+      ]);
+      const u = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(u, 2));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      return geo;
+    }
+
+    const portraitFrag = `
+      uniform sampler2D uAtlas;
+      uniform sampler2D uMask;
+      uniform float uHasAtlas;
+      uniform float uTime;
+      uniform vec2 uTileOff;
+      uniform vec4 uHead;
+      uniform vec2 uEyeL;
+      uniform vec2 uEyeR;
+      uniform float uEyeRad;
+      uniform float uLookX;
+      uniform float uTilt;
+      uniform float uNod;
+      uniform float uBlink;
+      uniform float uWalkX;       // 0 = centered home, +-1.15 = walked off-frame!
+      uniform float uWalkBob;
+      uniform float uHomeShift;   // subtle room-making shift when a neighbor visits
+      uniform vec2 uVisTileOff;
+      uniform float uVisAmt;      // 0 = no visitor, 1 = neighbor standing inside frame
+      uniform float uVisWalkX;    // visitor horizontal position inside host frame
+      uniform float uVisNod;
+      uniform float uMagicPulse;
+      uniform float uLit;
+      varying vec2 vUv;
+
+      // Painted dark Hogwarts study backdrop revealed when a portrait walks out to visit!
+      vec3 emptyStudyBackdrop(vec2 uv, float t) {
+        // Warm dark oak wainscot & heavy draped crimson-brown velvet curtain
+        float curtain = smoothstep(0.0, 0.36, uv.x) * smoothstep(1.0, 0.64, uv.x);
+        float folds = 0.5 + 0.5 * sin(uv.x * 26.0 + sin(uv.y * 4.0) * 0.8);
+        vec3 velvet = mix(vec3(0.08, 0.03, 0.025), vec3(0.18, 0.06, 0.045), folds * (1.0 - curtain));
+        // Distant arched alcove + warm flickering hearth glow from lower corner
+        float hearth = exp(-length((uv - vec2(0.52, 0.16)) * vec2(1.5, 2.2)) * 2.8);
+        float flicker = 0.82 + 0.18 * sin(t * 6.5) * cos(t * 4.1);
+        vec3 oak = vec3(0.065, 0.048, 0.035) * (0.7 + 0.3 * sin(uv.y * 18.0));
+        vec3 col = mix(velvet, oak, curtain * 0.72);
+        col += vec3(0.45, 0.24, 0.09) * hearth * flicker * 0.65;
+        // Subtle canvas grain + dark recessed frame vignette
+        float vig = smoothstep(0.0, 0.14, uv.x) * smoothstep(1.0, 0.86, uv.x)
+                  * smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.88, uv.y);
+        return col * (0.45 + 0.55 * vig);
+      }
+
+      vec3 sampleLivingPortrait(vec2 uv, vec2 tileOff, vec4 head, vec2 eyeL, vec2 eyeR, float eyeRsz,
+                                float lookX, float tilt, float nod, float blink, float t) {
+        vec2 p = uv;
+        // 1. Subtle breathing below shoulders
+        float chestW = smoothstep(0.60, 0.18, p.y);
+        p.y -= sin(t * 1.45) * 0.008 * chestW;
+        p.x -= sin(t * 0.72) * 0.005 * chestW;
+
+        // 2. Organic Gaussian head turn, tilt & nod around exact head center
+        vec2 hd = (p - head.xy) / head.zw;
+        float hW = exp(-dot(hd, hd) * 1.45);
+        vec2 rel = p - head.xy;
+        float ca = cos(tilt * hW), sa = sin(tilt * hW);
+        rel = vec2(rel.x * ca - rel.y * sa, rel.x * sa + rel.y * ca);
+        p = head.xy + rel;
+        p.x -= lookX * 0.022 * hW;
+        p.y -= nod * 0.020 * hW;
+
+        // 3. Subtle eye gaze shift inside the iris region
+        vec2 eL = p - eyeL;
+        vec2 eR = p - eyeR;
+        float eyeW = exp(-dot(eL, eL) / (eyeRsz * eyeRsz * 1.4)) + exp(-dot(eR, eR) / (eyeRsz * eyeRsz * 1.4));
+        p.x -= lookX * 0.008 * min(1.0, eyeW);
+
+        vec2 clamped = clamp(p, vec2(0.012), vec2(0.988));
+        vec2 atlasUv = tileOff + clamped * 0.5;
+        vec3 col = texture2D(uAtlas, atlasUv).rgb;
+
+        // 4. Natural oil-painted eyelid blink (samples warm brow/lid tone right above each eye!)
+        if (blink > 0.02) {
+          float mL = exp(-dot((p - eyeL) / vec2(eyeRsz * 1.15, eyeRsz * 0.72), (p - eyeL) / vec2(eyeRsz * 1.15, eyeRsz * 0.72)));
+          float mR = exp(-dot((p - eyeR) / vec2(eyeRsz * 1.15, eyeRsz * 0.72), (p - eyeR) / vec2(eyeRsz * 1.15, eyeRsz * 0.72)));
+          float lidMask = clamp(max(mL, mR), 0.0, 1.0) * blink;
+          vec2 lidUv = tileOff + clamp(p + vec2(0.0, eyeRsz * 1.15), vec2(0.015), vec2(0.985)) * 0.5;
+          vec3 lidCol = texture2D(uAtlas, lidUv).rgb * 0.86;
+          col = mix(col, lidCol, lidMask * 0.92);
+        }
+        return col;
+      }
+
+      void main() {
+        if (uHasAtlas < 0.5) discard;
+        vec2 uv = vUv;
+        vec3 bg = emptyStudyBackdrop(uv, uTime);
+
+        // Home character (may walk off-frame or scoot slightly aside to welcome a neighbor!)
+        vec2 hUv = uv - vec2(uWalkX + uHomeShift, uWalkBob);
+        float inHome = step(0.01, hUv.x) * step(hUv.x, 0.99) * step(0.01, hUv.y) * step(hUv.y, 0.99);
+        vec3 homeCol = sampleLivingPortrait(hUv, uTileOff, uHead, uEyeL, uEyeR, uEyeRad,
+                                            uLookX, uTilt, uNod, uBlink, uTime);
+        float homeMask = texture2D(uMask, uTileOff + clamp(hUv, 0.01, 0.99) * 0.5).r * inHome;
+
+        // Blend smoothly: when completely home (|uWalkX| < 0.01 & uHomeShift ~ 0), show full original masterpiece!
+        float moveFrac = clamp((abs(uWalkX) + abs(uHomeShift)) * 3.5, 0.0, 1.0);
+        vec3 col = mix(homeCol, mix(bg, homeCol, homeMask), moveFrac);
+
+        // Visiting neighbor stepping in from the edge of the frame to chat!
+        if (uVisAmt > 0.01) {
+          vec2 vPos = (uv - vec2(uVisWalkX, abs(sin(uTime * 8.0)) * 0.012 * (1.0 - smoothstep(0.6, 1.0, uVisAmt))));
+          // Slightly smaller perspective scale (0.88x) standing politely beside the host
+          vec2 vUv2 = (vPos - vec2(0.5, 0.08)) / 0.90 + vec2(0.5, 0.08);
+          float inVis = step(0.02, vUv2.x) * step(vUv2.x, 0.98) * step(0.02, vUv2.y) * step(vUv2.y, 0.98);
+          if (inVis > 0.5) {
+            // Subtle nodding chat motion for the visitor
+            vec2 vHead = vec2(0.5, 0.66);
+            vec2 vd = (vUv2 - vHead) / vec2(0.24, 0.22);
+            float vw = exp(-dot(vd, vd) * 1.4);
+            vec2 vSample = clamp(vUv2 - vec2(0.0, uVisNod * 0.024 * vw), vec2(0.015), vec2(0.985));
+            vec3 visCol = texture2D(uAtlas, uVisTileOff + vSample * 0.5).rgb;
+            float visMask = texture2D(uMask, uVisTileOff + vSample * 0.5).r * uVisAmt;
+            col = mix(col, visCol, clamp(visMask * 0.95, 0.0, 1.0));
+          }
+        }
+
+        // Warm Hogwarts wall-sconce candlelight when awakened (uLit=1) vs hushed moonlit shadow when asleep (uLit=0)!
+        float sconce = 0.88 + 0.12 * sin(uTime * 4.3 + uTileOff.x * 7.0) * cos(uTime * 2.9 + uTileOff.y * 5.0);
+        vec3 dimLight = vec3(0.26, 0.31, 0.42);
+        vec3 warmLight = vec3(0.96, 0.87, 0.72) * sconce + vec3(0.18, 0.14, 0.06) * uMagicPulse;
+        col *= mix(dimLight, warmLight, uLit);
+
+        // Subtle golden sparkle in frame corners when chatting or spell-awakened
+        float cornerSpark = (uVisAmt * 0.6 + uMagicPulse) * exp(-length(uv - vec2(0.5, 0.5)) * 2.0);
+        col += vec3(0.22, 0.17, 0.07) * cornerSpark * (0.5 + 0.5 * sin(uTime * 5.0 + uv.x * 12.0));
+
+        // Dark recessed edge shadow so canvas seats seamlessly inside the real 3D gold frame
+        float edge = smoothstep(0.0, 0.045, uv.x) * smoothstep(1.0, 0.955, uv.x)
+                   * smoothstep(0.0, 0.04, uv.y) * smoothstep(1.0, 0.96, uv.y);
+        col *= (0.42 + 0.58 * edge);
+        gl_FragColor = vec4(1.0 - exp(-col * 1.18), 1.0);
+      }
+    `;
+
+    const portraits = FRAME_SPECS.map((sp) => {
+      const meta = PORTRAIT_META[sp.tile];
+      const visMeta = PORTRAIT_META[sp.visitorTile !== undefined ? sp.visitorTile : 0];
+      const u = {
+        uAtlas: sharedPortraitAtlas,
+        uMask: sharedPortraitMask,
+        uHasAtlas: sharedHasAtlas,
+        uTime: uniforms.clock,
+        uTileOff: { value: new THREE.Vector2(meta.ox, meta.oy) },
+        uHead: { value: new THREE.Vector4(...meta.head) },
+        uEyeL: { value: new THREE.Vector2(...meta.eyeL) },
+        uEyeR: { value: new THREE.Vector2(...meta.eyeR) },
+        uEyeRad: { value: meta.eyeRsz },
+        uLookX: { value: 0 },
+        uTilt: { value: 0 },
+        uNod: { value: 0 },
+        uBlink: { value: 0 },
+        uWalkX: { value: 0 },
+        uWalkBob: { value: 0 },
+        uHomeShift: { value: 0 },
+        uVisTileOff: { value: new THREE.Vector2(visMeta.ox, visMeta.oy) },
+        uVisAmt: { value: 0 },
+        uVisWalkX: { value: -0.9 },
+        uVisNod: { value: 0 },
+        uMagicPulse: { value: 0 },
+        uLit: stairLightUniform,
+      };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: u,
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: portraitFrag,
+      });
+      const mesh = new THREE.Mesh(buildWallQuadGeo(sp.pos, sp.n, sp.w, sp.h), mat);
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return { sp, u, mesh };
+    });
+
+    function smoothStep01(t) {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    }
+
+    let lastClock = -1;
+    let isLit = false;           // Scheme 1: Starts asleep & dim! Press L (Lumos) to ignite the Grand Staircase!
+    let stairLightVal = 0.0;
+    let stairWaveZ = 54.0;
+    let spellBoostEnd = -1;
+    let spellPulse = 0;
+    let nextRandomShiftIn = 4.0; // After L Lumos, every 3..8s, 1..2 random tiers spontaneously shift!
+    let visitStartClock = -999;  // One-shot portrait visiting round triggered by V (Leviosa)!
+    let banterLastToast = -99;
+    let banterIdx = 0;
+    let banterTargetFrame = -1;
+    let banterBoostEnd = -1;
+    let nickAppearVal = 0.0;
+
+    const FAT_LADY_LINES = [
+      '✦ 胖夫人轻哼着歌剧打量你：「站住，口令？……龙渣 (Caput Draconis)？」',
+      '✦ 胖夫人整理着红丝绒长裙微笑道：「今晚格兰芬多塔楼的口令是大吉大利 (Fortuna Major) 哦。」',
+      '✦ 胖夫人端起高脚杯清了清嗓子：「别盯着楼梯发呆啦，快说出今晚的口令！」',
+    ];
+    const CADOGAN_LINES = [
+      '✦ 卡多根爵士举剑高呼：「站住，勇敢的旅人！今晚的新口令是——坏脾气的斑点狗！」',
+      '✦ 卡多根爵士敲着盔甲大喊：「拔剑吧！除非你能说出口令『猪鼻子 (Pig Snout)』！」',
+    ];
+
+    return {
+      group,
+      isNear(camPos) {
+        return Math.hypot(camPos.x - CX, camPos.y - CY) < 16.5 && camPos.z >= 55.0 && camPos.z <= 112.0;
+      },
+      triggerLumos(clock, isOn) {
+        isLit = !!isOn;
+        if (isLit) {
+          stairWaveZ = 58.0; // Sweep warm golden ignition wave from bottom to stained-glass cupola!
+          nextRandomShiftIn = 3.2 + rand() * 2.4;
+        }
+        return isLit;
+      },
+      triggerShift(clock, camPos) {
+        spellBoostEnd = clock + 6.5;
+        visitStartClock = clock;         // Trigger ONE lively portrait visiting round!
+        nextRandomShiftIn = 6.5 + rand() * 3.0;
+        // Wake ALL 4 tiers together in a synchronized domino Grand Shift, then lock still!
+        for (let i = 0; i < tierMeshes.length; i++) {
+          const tm = tierMeshes[i];
+          if (!tm.moving) {
+            tm.moving = true;
+            tm.stateTime = 0.0;
+            tm.delayLeft = i * 0.30;
+            tm.nextStopIdx = (tm.stopIdx + 1) % tm.sp.stops.length;
+          }
+        }
+        // If standing near Fat Lady or Sir Cadogan, let them greet you with a canon password line!
+        if (camPos && clock - banterLastToast > 6.0) {
+          const dLady = Math.hypot(camPos.x - 38.35, camPos.y + 57.51, camPos.z - 72.82);
+          const dKnight = Math.min(
+            Math.hypot(camPos.x - 23.51, camPos.y + 63.65, camPos.z - 72.82),
+            Math.hypot(camPos.x - 23.69, camPos.y + 63.07, camPos.z - 66.45)
+          );
+          if (dLady < 12.5) {
+            banterLastToast = clock;
+            banterTargetFrame = 1;
+            banterBoostEnd = clock + 5.0;
+            window.__HOGWARTS_UI__?.toast(FAT_LADY_LINES[banterIdx++ % FAT_LADY_LINES.length]);
+            return true;
+          } else if (dKnight < 11.0) {
+            banterLastToast = clock;
+            banterTargetFrame = 2;
+            banterBoostEnd = clock + 5.0;
+            window.__HOGWARTS_UI__?.toast(CADOGAN_LINES[banterIdx++ % CADOGAN_LINES.length]);
+            return true;
+          }
+        }
+        return false;
+      },
+      update(clock, camPos, reflecting, enabled) {
+        if (!enabled) {
+          group.visible = false;
+          stairLightUniform.value = 1.0;
+          stairWaveZUniform.value = 120.0;
+          for (const tm of tierMeshes) {
+            tm.mesh.rotation.z = 0;
+            tm.mesh.visible = true;
+          }
+          return false;
+        }
+        const d2 = Math.hypot(camPos.x - CX, camPos.y - CY);
+        const nearTower = d2 < 46 && camPos.z >= 45 && camPos.z <= 125;
+        group.visible = !reflecting && nearTower;
+        if (!nearTower) {
+          // Restore default un-dimmed castle light when player is far outside Grand Staircase
+          stairLightUniform.value = 1.0;
+          stairWaveZUniform.value = 120.0;
+          return false;
+        }
+
+        ensureGrandStaircaseAssets();
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        lastClock = clock;
+
+        // Smooth Lumos awakening wave (0 = hushed moonlit slumber, 1 = golden lit Hogwarts atrium!)
+        const litTarget = isLit ? 1.0 : 0.0;
+        stairLightVal += (litTarget - stairLightVal) * Math.min(1.0, dt * (isLit ? 2.6 : 1.8));
+        if (isLit) {
+          stairWaveZ = Math.min(118.0, stairWaveZ + dt * 28.0);
+        } else {
+          stairWaveZ = Math.max(54.0, stairWaveZ - dt * 34.0);
+        }
+        stairLightUniform.value = stairLightVal;
+        stairWaveZUniform.value = stairWaveZ;
+
+        const spellOn = clock < spellBoostEnd;
+        spellPulse += ((spellOn ? 1.0 : 0.0) - spellPulse) * Math.min(1.0, dt * (spellOn ? 3.5 : 1.4));
+
+        // 1. Update all 4 real rotating staircase tiers:
+        //    - Before L: completely STILL.
+        //    - After L: every 3..8s, 1..2 random resting tiers spontaneously rotate one bay & lock still!
+        //    - On V: all 4 tiers shift together in a synchronized domino wave!
+        if (isLit && stairLightVal > 0.75) {
+          nextRandomShiftIn -= dt;
+          if (nextRandomShiftIn <= 0) {
+            nextRandomShiftIn = 3.0 + rand() * 5.0; // 3..8 seconds!
+            const resting = tierMeshes.filter((tm) => !tm.moving);
+            if (resting.length > 0) {
+              const pickCount = Math.min(resting.length, rand() < 0.55 ? 1 : 2);
+              for (let k = 0; k < pickCount; k++) {
+                const pickIdx = Math.floor(rand() * resting.length);
+                const tm = resting.splice(pickIdx, 1)[0];
+                tm.moving = true;
+                tm.stateTime = 0.0;
+                tm.delayLeft = k * 0.45;
+                tm.nextStopIdx = (tm.stopIdx + 1) % tm.sp.stops.length;
+              }
+            }
+          }
+        }
+
+        let anyMoving = 0.0;
+        for (const tm of tierMeshes) {
+          if (!tm.moving) {
+            tm.mesh.rotation.z = tm.sp.stops[tm.stopIdx];
+            continue;
+          }
+          if (tm.delayLeft > 0) {
+            tm.delayLeft -= dt;
+            // Subtle stone pre-shudder right before unlocking!
+            const w = Math.max(0, 1.0 - tm.delayLeft / 0.4);
+            tm.mesh.rotation.z = tm.sp.stops[tm.stopIdx] + Math.sin(clock * 40.0 + tm.sp.phase) * 0.004 * w;
+            anyMoving = Math.max(anyMoving, 0.4);
+            continue;
+          }
+          tm.stateTime += dt;
+          const p = tm.stateTime / tm.sp.moveDur;
+          if (p >= 1.0) {
+            tm.stopIdx = tm.nextStopIdx;
+            tm.angle = tm.sp.stops[tm.stopIdx];
+            tm.mesh.rotation.z = tm.angle;
+            tm.moving = false;
+            tm.stateTime = 0.0;
+          } else {
+            const a0 = tm.sp.stops[tm.stopIdx];
+            const a1 = tm.sp.stops[tm.nextStopIdx];
+            const e = smoothStep01(p);
+            const lockBounce = p > 0.90 ? Math.sin((p - 0.90) * Math.PI * 10.0) * 0.003 * (1.0 - p) * 10.0 : 0.0;
+            tm.angle = a0 + (a1 - a0) * e + lockBounce;
+            tm.mesh.rotation.z = tm.angle;
+            anyMoving = Math.max(anyMoving, Math.sin(p * Math.PI));
+          }
+        }
+        dustUniforms.uActivity.value = Math.min(1.0, Math.max(anyMoving, spellPulse) * (0.3 + 0.7 * stairLightVal));
+        dustPts.visible = stairLightVal > 0.06 || anyMoving > 0.05;
+
+        // 1c. Update Scheme C (Grand Atrium 3-Tier Wrought-Iron & Brass Chandelier — unlit until L!)
+        const chandTarget = (spellOn && isLit) ? 1.0 : 0.0;
+        chandelierBoostUniform.value += (chandTarget - chandelierBoostUniform.value) * Math.min(1.0, dt * 3.0);
+        chandelierPivot.rotation.x = Math.sin(clock * 0.42) * (0.004 + 0.005 * stairLightVal);
+        chandelierPivot.rotation.y = Math.cos(clock * 0.33) * (0.003 + 0.004 * stairLightVal);
+        chandelierPivot.rotation.z += dt * (0.012 + 0.045 * stairLightVal + 0.14 * chandelierBoostUniform.value);
+
+        // 1c2. Update Scheme A (Nearly Headless Nick — hidden in slumber, emerges on L Lumos!)
+        nickAppearVal += ((isLit ? 1.0 : 0.0) - nickAppearVal) * Math.min(1.0, dt * (isLit ? 1.3 : 2.2));
+        const nickVisible = nickAppearVal > 0.02;
+        nickPivot.visible = nickVisible;
+        nickTrailPts.visible = nickVisible;
+        if (nickVisible) {
+          const nT = clock * 0.24;
+          const nRad = 3.55 + Math.sin(nT * 1.7) * 1.45;
+          const nxPos = CX + Math.cos(nT) * nRad;
+          const nyPos = CY + Math.sin(nT) * nRad;
+          const nzPos = 71.2 + Math.sin(nT * 0.85) * 4.2 + Math.sin(clock * 1.8) * 0.24;
+          nickPivot.position.set(nxPos, nyPos, nzPos);
+          const toCamX = camPos.x - nxPos, toCamY = camPos.y - nyPos;
+          const dNickCam = Math.hypot(toCamX, toCamY, camPos.z - nzPos);
+          nickPivot.rotation.z = Math.atan2(toCamX, -toCamY);
+          const bowAmt = (dNickCam < 11.0 ? 0.16 : 0.04) + spellPulse * 0.12;
+          nickCardHolder.rotation.x = Math.PI * 0.5 + Math.sin(clock * 1.4) * bowAmt;
+          nickUniforms.uBoost.value = Math.max(spellPulse, dNickCam < 10.5 ? 0.55 : 0.0);
+          nickUniforms.uFade.value = nickAppearVal * (0.78 + 0.22 * Math.sin(nT * 2.0 + 0.8));
+          if (nickAppearVal > 0.7 && dNickCam < 8.5 && clock - nickGreetLast > 24.0) {
+            nickGreetLast = clock;
+            window.__HOGWARTS_UI__?.toast('✦ 差点没头的尼克优雅地欠身致意：「晚上好！欢迎光临格兰芬多塔楼的大阶梯！」');
+          }
+          nickTrailAcc += dt;
+          if (nickTrailAcc > 0.045) {
+            nickTrailAcc = 0;
+            const idx = nickTrailHead;
+            ntPos[idx * 3] = nxPos + ntSeed[idx * 3];
+            ntPos[idx * 3 + 1] = nyPos + ntSeed[idx * 3 + 1];
+            ntPos[idx * 3 + 2] = nzPos - 0.35 + ntSeed[idx * 3 + 2] * 0.6;
+            ntAge[idx] = 0.0;
+            nickTrailHead = (nickTrailHead + 1) % NICK_TRAIL_N;
+          }
+          for (let i = 0; i < NICK_TRAIL_N; i++) {
+            ntAge[i] = Math.min(1.0, ntAge[i] + dt * 0.38);
+            ntPos[i * 3 + 2] += dt * 0.22;
+          }
+          ntPosAttr.needsUpdate = true;
+          ntAgeAttr.needsUpdate = true;
+        }
+
+        // 1d. Update Scheme D (Proximity Canon Banter — only when awakened by L!)
+        if (isLit && clock - banterLastToast > 18.0) {
+          const dLady = Math.hypot(camPos.x - 38.35, camPos.y + 57.51, camPos.z - 72.82);
+          const dKnight = Math.min(
+            Math.hypot(camPos.x - 23.51, camPos.y + 63.65, camPos.z - 72.82),
+            Math.hypot(camPos.x - 23.69, camPos.y + 63.07, camPos.z - 66.45)
+          );
+          if (dLady < 6.8) {
+            banterLastToast = clock;
+            banterTargetFrame = 1;
+            banterBoostEnd = clock + 5.0;
+            window.__HOGWARTS_UI__?.toast(FAT_LADY_LINES[banterIdx++ % FAT_LADY_LINES.length]);
+          } else if (dKnight < 5.6) {
+            banterLastToast = clock;
+            banterTargetFrame = 2;
+            banterBoostEnd = clock + 5.0;
+            window.__HOGWARTS_UI__?.toast(CADOGAN_LINES[banterIdx++ % CADOGAN_LINES.length]);
+          }
+        }
+
+        // 2. Update 8 living portraits:
+        //    - Slumbering (eyes closed, still) before L Lumos
+        //    - Awake (blinking, breathing, eye-tracking) after L Lumos
+        //    - One clean 11s Hogwarts 串门 visiting round whenever V (Leviosa) is cast!
+        function evalOneShotVisit(elapsed) {
+          if (elapsed < 0 || elapsed > 11.2) return { outFrac: 0.0, visFrac: 0.0, chat: 0.0 };
+          if (elapsed < 1.8) {
+            const u = smoothStep01(elapsed / 1.8);
+            return { outFrac: u, visFrac: Math.max(0, (u - 0.4) / 0.6), chat: 0.0 };
+          }
+          if (elapsed < 8.8) {
+            return { outFrac: 1.0, visFrac: 1.0, chat: 1.0 };
+          }
+          const u = 1.0 - smoothStep01((elapsed - 8.8) / 2.4);
+          return { outFrac: u, visFrac: Math.max(0, (u - 0.35) / 0.65), chat: 0.0 };
+        }
+
+        const visitA = evalOneShotVisit(clock - visitStartClock);
+        const visitB = evalOneShotVisit(clock - visitStartClock - 0.8);
+
+        for (let fIdx = 0; fIdx < portraits.length; fIdx++) {
+          const pr = portraits[fIdx];
+          const sp = pr.sp;
+          const u = pr.u;
+          const awake = stairLightVal;
+          const rx = -sp.n[1], ry = sp.n[0];
+          const dx = camPos.x - sp.pos[0], dy = camPos.y - sp.pos[1];
+          const dl = Math.max(0.5, Math.hypot(dx, dy));
+          const camSide = (dx * rx + dy * ry) / dl;
+
+          // Eyes closed peacefully while asleep (awake=0), natural organic blink when awakened (awake=1)!
+          const bMod = (clock + sp.phase * 1.37) % 4.1;
+          const awakeBlink = bMod < 0.16 ? Math.sin((bMod / 0.16) * Math.PI) : 0.0;
+          u.uBlink.value = (1.0 - awake) * 0.92 + awake * awakeBlink;
+          u.uMagicPulse.value = spellPulse * awake;
+
+          let lookX = (Math.max(-0.85, Math.min(0.85, camSide * 0.9)) + Math.sin(clock * 0.55 + sp.phase) * 0.25) * awake;
+          let tilt = Math.sin(clock * 0.78 + sp.phase) * 0.085 * awake;
+          let nod = (1.0 - awake) * (-0.32) + Math.sin(clock * 1.15 + sp.phase * 2.0) * 0.28 * awake;
+          let walkX = 0.0, walkBob = 0.0, homeShift = 0.0;
+          let visAmt = 0.0, visWalkX = -0.95, visNod = 0.0;
+
+          if (sp.role === 'travelerA' || sp.role === 'travelerB') {
+            const st = sp.role === 'travelerA' ? visitA : visitB;
+            walkX = st.outFrac * 1.12;
+            const walking = st.outFrac > 0.02 && st.outFrac < 0.98 ? 1.0 : 0.0;
+            walkBob = Math.abs(Math.sin(clock * 9.5)) * 0.026 * walking;
+            if (walking) lookX = 0.9;
+          } else if (sp.role === 'hostA' || sp.role === 'hostB') {
+            const st = sp.role === 'hostA' ? visitA : visitB;
+            visAmt = st.visFrac;
+            visWalkX = -0.92 + st.visFrac * 0.64;
+            homeShift = st.visFrac * 0.16;
+            if (st.chat > 0.5) {
+              lookX = -0.85;
+              nod = Math.sin(clock * 3.8 + sp.phase) * 0.65;
+              tilt = -0.10 + Math.sin(clock * 2.1) * 0.06;
+              visNod = Math.sin(clock * 4.2 + 1.4) * 0.72;
+            }
+          }
+
+          if (spellPulse > 0.1) {
+            nod += Math.sin(clock * 4.6 + sp.phase) * 0.45 * spellPulse;
+            tilt += Math.sin(clock * 2.4 + sp.phase) * 0.08 * spellPulse;
+          }
+          if (clock < banterBoostEnd && fIdx === banterTargetFrame) {
+            nod += Math.sin(clock * 5.2) * 0.65;
+            tilt += Math.sin(clock * 2.8) * 0.10;
+            u.uMagicPulse.value = Math.max(u.uMagicPulse.value, 0.65);
+          }
+
+          u.uLookX.value = lookX;
+          u.uTilt.value = tilt;
+          u.uNod.value = nod;
+          u.uWalkX.value = walkX;
+          u.uWalkBob.value = walkBob;
+          u.uHomeShift.value = homeShift;
+          u.uVisAmt.value = visAmt;
+          u.uVisWalkX.value = visWalkX;
+          u.uVisNod.value = visNod;
+        }
+
+        return this.isNear(camPos);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Secrets Registry, Persistence & UI Controller
   // ---------------------------------------------------------------------------
   const SECRETS = [
@@ -8776,6 +10089,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'snitch', name: '魁地奇 · 金色飞贼', place: 5 },
     { id: 'fireflies', name: '林边小屋 · 森林萤火虫', place: 14 },
     { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
+    { id: 'grandstaircase', name: '大阶梯 · 旋转阶梯与活肖像', place: 3 },
     { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
     { id: 'owlery', name: '猫头鹰棚 · 海德薇与火漆信', place: 15 },
     { id: 'boathouse', name: '湖畔船屋 · 新生提灯小船', place: 16 },
@@ -8979,6 +10293,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       transfiguration: [
         { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
       ],
+      grandstaircase: [
+        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+        { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+      ],
       library: [
         { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
       ],
@@ -9057,6 +10375,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const boathouse = createBoathouseLanternBoatsEasterEgg(THREE, scene, uniforms);
       const greenhouse = createGreenhouseEasterEgg(THREE, scene, uniforms);
       const transfiguration = createTransfigurationEasterEgg(THREE, scene, chunks, uniforms);
+      const grandStaircase = createGrandStaircaseEasterEgg(THREE, scene, shader, chunks, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -9069,6 +10388,17 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             if (isOn) {
               notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
               window.__HOGWARTS_UI__?.toast('✦ Lumos · 黑湖新生提灯小船与港湾火盆依次亮起！');
+              return true;
+            }
+          }
+          if (grandStaircase.isNear(camPos)) {
+            const litNow = grandStaircase.triggerLumos(clock, isOn);
+            if (litNow) {
+              notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Lumos · 中庭 30 支古铜烛火逐层燃起，活肖像苏醒，差点没头的尼克现身致意！');
+              return true;
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ Nox · 大阶梯烛火缓缓熄灭，重归静谧暗夜。');
               return true;
             }
           }
@@ -9092,9 +10422,25 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 草药温室的曼德拉草连根拔起，魔法浇花壶洒下甘霖！');
             return true;
           }
+          if (grandStaircase.isNear(camPos)) {
+            const spoke = grandStaircase.triggerShift(clock, camPos);
+            notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
+            if (!spoke) {
+              window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 大阶梯轰然转向，中庭烛灯盛燃，活肖像们苏醒串门！');
+            }
+            return true;
+          }
           return false;
         },
         onRevelio(clock, camPos) {
+          if (grandStaircase.isNear(camPos)) {
+            const spoke = grandStaircase.triggerShift(clock, camPos);
+            notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
+            if (!spoke) {
+              window.__HOGWARTS_UI__?.toast('✦ Revelio · 墙上的活肖像们走出画框互相拜访，大阶梯同步旋转换向！');
+            }
+            return true;
+          }
           if (marauder.isNear(camPos)) {
             marauder.triggerRevelio(clock);
             notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
@@ -9131,6 +10477,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atBoathouse = boathouse.update(clock, camPos, reflecting, enabled);
           const atGreenhouse = greenhouse.update(clock, camPos, reflecting, enabled);
           const atTransfiguration = transfiguration.update(clock, camPos, reflecting, enabled);
+          const atGrandStaircase = grandStaircase.update(clock, camPos, reflecting, enabled);
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -9147,9 +10494,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               if (atBoathouse) notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
               if (atGreenhouse) notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
               if (atTransfiguration) notifyDiscovery('transfiguration', '变形庭院 · 麦格教授的银虎斑猫', onAllSecretsFound);
+              if (atGrandStaircase) notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
 
               const hintId = atGreenhouse ? 'greenhouse'
                 : atTransfiguration ? 'transfiguration'
+                : atGrandStaircase ? 'grandstaircase'
                 : atOwlery ? 'owlery'
                 : atBoathouse ? 'boathouse'
                 : atWestWing ? 'marauder'
