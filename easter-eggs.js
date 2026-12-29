@@ -2410,6 +2410,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
     function castPatronus() {
       startGesture('patronus', 1.15, [0.58, 0.86, 1.0]);
+      if (spellHooks?.onPatronus?.(lastClock, lastCamPos)) {
+        return;
+      }
       burstUniforms.uOrigin.value.copy(lastCamPos);
       burstUniforms.uDir.value.copy(lastCamFwd);
       burstUniforms.uMode.value = 0.0;
@@ -11568,6 +11571,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'boathouse', name: '湖畔船屋 · 新生提灯小船', place: 16 },
     { id: 'greenhouse', name: '草药温室 · 浇花壶与曼德拉草', place: 10 },
     { id: 'transfiguration', name: '变形庭院 · 麦格教授的银虎斑猫', place: 12 },
+    { id: 'viaduct', name: '高架桥庭院 · 石像骑士与守护穹顶', place: 6 },
+    { id: 'harbour', name: '地下港口 · 金蛋与人鱼之歌', place: 17 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -11800,6 +11805,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       fireflies: [
         { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
       ],
+      viaduct: [
+        { key: 'P', label: '统统加护 · Protego Maxima', action: () => lumos.castPatronus() },
+      ],
+      harbour: [
+        { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
+        { key: 'U', label: '清水如泉 · Aguamenti', action: () => lumos.castAguamenti() },
+      ],
     };
 
     let currentId = null;
@@ -11862,6 +11874,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const grandStaircase = createGrandStaircaseEasterEgg(THREE, scene, shader, chunks, uniforms);
       const clockTower = createClockTowerTimeTurnerEasterEgg(THREE, scene, uniforms);
       const historyClassroom = createHistoryClassroomEasterEgg(THREE, scene, uniforms);
+      const viaduct = window.HogwartsEggModules?.createViaductCourtyardEasterEgg?.(THREE, scene);
+      const harbour = window.HogwartsEggModules?.createUndergroundHarbourEasterEgg?.(THREE, scene);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -11869,6 +11883,19 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       };
       let latestCamForward = new THREE.Vector3(0, 1, 0);
       const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
+        onPatronus(clock, camPos) {
+          if (viaduct?.isNear(camPos)) {
+            const action = viaduct.triggerProtego(clock, latestCamForward);
+            notifyDiscovery('viaduct', '高架桥庭院 · 石像骑士与守护穹顶', onAllSecretsFound);
+            if (action === 'cast') {
+              window.__HOGWARTS_UI__?.toast('✦ Piertotum Locomotor + Protego Maxima · 6 尊巨型石像骑士苏醒落阵，史诗月光穹顶护住大礼堂与主塔！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ Finite Incantatem · 咒立停！守护穹顶缓缓散去，石像骑士退回原位，庭院重归静谧。');
+            }
+            return true;
+          }
+          return false;
+        },
         onLumos(clock, camPos, isOn) {
           if (boathouse.isNear(camPos)) {
             boathouse.triggerLumos(clock, isOn);
@@ -11901,6 +11928,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onAguamenti(clock, camPos) {
+          if (harbour?.isNear(camPos)) {
+            const opened = harbour.triggerSong();
+            if (opened) {
+              notifyDiscovery('harbour', '地下港口 · 金蛋与人鱼之歌', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Aguamenti · 三强争霸赛金蛋自黑湖深处缓缓破水升起，三瓣绽放，人鱼之歌在洞窟回荡！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ Finite Incantatem · 金蛋缓缓合拢沉回黑湖深处，洞窟重归静谧。');
+            }
+            return true;
+          }
           if (greenhouse.isNear(camPos)) {
             greenhouse.triggerLeviosa(clock);
             notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
@@ -11964,6 +12001,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onRevelio(clock, camPos) {
+          if (harbour?.isNear(camPos)) {
+            const opened = harbour.triggerSong();
+            if (opened) {
+              notifyDiscovery('harbour', '地下港口 · 金蛋与人鱼之歌', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Revelio · 三强争霸赛金蛋自黑湖深处缓缓破水升起，三瓣绽放，人鱼之歌在洞窟回荡！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ Finite Incantatem · 金蛋缓缓合拢沉回黑湖深处，洞窟重归静谧。');
+            }
+            return true;
+          }
           if (historyClassroom.isNear(camPos)) {
             const line = historyClassroom.triggerRevelio(clock);
             notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
@@ -12024,6 +12071,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atGrandStaircase = grandStaircase.update(clock, camPos, reflecting, enabled);
           const atClockTower = clockTower.update(clock, camPos, camForward, reflecting, enabled);
           const atHistory = historyClassroom.update(clock, camPos, reflecting, enabled);
+          const atViaduct = viaduct ? viaduct.update(clock, camPos, reflecting, enabled) : false;
+          const atHarbour = harbour ? harbour.update(clock, camPos, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12046,6 +12095,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
               const hintId = atGreenhouse ? 'greenhouse'
                 : atHistory ? 'history'
+                : atViaduct ? 'viaduct'
+                : atHarbour ? 'harbour'
                 : atTransfiguration ? 'transfiguration'
                 : atGrandStaircase ? 'grandstaircase'
                 : atClockTower ? 'clocktower'

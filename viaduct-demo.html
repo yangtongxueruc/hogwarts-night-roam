@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>高架桥庭院 · 6尊5米霍格沃茨巨型骑士列阵 + 大礼堂史诗穹顶 Demo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #060b16; color: #f0ebdf;
+      font-family: "Georgia", "Noto Serif SC", "Songti SC", serif;
+    }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    #hud {
+      position: fixed; top: 14px; left: 14px; z-index: 10; max-width: 405px;
+      background: rgba(7, 15, 29, 0.80); border: 1px solid rgba(237, 206, 145, 0.36);
+      border-radius: 12px; padding: 12px 15px; backdrop-filter: blur(8px);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+    }
+    #hud h1 { font-size: 15px; color: #edce91; letter-spacing: 0.7px; margin-bottom: 5px; }
+    #hud p { font-size: 11.8px; line-height: 1.54; color: #d4cbb7; margin-bottom: 9px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+    button {
+      background: rgba(16, 30, 52, 0.9); color: #f0ebdf;
+      border: 1px solid rgba(237, 206, 145, 0.48); border-radius: 999px;
+      padding: 5.5px 11px; font-size: 11.8px; cursor: pointer; transition: all 0.2s;
+      font-family: inherit;
+    }
+    button:hover { background: rgba(237, 206, 145, 0.2); color: #fff6dc; }
+    button.active {
+      background: rgba(237, 206, 145, 0.28); border-color: #f6dc9c; color: #fff8e2;
+      box-shadow: 0 0 14px rgba(237, 206, 145, 0.3);
+    }
+    .sub-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 11.5px; color: #b9c5d8; padding-top: 6px;
+      border-top: 1px solid rgba(237, 206, 145, 0.16);
+    }
+    .sub-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    input[type="range"] { width: 96px; accent-color: #edce91; }
+    #status {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 10;
+      background: rgba(7, 15, 29, 0.86); border: 1px solid rgba(237, 206, 145, 0.38);
+      border-radius: 999px; padding: 7px 17px; font-size: 12.8px; color: #f3dfb3;
+      letter-spacing: 0.5px; pointer-events: none; white-space: nowrap;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h1>高架桥庭院 · 6 尊 5m 霍格沃茨巨型骑士 + 大礼堂史诗穹顶</h1>
+    <p>
+      <strong>还原《死亡圣器》电影巨型尺度</strong>：6 尊 <strong>5 米高</strong>高精哥特板甲巨型骑士（19,217 面写实建模：空心面甲头盔 + 厚重层叠肩甲 + 胸甲狮纹 + 大钢盾 + 宽刃大剑）苏醒亮金纹 → <strong>齐步重踏迈出列阵守护大礼堂 → 震出 6 道金色石纹冲击波</strong> → 六光束汇顶展开罩住整座大礼堂与主塔的史诗月光穹顶！
+    </p>
+    <div class="btns">
+      <button id="btnCast" class="active" type="button">⚔ 唤醒巨型骑士 & 结界 (P/O)</button>
+      <button id="btnDormant" type="button">☾ 归于静谧</button>
+      <button id="btnImpact" type="button">⚡ 高空冲击波 (Space)</button>
+    </div>
+    <div class="btns">
+      <button id="btnCamInside" class="active" type="button">🏛 庭院实景机位</button>
+      <button id="btnCamKnight" type="button">🛡 7.5m石像巨人特写</button>
+      <button id="btnCamOutside" type="button">🌙 全景(罩住主楼)</button>
+      <button id="btnCamZenith" type="button">✨ 仰望六光束汇顶</button>
+    </div>
+    <div class="sub-row">
+      <label>结界浓淡 <input id="veilSlider" type="range" min="0.55" max="1.45" step="0.05" value="1.0" /></label>
+      <label><input id="snowRippleChk" type="checkbox" checked /> 落雪触穹微涟漪</label>
+    </div>
+  </div>
+  <div id="status">正在加载 19,217 面高精哥特板甲骑士模型 (hogwarts_knight.gz)…</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x060c1a);
+    scene.fog = new THREE.FogExp2(0x071020, 0.0028);
+
+    const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 520);
+    camera.position.set(0, 3.2, 23.4);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.minDistance = 3.5;
+    controls.maxDistance = 240;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.target.set(0, 7.2, -18);
+    controls.update();
+
+    const DOME_CENTER = new THREE.Vector3(6.0, 0.0, -24.0);
+    const DOME_R = 72.0;
+
+    // 6 Colossal 7.5m Hogwarts Carved-Stone Knight Giants flanking the Great Hall portal & courtyard
+    const KNIGHT_HEIGHT = 7.5;
+    const KNIGHT_LAYOUT = [
+      { x:  -7.8, z: -27.5, yaw:  0.08, marchDist: 6.2 },
+      { x:   7.8, z: -27.5, yaw: -0.08, marchDist: 6.2 },
+      { x: -16.8, z: -23.0, yaw:  0.24, marchDist: 5.8 },
+      { x:  16.8, z: -23.0, yaw: -0.24, marchDist: 5.8 },
+      { x: -22.5, z: -10.5, yaw:  0.48, marchDist: 5.2 },
+      { x:  22.5, z: -10.5, yaw: -0.48, marchDist: 5.2 },
+    ];
+
+    // 1. Night Sky & Stars
+    {
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false, uniforms: { uTime: { value: 0 } },
+        vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec3 vDir; uniform float uTime;
+          float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+          float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+          float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*noise(p);p*=2.05;a*=0.5;}return v;}
+          void main(){
+            vec3 d=normalize(vDir); float h=clamp(d.y,0.0,1.0);
+            vec3 col=mix(vec3(0.055,0.095,0.165),vec3(0.015,0.032,0.072),pow(h,0.62));
+            float cl=fbm(d.xz/(d.y+0.28)*1.4+vec2(uTime*0.008,-uTime*0.004));
+            col+=vec3(0.09,0.14,0.22)*smoothstep(0.45,0.85,cl)*smoothstep(0.02,0.28,h)*(1.0-smoothstep(0.6,0.98,h))*0.45;
+            float md=max(dot(d,normalize(vec3(-0.38,0.46,-0.80))),0.0);
+            col+=vec3(0.76,0.85,0.98)*(pow(md,24.0)*0.26+pow(md,6.0)*0.07)+vec3(0.95,0.96,1.0)*smoothstep(0.9985,0.9993,md)*0.95;
+            gl_FragColor=vec4(col,1.0);
+          }
+        `
+      });
+      scene.add(new THREE.Mesh(new THREE.SphereGeometry(340, 36, 24), skyMat));
+      scene.userData.skyMat = skyMat;
+
+      const starCount = 1000, starPos = new Float32Array(starCount * 3), starSeed = new Float32Array(starCount);
+      for (let i = 0; i < starCount; i++) {
+        const th = Math.random() * Math.PI * 2, ph = Math.acos(0.10 + Math.random() * 0.90), r = 270 + Math.random() * 25;
+        starPos[i*3] = r*Math.sin(ph)*Math.cos(th); starPos[i*3+1] = r*Math.cos(ph); starPos[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+        starSeed[i] = Math.random();
+      }
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      sg.setAttribute('aSeed', new THREE.BufferAttribute(starSeed, 1));
+      const starMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 } },
+        vertexShader: `attribute float aSeed; varying float vA; uniform float uTime; void main(){ vA=0.35+0.55*(0.5+0.5*sin(uTime*(1.2+aSeed*2.5)+aSeed*40.0)); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=mix(1.2,2.8,fract(aSeed*13.7)); }`,
+        fragmentShader: `varying float vA; void main(){ float a=smoothstep(0.5,0.05,length(gl_PointCoord-0.5))*vA; gl_FragColor=vec4(vec3(0.84,0.90,1.0)*a,a); }`
+      });
+      scene.add(new THREE.Points(sg, starMat));
+      scene.userData.starMat = starMat;
+    }
+
+    // 2. Viaduct Courtyard + Great Hall + Grand Staircase Tower
+    const stage = (() => {
+      const group = new THREE.Group();
+      const floorGeo = new THREE.PlaneGeometry(180, 180); floorGeo.rotateX(-Math.PI / 2);
+      const floorMat = new THREE.ShaderMaterial({
+        uniforms: { uBrazierLit: { value: 0 }, uShieldPower: { value: 0 }, uTime: { value: 0 } },
+        vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec3 vPos; uniform float uBrazierLit, uShieldPower, uTime;
+          float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+          float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+          void main(){
+            vec2 p=vPos.xz; float r=length(p), ang=atan(p.y,p.x);
+            vec2 tile=fract(p*0.42);
+            float seam=smoothstep(0.03,0.06,min(min(tile.x,1.0-tile.x),min(tile.y,1.0-tile.y)));
+            float grain=noise(p*0.9)*0.5+noise(p*3.1)*0.25+noise(p*9.0)*0.15;
+            float mosaic=max(max(smoothstep(0.28,0.05,abs(r-6.8)),smoothstep(0.32,0.05,abs(r-12.6))),
+                             max(smoothstep(0.36,0.06,abs(r-18.8)),smoothstep(0.035,0.008,abs(sin(ang*8.0)))*smoothstep(19.0,18.4,r)*smoothstep(6.5,7.0,r)*0.6));
+            vec3 stone=mix(vec3(0.095,0.12,0.165),vec3(0.155,0.185,0.235),grain)*mix(0.76,1.0,seam);
+            stone=mix(stone,vec3(0.22,0.25,0.30),mosaic*0.55);
+            float dd=length(p-vec2(6.0,-24.0));
+            stone+=vec3(0.28,0.48,0.72)*exp(-dd*dd/3800.0)*0.14*uShieldPower;
+            float flick=0.88+0.12*sin(uTime*7.3)*cos(uTime*11.1);
+            float fp=exp(-dot(p-vec2(13.5,13.5),p-vec2(13.5,13.5))/52.0)+exp(-dot(p-vec2(-13.5,13.5),p-vec2(-13.5,13.5))/52.0)
+                    +exp(-dot(p-vec2(13.5,-13.5),p-vec2(13.5,-13.5))/52.0)+exp(-dot(p-vec2(-13.5,-13.5),p-vec2(-13.5,-13.5))/52.0);
+            stone+=vec3(0.88,0.46,0.14)*fp*0.48*uBrazierLit*flick;
+            float edge=smoothstep(82.0,56.0,max(abs(p.x-4.0),abs(p.y+18.0)));
+            gl_FragColor=vec4(mix(vec3(0.025,0.044,0.084),stone,edge),1.0);
+          }
+        `
+      });
+      group.add(new THREE.Mesh(floorGeo, floorMat));
+
+      const archMat = new THREE.ShaderMaterial({
+        vertexShader: `varying vec3 vWPos,vNorm; void main(){ vWPos=(modelMatrix*vec4(position,1.0)).xyz; vNorm=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `varying vec3 vWPos,vNorm; void main(){ float ndl=max(dot(vNorm,normalize(vec3(-0.38,0.46,-0.80))),0.0)*0.55+0.45; gl_FragColor=vec4(vec3(0.085,0.105,0.145)*ndl*(0.92+0.08*sin(vWPos.y*2.4)),1.0); }`
+      });
+      const addBox = (w,h,d,x,y,z) => { const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),archMat); m.position.set(x,y,z); group.add(m); };
+      addBox(34, 21, 34, 0, 10.5, -49);
+      const roofGeo = new THREE.CylinderGeometry(0.1, 18.5, 36, 4, 1); roofGeo.rotateY(Math.PI/4); roofGeo.rotateX(Math.PI/2);
+      const roof = new THREE.Mesh(roofGeo, archMat); roof.scale.set(1.32, 0.72, 1.0); roof.position.set(0, 26.8, -49); group.add(roof);
+      for (const sx of [-19, 19]) {
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 28, 12), archMat); t.position.set(sx, 14, -33.5); group.add(t);
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(3.8, 11, 12), archMat); sp.position.set(sx, 33.5, -33.5); group.add(sp);
+      }
+      const gsT = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.2, 42, 20), archMat); gsT.position.set(31, 21, -29); group.add(gsT);
+      const gsS = new THREE.Mesh(new THREE.ConeGeometry(12.2, 15, 20), archMat); gsS.position.set(31, 49.5, -29); group.add(gsS);
+      const winMat = new THREE.ShaderMaterial({
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `varying vec2 vUv; void main(){ float arch=smoothstep(0.52,0.45,length(vec2((vUv.x-0.5)*1.05,max(0.0,vUv.y-0.62)*1.35))); float lead=min(smoothstep(0.03,0.06,abs(fract(vUv.x*3.0)-0.5)),smoothstep(0.025,0.055,abs(fract(vUv.y*5.0)-0.5))); gl_FragColor=vec4(mix(vec3(0.92,0.56,0.18),vec3(1.0,0.82,0.46),vUv.y*0.7+0.3)*(0.45+0.55*lead)*arch*0.78,1.0); }`
+      });
+      for (const wx of [-9.5, 0, 9.5]) {
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(wx===0?5.6:3.2, wx===0?11.5:8.5), winMat);
+        w.position.set(wx, wx===0?12.2:10.5, -31.9); group.add(w);
+      }
+      addBox(1.2, 1.4, 58, -30.5, 0.7, -3); addBox(1.2, 1.4, 58, 30.5, 0.7, -3);
+      scene.add(group);
+      return { floorMat };
+    })();
+
+    // 3. Load Real 19,217-Tri Museum-Grade Gothic Plate Armor Knight (.gz + PBR color map)
+    async function loadBakedMesh(url) {
+      const resp = await fetch(url);
+      const ds = new DecompressionStream('gzip');
+      const buf = await new Response(resp.body.pipeThrough(ds)).arrayBuffer();
+      const dv = new DataView(buf);
+      const V = dv.getUint32(0, true), I = dv.getUint32(4, true);
+      let off = 8;
+      const pos = new Float32Array(V * 3), norm = new Float32Array(V * 3), uv = new Float32Array(V * 2), idx = new Uint16Array(I);
+      for (let i = 0; i < V * 3; i++) { pos[i] = dv.getInt16(off, true) / 16384.0; off += 2; }
+      for (let i = 0; i < V * 3; i++) { norm[i] = dv.getInt8(off) / 127.0; off += 1; }
+      for (let i = 0; i < V * 2; i++) { uv[i] = dv.getUint16(off, true) / 65535.0; off += 2; }
+      for (let i = 0; i < I; i++) { idx[i] = dv.getUint16(off, true); off += 2; }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      return g;
+    }
+
+    const knightTex = new THREE.CanvasTexture(document.createElement('canvas'));
+    {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+        c.getContext('2d').drawImage(img, 0, 0);
+        knightTex.image = c; knightTex.needsUpdate = true;
+      };
+      img.src = './assets/hogwarts_knight_tex.jpg';
+    }
+
+    const knightMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {
+        uMap: { value: knightTex },
+        uTime: { value: 0 },
+        uAwake: { value: 0 },
+        uSweep: { value: 0 },
+        uMarchPhase: { value: 0 },
+        uMarchAmp: { value: 0 },
+        uSlam: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNorm, vView, vLocal, vWPos;
+        uniform float uTime, uAwake, uMarchPhase, uMarchAmp, uSlam;
+        void main() {
+          vUv = uv;
+          vLocal = position;
+          vec3 p = position;
+
+          // Relax wide T-pose arms slightly downward into a commanding guardian stance
+          float armZone = smoothstep(0.14, 0.28, abs(p.x)) * smoothstep(0.42, 0.62, p.y) * smoothstep(0.86, 0.74, p.y);
+          float armDist = max(0.0, abs(p.x) - 0.16);
+          p.y -= armZone * armDist * 0.42;
+          p.z += armZone * armDist * 0.16;
+
+          // True RIGID Hip-Pivot Stride (rotates stone legs rigidly around hip y=0.47 — ZERO rubber shearing!)
+          float legBlend = smoothstep(0.49, 0.43, p.y);
+          if (legBlend > 0.001 && uMarchAmp > 0.001) {
+            float sideSign = p.x >= 0.0 ? 1.0 : -1.0;
+            float ang = sin(uMarchPhase) * sideSign * 0.24 * uMarchAmp * legBlend;
+            float dy = p.y - 0.47;
+            float dz = p.z;
+            float ca = cos(ang), sa = sin(ang);
+            p.y = 0.47 + dy * ca - dz * sa;
+            p.z = dy * sa + dz * ca;
+            // Subtle rigid foot clearance lift on forward-swinging leg
+            p.y += max(0.0, sin(uMarchPhase) * sideSign) * 0.028 * uMarchAmp * legBlend;
+          }
+
+          // Heavy multi-ton stone weight-shift roll (rotZ) & cadence thud
+          float roll = -sin(uMarchPhase) * 0.032 * uMarchAmp;
+          float cr = cos(roll), sr = sin(roll);
+          float rx = p.x * cr - p.y * sr;
+          float ry = p.x * sr + p.y * cr;
+          p.x = rx;
+          p.y = ry + abs(sin(uMarchPhase)) * 0.014 * uMarchAmp;
+
+          // Subtle commanding forward lean on final lock-in stance
+          float upper = smoothstep(0.45, 0.85, p.y);
+          p.z += upper * 0.018 * uSlam;
+
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vWPos = wp.xyz;
+          vec4 mv = viewMatrix * wp;
+          vNorm = normalize(mat3(modelMatrix) * normal);
+          vView = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying vec3 vNorm, vView, vLocal, vWPos;
+        uniform sampler2D uMap;
+        uniform float uTime, uAwake, uSweep;
+
+        float hash3(vec3 p){p=fract(p*0.3183099+vec3(0.1,0.2,0.3));p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+        float noise3(vec3 x){
+          vec3 i=floor(x),f=fract(x); f=f*f*(3.0-2.0*f);
+          return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
+                     mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z);
+        }
+
+        void main() {
+          vec3 texCol = texture2D(uMap, vUv).rgb;
+          vec3 N = normalize(vNorm), V = normalize(vView);
+          vec3 moonDir = normalize(vec3(-0.38, 0.56, 0.74));
+          vec3 warmDir = normalize(vec3(0.35, 0.25, 0.88));
+          float ndl = max(dot(N, moonDir), 0.0);
+          vec3 H = normalize(moonDir + V);
+          // Matte weathered limestone/granite roughness (broad soft sheen, NOT chrome steel!)
+          float spec = pow(max(dot(N, H), 0.0), 8.0);
+          float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
+
+          // Pure, monumental Hogwarts weathered castle stone — NO weird glowing spaghetti veins!
+          float luma = dot(texCol, vec3(0.299, 0.587, 0.114));
+          float stoneGrain = noise3(vLocal * 30.0) * 0.55 + noise3(vLocal * 68.0) * 0.30 + noise3(vLocal * 12.0) * 0.15;
+          vec3 carvedStone = mix(vec3(0.135, 0.155, 0.19), vec3(0.35, 0.375, 0.415), clamp(luma * 1.18 * (0.76 + 0.42 * stoneGrain), 0.0, 1.0));
+          // Subtle aged moss/weathering on upward-facing stone ledges
+          float weather = smoothstep(0.55, 0.88, stoneGrain) * max(N.y, 0.0);
+          carvedStone = mix(carvedStone, vec3(0.20, 0.24, 0.23), weather * 0.24);
+
+          // Cool Scottish moonlight + warm flickering firelight bounce from courtyard braziers
+          float flick = 0.90 + 0.10 * sin(uTime * 8.5 + vWPos.x);
+          vec3 lit = carvedStone * (vec3(0.64, 0.74, 0.90) * (0.36 + 0.76 * ndl)
+                   + vec3(1.0, 0.56, 0.20) * max(dot(N, warmDir), 0.0) * 0.46 * uAwake * flick);
+          // Soft matte stone sheen + cool silver-blue moonlight rim from overhead shield dome
+          lit += vec3(0.52, 0.62, 0.76) * spec * 0.12 + vec3(0.42, 0.62, 0.88) * fresnel * (0.16 + 0.18 * uAwake);
+
+          // ONLY two restrained, movie-authentic magical accents:
+          // 1. Single clean golden awakening wave sweeping up ONCE on cast (then completely gone!)
+          float sweep = exp(-pow((vLocal.y - uSweep) * 11.0, 2.0)) * smoothstep(0.0, 0.08, uSweep) * (1.0 - smoothstep(0.92, 1.18, uSweep));
+          // 2. Crisp warm amber soul-glow strictly inside the dark hollow interior of the helmet visor!
+          float visorSlit = smoothstep(0.865, 0.890, vLocal.y) * smoothstep(0.935, 0.910, vLocal.y)
+                          * smoothstep(0.055, 0.015, abs(vLocal.x + 0.045)) * step(0.0, vLocal.z)
+                          * smoothstep(0.24, 0.06, luma);
+          vec3 finalCol = lit + vec3(1.0, 0.82, 0.42) * (sweep * 0.45 + visorSlit * 0.95 * uAwake);
+          gl_FragColor = vec4(finalCol, 1.0);
+        }
+      `
+    });
+
+    const slamWaveMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uWave: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        varying vec2 vUv; uniform float uWave;
+        void main() {
+          if (uWave <= 0.01 || uWave >= 0.99) discard;
+          float r = length((vUv - 0.5) * 2.0);
+          float ring1 = exp(-pow((r - uWave) * 14.0, 2.0)) * (1.0 - uWave);
+          float ring2 = exp(-pow((r - uWave * 0.68) * 18.0, 2.0)) * (1.0 - uWave) * 0.5;
+          float lum = (ring1 + ring2) * 1.15;
+          if (lum < 0.01) discard;
+          vec3 col = 1.0 - exp(-mix(vec3(0.76,0.88,1.0), vec3(1.0,0.84,0.42), 0.78) * lum * 1.35);
+          gl_FragColor = vec4(col, clamp(lum * 0.78, 0.0, 0.78));
+        }
+      `
+    });
+    const slamWaveGeo = new THREE.PlaneGeometry(13.0, 13.0); slamWaveGeo.rotateX(-Math.PI / 2);
+
+    const knights = [];
+    loadBakedMesh('./assets/hogwarts_knight.gz').then((geo) => {
+      KNIGHT_LAYOUT.forEach((cfg) => {
+        const m = new THREE.Mesh(geo, knightMat);
+        m.position.set(cfg.x, 0, cfg.z);
+        m.rotation.y = cfg.yaw;
+        m.scale.setScalar(KNIGHT_HEIGHT); // 5.1m TOWERING HOGWARTS GIANT KNIGHT!
+        scene.add(m);
+
+        const sw = new THREE.Mesh(slamWaveGeo, slamWaveMat);
+        sw.position.set(cfg.x + Math.sin(cfg.yaw) * cfg.marchDist, 0.06, cfg.z + Math.cos(cfg.yaw) * cfg.marchDist);
+        scene.add(sw);
+        knights.push({ cfg, mesh: m });
+      });
+      statusEl.textContent = '⚔ Piertotum Locomotor + Protego Maxima · 6 尊 5 米高哥特板甲巨型骑士列阵守护大礼堂！';
+    });
+
+    // 4. Six Converging Beams -> Giant R=72m Dome Apex
+    const apexWorld = new THREE.Vector3(DOME_CENTER.x, DOME_R, DOME_CENTER.z);
+    const beamMeshes = [];
+    const beamMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uHead: { value: 0 }, uFade: { value: 0 } },
+      vertexShader: `
+        varying vec2 vUv; varying vec3 vNorm, vView; uniform float uTime;
+        void main() {
+          vUv = uv; vec3 p = position; float env = sin(uv.y * 3.14159);
+          p.x += sin(uv.y * 12.0 - uTime * 9.0) * 0.14 * env;
+          p.z += cos(uv.y * 12.0 - uTime * 9.0) * 0.14 * env;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vNorm = normalize(normalMatrix * normalize(vec3(position.x, 0.0, position.z)));
+          vView = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv; varying vec3 vNorm, vView; uniform float uTime, uHead, uFade;
+        void main() {
+          float tip = smoothstep(uHead + 0.03, uHead - 0.14, vUv.y);
+          float base = smoothstep(0.0, 0.06, vUv.y);
+          float core = pow(abs(dot(normalize(vNorm), normalize(vView))), 1.3);
+          float helix = pow(0.5 + 0.5 * sin(vUv.x * 12.566 + vUv.y * 26.0 - uTime * 11.0), 3.0);
+          float lum = (0.38 + 0.55 * helix + exp(-pow((vUv.y - uHead)*14.0, 2.0))*1.15) * core * tip * base * uFade;
+          vec3 col = 1.0 - exp(-mix(vec3(0.70,0.86,1.0), vec3(1.0,0.88,0.56), 0.42 + 0.4*helix) * lum * 1.35);
+          float alpha = clamp(lum * 0.72, 0.0, 0.72);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `
+    });
+    function buildBeam(p0, p1) {
+      const len = p0.distanceTo(p1), segs = 18, rings = 18, positions = [], uvs = [], indices = [];
+      for (let j = 0; j <= rings; j++) {
+        const v = j / rings, y = v * len, rad = 0.14 + 0.36 * Math.pow(v, 1.6) + 0.09 * Math.sin(v * Math.PI);
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs, a = u * Math.PI * 2;
+          positions.push(Math.cos(a) * rad, y, Math.sin(a) * rad); uvs.push(u, v);
+        }
+      }
+      for (let j = 0; j < rings; j++) for (let i = 0; i < segs; i++) {
+        const a = j * (segs + 1) + i; indices.push(a, a + segs + 1, a + 1, a + 1, a + segs + 1, a + segs + 2);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+      g.setIndex(indices);
+      const m = new THREE.Mesh(g, beamMat);
+      m.position.copy(p0);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
+      m.visible = false;
+      scene.add(m);
+      return m;
+    }
+    KNIGHT_LAYOUT.forEach((cfg) => {
+      const start = new THREE.Vector3(cfg.x + Math.sin(cfg.yaw) * cfg.marchDist, 3.8, cfg.z + Math.cos(cfg.yaw) * cfg.marchDist);
+      beamMeshes.push(buildBeam(start, apexWorld));
+    });
+
+    // 5. Ground Rune Ring + Giant Castle-Enclosing Shield Dome (R = 72m)
+    const groundRune = (() => {
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
+      const ctx = c.getContext('2d'); const cx = 512, cy = 512;
+      const dr = (r, lw, a, d = []) => { ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${a})`; ctx.lineWidth = lw; ctx.setLineDash(d); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); };
+      dr(472, 2.2, 0.85); dr(462, 1.1, 0.55); dr(412, 2.0, 0.80); dr(402, 1.0, 0.45, [6, 10]); dr(256, 1.6, 0.60);
+      const txt = ('✦  PIERTOTUM LOCOMOTOR  ·  PROTEGO MAXIMA  ·  FIANTO DURI  ·  REPELLO INIMICUM  ').repeat(2);
+      ctx.font = 'bold 20px "Georgia", serif'; ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let i = 0; i < txt.length; i++) {
+        const a = (i / txt.length) * Math.PI * 2 - Math.PI / 2;
+        ctx.save(); ctx.translate(cx + Math.cos(a) * 437, cy + Math.sin(a) * 437); ctx.rotate(a + Math.PI / 2); ctx.fillText(txt[i], 0, 0); ctx.restore();
+      }
+      const g = new THREE.PlaneGeometry(39, 39); g.rotateX(-Math.PI / 2);
+      const mat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { uTex: { value: new THREE.CanvasTexture(c) }, uTime: { value: 0 }, uPower: { value: 0 }, uWaveR: { value: 0 } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec2 vUv; uniform sampler2D uTex; uniform float uTime, uPower, uWaveR;
+          void main(){
+            vec2 p=vUv-0.5; float r=length(p)*2.0, rot=uTime*0.025*uPower;
+            float ink=texture2D(uTex, vec2(p.x*cos(rot)-p.y*sin(rot), p.x*sin(rot)+p.y*cos(rot))+0.5).a;
+            float wave=exp(-pow((r-uWaveR)*8.5,2.0))*smoothstep(0.0,0.15,uWaveR)*(1.0-smoothstep(0.85,1.15,uWaveR));
+            float lum=ink*(0.08+uPower*0.65*(0.75+0.25*sin(uTime*1.6-r*4.5)))+wave*(0.35+ink*0.7);
+            vec3 col=1.0-exp(-mix(vec3(0.62,0.84,1.0),vec3(1.0,0.84,0.48),0.58+0.35*wave)*lum*1.32);
+            float a=clamp(lum*0.74,0.0,0.74); if(a<0.005)discard; gl_FragColor=vec4(col,a);
+          }
+        `
+      });
+      const m = new THREE.Mesh(g, mat); m.position.y = 0.04; scene.add(m);
+      return { mat };
+    })();
+
+    const MAX_IMPACTS = 8;
+    const impactDirs = Array.from({ length: MAX_IMPACTS }, () => new THREE.Vector3(0, 1, 0));
+    const impactTimes = new Float32Array(MAX_IMPACTS).fill(-99);
+    const impactStrengths = new Float32Array(MAX_IMPACTS).fill(0);
+    let impactCursor = 0;
+    function pushDomeImpact(unitDir, strength, nowSec) {
+      impactDirs[impactCursor].copy(unitDir).normalize();
+      impactTimes[impactCursor] = nowSec; impactStrengths[impactCursor] = strength;
+      impactCursor = (impactCursor + 1) % MAX_IMPACTS;
+    }
+
+    const shieldDome = (() => {
+      const segU = 96, segV = 44, positions = [], normals = [], uvs = [], indices = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV, elev = v * Math.PI * 0.5, y = Math.sin(elev) * DOME_R, r = Math.cos(elev) * DOME_R;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU, az = u * Math.PI * 2, x = Math.cos(az) * r, z = Math.sin(az) * r;
+          positions.push(x, y, z); normals.push(x / DOME_R, y / DOME_R, z / DOME_R); uvs.push(u, v);
+        }
+      }
+      for (let j = 0; j < segV; j++) for (let i = 0; i < segU; i++) {
+        const a = j * (segU + 1) + i; indices.push(a, a + 1, a + segU + 1, a + 1, a + segU + 2, a + segU + 1);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+      geo.setIndex(indices);
+      const mat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 }, uCascade: { value: 0 }, uSustain: { value: 0 }, uVeilScale: { value: 1.0 },
+          uImpactDirs: { value: impactDirs }, uImpactTimes: { value: impactTimes }, uImpactStrengths: { value: impactStrengths },
+        },
+        vertexShader: `varying vec3 vUnitDir,vViewNorm,vViewDir; void main(){ vUnitDir=normalize(position); vec4 mv=modelViewMatrix*vec4(position,1.0); vViewNorm=normalize(normalMatrix*normal); vViewDir=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
+        fragmentShader: `
+          precision highp float;
+          varying vec3 vUnitDir,vViewNorm,vViewDir;
+          uniform float uTime,uCascade,uSustain,uVeilScale;
+          uniform vec3 uImpactDirs[8]; uniform float uImpactTimes[8]; uniform float uImpactStrengths[8];
+          float hash3(vec3 p){p=fract(p*0.3183099+vec3(0.1,0.2,0.3));p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+          float noise3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+          float fbm3(vec3 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*noise3(p);p=p*2.04+vec3(1.7,-1.2,0.9);a*=0.5;}return v;}
+          void main(){
+            if(uCascade<=0.001 && uSustain<=0.001) discard;
+            vec3 d=normalize(vUnitDir); float h=clamp(d.y,0.0,1.0);
+            float frontElev=1.06-uCascade*1.24+(fbm3(d*5.2+vec3(0,uTime*0.25,0))-0.5)*0.14;
+            float covered=smoothstep(frontElev-0.04,frontElev+0.16,h);
+            float frontBand=exp(-pow((h-frontElev)*14.0,2.0))*smoothstep(0.02,0.12,uCascade)*(1.0-smoothstep(0.95,1.28,uCascade));
+            float ndv=abs(dot(normalize(vViewNorm),normalize(vViewDir)));
+            float fresnel=pow(1.0-ndv,2.65), softEdge=pow(1.0-ndv,1.4);
+            vec3 q=d*4.8+vec3(0,-uTime*0.11,0); float w1=fbm3(q), w2=fbm3(q*2.05+vec3(w1*1.9,uTime*0.09,-w1*1.5)), w3=fbm3(d*10.0+vec3(w2*1.3,-uTime*0.16,w1*1.1));
+            float silk=pow(clamp(1.0-abs(w2*2.0-1.0),0.0,1.0),3.2)*0.78+pow(clamp(1.0-abs(w3*2.0-1.0),0.0,1.0),4.0)*0.52;
+            float az=atan(d.z,d.x);
+            float meridian=pow(0.5+0.5*sin(az*16.0+w1*3.6+h*2.6-uTime*0.30),3.2);
+            float latBands=(exp(-pow((h-0.35+(w1-0.5)*0.04)*34.0,2.0))*0.65+exp(-pow((h-0.62+(w2-0.5)*0.04)*32.0,2.0))*0.82+exp(-pow((h-0.84+(w1-0.5)*0.03)*36.0,2.0))*0.75)*(0.55+0.45*silk);
+            float bc=fract(uTime*0.13), breathWave=exp(-pow((h-(1.08-bc*1.25+(w1-0.5)*0.08))*11.0,2.0))*smoothstep(0.0,0.12,bc)*(1.0-smoothstep(0.80,1.0,bc));
+            float crownRing=exp(-pow((h-0.945)*65.0,2.0))*(0.55+0.45*sin(az*12.0+uTime*0.5));
+            float groundFade=smoothstep(0.0,0.07,h), groundRim=exp(-pow((h-0.038)*24.0,2.0))*(0.6+0.6*silk);
+            float rippleLum=0.0, rippleWarm=0.0;
+            for(int i=0;i<8;i++){
+              float dt=uTime-uImpactTimes[i], str=uImpactStrengths[i];
+              if(dt>0.0&&dt<2.8&&str>0.01){
+                float ang=acos(clamp(dot(d,uImpactDirs[i]),-1.0,1.0));
+                float life=1.0-smoothstep(0.0,mix(1.5,2.7,clamp(str,0.0,1.0)),dt);
+                float rad=dt*mix(0.14,0.42,clamp(str,0.0,1.0)), bw=mix(36.0,16.0,clamp(str,0.0,1.0));
+                float wM=exp(-pow((ang-rad)*bw,2.0)), wH=exp(-pow((ang-rad*0.68)*bw*1.35,2.0))*0.55;
+                float cF=exp(-ang*ang*mix(160.0,42.0,clamp(str,0.0,1.0)))*exp(-dt*3.0);
+                float cr=0.65+0.95*pow(1.0-abs(noise3(d*24.0+uTime*0.6)*2.0-1.0),2.2);
+                rippleLum+=((wM+wH)*cr+cF*1.5)*life*str; rippleWarm+=(wM*0.65+cF)*life*str*step(0.42,str);
+              }
+            }
+            float baseVeil=(fresnel*0.56+softEdge*silk*0.36+silk*0.30+meridian*(0.18+0.16*softEdge)+latBands*0.28+breathWave*(0.34+0.42*silk)+crownRing*0.45+smoothstep(0.82,0.995,h)*0.28+groundRim*0.42)*uSustain*uVeilScale;
+            float total=(baseVeil+frontBand*(0.8+0.85*silk)*1.15+rippleLum*1.35)*covered*groundFade;
+            vec3 col=mix(vec3(0.40,0.72,1.0),vec3(0.78,0.92,1.0),clamp((0.5+0.5*sin(ndv*5.8+w1*4.2+h*3.0))*0.6+fresnel*0.35,0.0,1.0));
+            col=mix(col,vec3(1.0,0.86,0.54),clamp(frontBand*0.62+crownRing*0.7+latBands*0.35+breathWave*0.45+rippleWarm*0.72,0.0,0.86));
+            vec3 outRgb=(1.0-exp(-col*total*1.2))*0.82; float alpha=clamp(1.0-exp(-total*1.02),0.0,0.72);
+            if(alpha<0.003)discard; gl_FragColor=vec4(outRgb,alpha);
+          }
+        `
+      });
+      const mesh = new THREE.Mesh(geo, mat); mesh.position.copy(DOME_CENTER); scene.add(mesh);
+      return { mesh, mat };
+    })();
+
+    // 6. Four Gothic Braziers + Sparks
+    function buildLathe(profile, segs = 16) {
+      const positions=[], uvs=[], indices=[];
+      for (let j=0;j<profile.length;j++){
+        const [r,y]=profile[j];
+        for(let i=0;i<=segs;i++){ const u=i/segs,a=u*Math.PI*2; positions.push(Math.cos(a)*r,y,Math.sin(a)*r); uvs.push(u,j/(profile.length-1)); }
+      }
+      for(let j=0;j<profile.length-1;j++) for(let i=0;i<segs;i++){ const a=j*(segs+1)+i; indices.push(a,a+segs+1,a+1,a+1,a+segs+1,a+segs+2); }
+      const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(positions),3)); g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(uvs),2)); g.setIndex(indices); g.computeVertexNormals(); return g;
+    }
+    const braziers = (() => {
+      const pedGeo = buildLathe([[0.62,0],[0.62,0.22],[0.46,0.34],[0.32,0.42],[0.26,1.38],[0.34,1.48],[0.56,1.62],[0.64,1.88],[0.54,1.94],[0.42,1.72],[0.02,1.68]]);
+      const pedMat = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide, uniforms: { uLit: { value: 0 }, uTime: { value: 0 } },
+        vertexShader: `varying vec3 vN; varying float vY; void main(){ vN=normalize(mat3(modelMatrix)*normal); vY=position.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `varying vec3 vN; varying float vY; uniform float uLit,uTime; void main(){ float m=max(dot(vN,normalize(vec3(-0.38,0.46,-0.80))),0.0)*0.5+0.5; vec3 s=mix(vec3(0.09,0.11,0.15),vec3(0.16,0.18,0.22),smoothstep(0.0,1.4,vY))*m; s+=vec3(0.95,0.48,0.12)*smoothstep(1.25,1.92,vY)*uLit*0.8*(0.88+0.12*sin(uTime*9.5)); gl_FragColor=vec4(s,1.0); }`
+      });
+      const flameGeo = new THREE.PlaneGeometry(1.18, 1.65);
+      const flameMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 }, uLit: { value: 0 } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec2 vUv; uniform float uTime,uLit;
+          float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+          float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+          void main(){
+            if(uLit<0.01)discard;
+            float sway=(noise(vec2(vUv.y*3.5-uTime*3.8,uTime*0.8))-0.5)*0.24*vUv.y;
+            float x=(vUv.x-0.5+sway)*2.0, y=vUv.y;
+            float n=noise(vec2(x*2.6,y*4.5-uTime*5.2))*0.55+noise(vec2(x*5.5,y*9.0-uTime*8.4))*0.30;
+            float f=smoothstep(0.05,0.55,1.0-(x*x*(1.35+y*2.4)+pow(y,1.35))+(n-0.42)*0.58)*smoothstep(0.0,0.14,y)*uLit;
+            if(f<0.01)discard;
+            gl_FragColor=vec4(1.0-exp(-mix(vec3(0.95,0.30,0.04),vec3(1.0,0.74,0.24),clamp(f*1.15,0.0,1.0))*f*1.15), clamp(f*0.78,0.0,0.78));
+          }
+        `
+      });
+      [[13.5,13.5],[-13.5,13.5],[13.5,-13.5],[-13.5,-13.5]].forEach(([x, z], idx) => {
+        const p = new THREE.Mesh(pedGeo, pedMat); p.position.set(x, 0, z); scene.add(p);
+        for (let k = 0; k < 3; k++) { const fm = new THREE.Mesh(flameGeo, flameMat); fm.position.set(x, 2.48, z); fm.rotation.y = (k*Math.PI)/3 + idx*0.4; scene.add(fm); }
+      });
+      return { update(lit, t) { pedMat.uniforms.uLit.value = lit; pedMat.uniforms.uTime.value = t; flameMat.uniforms.uLit.value = lit; flameMat.uniforms.uTime.value = t; } };
+    })();
+
+    const sparkCount = 260, spPos = new Float32Array(sparkCount*3), spVel = new Float32Array(sparkCount*3);
+    const spLife = new Float32Array(sparkCount).fill(1.0), spGold = new Float32Array(sparkCount);
+    let spCursor = 0;
+    function spawnSparkBurst(origin, normalDir, count, speed, goldBias) {
+      const n = normalDir.clone().normalize();
+      for (let i = 0; i < count; i++) {
+        const k = spCursor; spCursor = (spCursor + 1) % sparkCount;
+        spPos[k*3] = origin.x; spPos[k*3+1] = origin.y; spPos[k*3+2] = origin.z;
+        const v = new THREE.Vector3(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).normalize().multiplyScalar(speed*(0.4+Math.random()*0.9));
+        v.addScaledVector(n, speed * 0.28);
+        spVel[k*3] = v.x; spVel[k*3+1] = v.y; spVel[k*3+2] = v.z;
+        spLife[k] = 0.01; spGold[k] = Math.random() < goldBias ? 1.0 : 0.0;
+      }
+    }
+    const spGeo = new THREE.BufferGeometry();
+    const spPosAttr = new THREE.BufferAttribute(spPos, 3), spLifeAttr = new THREE.BufferAttribute(spLife, 1), spGoldAttr = new THREE.BufferAttribute(spGold, 1);
+    spGeo.setAttribute('position', spPosAttr); spGeo.setAttribute('aLife', spLifeAttr); spGeo.setAttribute('aGold', spGoldAttr);
+    scene.add(new THREE.Points(spGeo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute float aLife,aGold; varying float vA,vGold; void main(){ vA=(1.0-aLife)*smoothstep(0.0,0.08,aLife); vGold=aGold; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(52.0/max(-mv.z,2.0),1.8,6.5)*(0.5+0.5*vA); }`,
+      fragmentShader: `varying float vA,vGold; void main(){ if(vA<0.01)discard; float a=smoothstep(0.5,0.04,length(gl_PointCoord-0.5))*vA; gl_FragColor=vec4(1.0-exp(-mix(vec3(0.72,0.88,1.0),vec3(1.0,0.88,0.58),vGold)*a*1.3), a*0.85); }`
+    })));
+
+    // 7. State Machine & Camera Presets
+    const state = {
+      mode: 'casting', castStart: 0.25, awake: 0, march: 0, slam: 0,
+      cascade: 0, sustain: 0, brazierLit: 0,
+      lastSnowRipple: 0, snowRipplesEnabled: true, slamBurstDone: false, apexBurstDone: false,
+    };
+    const statusEl = document.getElementById('status');
+
+    function startCast(nowSec) {
+      state.mode = 'casting'; state.castStart = nowSec; state.cascade = 0;
+      state.slamBurstDone = false; state.apexBurstDone = false;
+      document.getElementById('btnCast').classList.add('active');
+      document.getElementById('btnDormant').classList.remove('active');
+      statusEl.textContent = '⚔ Piertotum Locomotor · 6 尊 5 米哥特巨型骑士苏醒，齐步重踏列阵守护大礼堂！';
+    }
+    function setDormant() {
+      state.mode = 'dormant';
+      document.getElementById('btnCast').classList.remove('active');
+      document.getElementById('btnDormant').classList.add('active');
+      statusEl.textContent = '☾ 静谧态 · 6 尊 5 米哥特骑士静立大礼堂门前，按 [P/O] 唤醒列阵并展开史诗穹顶';
+    }
+
+    const camPresets = {
+      inside:  { pos: new THREE.Vector3(0, 3.2, 23.4),      target: new THREE.Vector3(0, 7.2, -18) },
+      knight:  { pos: new THREE.Vector3(-4.0, 4.8, -10.5),  target: new THREE.Vector3(-9.2, 4.0, -21.3) },
+      outside: { pos: new THREE.Vector3(78, 56, 86),        target: new THREE.Vector3(6, 18, -26) },
+      zenith:  { pos: new THREE.Vector3(0, 2.8, 12.0),      target: new THREE.Vector3(4, 42, -22) },
+    };
+    let camLerp = null;
+    function setCam(name, btnId) {
+      const p = camPresets[name];
+      camLerp = { fromPos: camera.position.clone(), toPos: p.pos.clone(), fromTgt: controls.target.clone(), toTgt: p.target.clone(), t: 0 };
+      ['btnCamInside', 'btnCamKnight', 'btnCamOutside', 'btnCamZenith'].forEach(id => {
+        document.getElementById(id).classList.toggle('active', id === btnId);
+      });
+    }
+
+    document.getElementById('btnCast').onclick = () => startCast(clockSec);
+    document.getElementById('btnDormant').onclick = () => setDormant();
+    document.getElementById('btnImpact').onclick = () => {
+      if (state.mode === 'dormant') { startCast(clockSec); return; }
+      const az = -Math.PI * 0.5 + (Math.random() - 0.5) * 0.8, el = 0.42 + Math.random() * 0.35;
+      const dir = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+      pushDomeImpact(dir, 1.0, clockSec);
+      spawnSparkBurst(DOME_CENTER.clone().addScaledVector(dir, DOME_R), dir, 48, 12.0, 0.6);
+      statusEl.textContent = '⚡ 咒语击中大礼堂守护穹顶 · 银金涟漪高空扩散！';
+    };
+    document.getElementById('btnCamInside').onclick = () => setCam('inside', 'btnCamInside');
+    document.getElementById('btnCamKnight').onclick = () => setCam('knight', 'btnCamKnight');
+    document.getElementById('btnCamOutside').onclick = () => setCam('outside', 'btnCamOutside');
+    document.getElementById('btnCamZenith').onclick = () => setCam('zenith', 'btnCamZenith');
+    document.getElementById('veilSlider').oninput = (e) => { shieldDome.mat.uniforms.uVeilScale.value = parseFloat(e.target.value); };
+    document.getElementById('snowRippleChk').onchange = (e) => { state.snowRipplesEnabled = e.target.checked; };
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyP' || e.code === 'KeyO') startCast(clockSec);
+      if (e.code === 'Space') { e.preventDefault(); document.getElementById('btnImpact').click(); }
+    });
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 8. Animation Loop
+    let last = performance.now(), clockSec = 0;
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (document.hidden) { last = now; return; }
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      clockSec += dt;
+
+      if (camLerp) {
+        camLerp.t = Math.min(1, camLerp.t + dt * 1.45);
+        const s = camLerp.t * camLerp.t * (3 - 2 * camLerp.t);
+        camera.position.lerpVectors(camLerp.fromPos, camLerp.toPos, s);
+        controls.target.lerpVectors(camLerp.fromTgt, camLerp.toTgt, s);
+        if (camLerp.t >= 1) camLerp = null;
+      }
+      controls.update();
+
+      scene.userData.skyMat.uniforms.uTime.value = clockSec;
+      scene.userData.starMat.uniforms.uTime.value = clockSec;
+
+      let marchAmp = 0;
+      if (state.mode === 'casting') {
+        const t = Math.max(0, clockSec - state.castStart);
+        state.awake = Math.min(1.0, t / 0.85);
+        knightMat.uniforms.uSweep.value = Math.min(1.3, t * 1.2);
+
+        // Heavy stepped 2-pace stone giant stride (stops briefly on each footplant — ZERO ice-skating!)
+        const mRaw = Math.min(1.0, Math.max(0, (t - 0.65) / 1.85));
+        const steps = 2.0;
+        const sf = Math.floor(mRaw * steps);
+        const fr = (mRaw * steps) - sf;
+        const frSmooth = fr < 0.15 ? 0 : (fr > 0.85 ? 1 : (fr - 0.15) / 0.70);
+        const frEased = frSmooth * frSmooth * (3 - 2 * frSmooth);
+        state.march = Math.min(1.0, (sf + frEased) / steps);
+        marchAmp = (t > 0.65 && t < 2.52) ? Math.sin(frEased * Math.PI) : 0;
+
+        const sRaw = Math.min(1.0, Math.max(0, (t - 2.40) / 0.45));
+        state.slam = sRaw * sRaw * (3 - 2 * sRaw);
+
+        if (t >= 2.82 && !state.slamBurstDone) {
+          state.slamBurstDone = true;
+          statusEl.textContent = '✦ 6 尊巨型骑士落定震地！金色石纹激荡，六道光束直冲大礼堂天顶展开穹顶！';
+          knights.forEach((k) => {
+            const p = new THREE.Vector3(k.cfg.x + Math.sin(k.cfg.yaw) * k.cfg.marchDist, 0.3, k.cfg.z + Math.cos(k.cfg.yaw) * k.cfg.marchDist);
+            spawnSparkBurst(p, new THREE.Vector3(0, 1, 0), 26, 7.5, 0.85);
+          });
+        }
+        slamWaveMat.uniforms.uWave.value = t < 2.82 ? 0 : Math.min(1.0, (t - 2.82) / 1.25);
+        groundRune.mat.uniforms.uWaveR.value = t < 2.82 ? 0 : Math.min(1.25, (t - 2.82) * 0.95);
+        state.brazierLit = Math.min(1.0, Math.max(0, (t - 2.82) / 0.75));
+
+        const beamHead = Math.min(1.0, Math.max(0, (t - 2.85) / 0.75));
+        const beamFade = t < 2.85 ? 0 : (t < 3.75 ? 1.0 : Math.max(0, 1.0 - (t - 3.75) / 0.95));
+        beamMat.uniforms.uTime.value = clockSec; beamMat.uniforms.uHead.value = beamHead; beamMat.uniforms.uFade.value = beamFade;
+        beamMeshes.forEach(m => { m.visible = beamFade > 0.01; });
+
+        if (t >= 3.58 && !state.apexBurstDone) {
+          state.apexBurstDone = true;
+          pushDomeImpact(new THREE.Vector3(0, 1, 0), 1.0, clockSec);
+          spawnSparkBurst(apexWorld, new THREE.Vector3(0, 1, 0), 65, 16.0, 0.65);
+        }
+        state.cascade = Math.min(1.35, Math.max(0, (t - 3.58) / 1.85));
+        state.sustain = Math.min(1.0, Math.max(state.sustain, (t - 3.65) / 1.8));
+
+        if (t >= 5.75) {
+          state.mode = 'active';
+          beamMeshes.forEach(m => { m.visible = false; });
+          statusEl.textContent = '✦ 6 尊 5 米巨型骑士列阵护卫大礼堂 · 史诗月光穹顶已成 — 可切「巨型骑士特写」或「全景」赏析！';
+        }
+      } else if (state.mode === 'active') {
+        state.awake = 1; state.march = 1; state.slam = 1; state.cascade = 1.35;
+        state.sustain = Math.min(1.0, state.sustain + dt * 1.2);
+        state.brazierLit = Math.min(1.0, state.brazierLit + dt * 1.2);
+        slamWaveMat.uniforms.uWave.value = 0;
+        beamMeshes.forEach(m => { m.visible = false; });
+        if (state.snowRipplesEnabled && (clockSec - state.lastSnowRipple) > 0.55) {
+          state.lastSnowRipple = clockSec;
+          const az = Math.random() * Math.PI * 2, el = 0.35 + Math.random() * 0.95;
+          const dir = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+          pushDomeImpact(dir, 0.44 + Math.random() * 0.14, clockSec);
+          spawnSparkBurst(DOME_CENTER.clone().addScaledVector(dir, DOME_R), dir, 5, 3.8, 0.3);
+        }
+      } else {
+        state.awake = Math.max(0, state.awake - dt * 1.1);
+        state.march = Math.max(0, state.march - dt * 1.1);
+        state.slam = Math.max(0, state.slam - dt * 1.3);
+        state.sustain = Math.max(0, state.sustain - dt * 1.0);
+        state.cascade = Math.max(0, state.cascade - dt * 1.2);
+        state.brazierLit = Math.max(0, state.brazierLit - dt * 1.1);
+        slamWaveMat.uniforms.uWave.value = 0; groundRune.mat.uniforms.uWaveR.value = 0;
+        beamMeshes.forEach(m => { m.visible = false; });
+      }
+
+      knights.forEach((k) => {
+        const d = k.cfg.marchDist * state.march;
+        k.mesh.position.set(k.cfg.x + Math.sin(k.cfg.yaw) * d, 0, k.cfg.z + Math.cos(k.cfg.yaw) * d);
+      });
+
+      knightMat.uniforms.uTime.value = clockSec;
+      knightMat.uniforms.uAwake.value = state.awake;
+      knightMat.uniforms.uMarchPhase.value = state.march * Math.PI * 2.0;
+      knightMat.uniforms.uMarchAmp.value = marchAmp;
+      knightMat.uniforms.uSlam.value = state.slam;
+
+      groundRune.mat.uniforms.uTime.value = clockSec; groundRune.mat.uniforms.uPower.value = state.sustain;
+      stage.floorMat.uniforms.uTime.value = clockSec; stage.floorMat.uniforms.uShieldPower.value = state.sustain; stage.floorMat.uniforms.uBrazierLit.value = state.brazierLit;
+      shieldDome.mat.uniforms.uTime.value = clockSec; shieldDome.mat.uniforms.uCascade.value = state.cascade; shieldDome.mat.uniforms.uSustain.value = state.sustain;
+      braziers.update(state.brazierLit, clockSec);
+
+      let anySp = false;
+      for (let i = 0; i < sparkCount; i++) {
+        if (spLife[i] < 1.0) {
+          anySp = true; spLife[i] = Math.min(1.0, spLife[i] + dt * 0.9);
+          spPos[i*3] += spVel[i*3]*dt; spPos[i*3+1] += spVel[i*3+1]*dt; spPos[i*3+2] += spVel[i*3+2]*dt;
+          spVel[i*3] *= 0.96; spVel[i*3+1] = spVel[i*3+1]*0.96 - 2.2*dt; spVel[i*3+2] *= 0.96;
+        }
+      }
+      if (anySp) { spPosAttr.needsUpdate = true; spLifeAttr.needsUpdate = true; spGoldAttr.needsUpdate = true; }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
