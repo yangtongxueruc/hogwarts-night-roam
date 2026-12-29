@@ -64,3 +64,21 @@
 - **非出生点重资源强制按需懒加载**：猫头鹰棚、草药温室、变形庭院、大阶梯、庆典烟花的所有 `.gz` / 贴图 / 透明 PNG 均须延迟到对应场景 `visible` 首次为真或施法时再请求，确保黑湖首屏 **0 额外彩蛋网络开销**。
 - **静止态禁止每帧上传 GPU Buffer + Demo 后台休眠**：水花、土块、拖尾粒子在非激活态跳过 `needsUpdate = true`；所有独立 Demo 页动画循环入口必须加 `if (document.hidden) { last = now; return; }`，避免切后台持续占用 GPU 导致页面卡顿。
 - **严控资产体积与 Git 历史洁净**：单贴图优先压缩至 `512×512`（≤ 100 KB）或合并 2×2 图集（≤ 200 KB），单 `.gz` 模型控制在 100~450 KB；提交前必须清理所有开发期原始 `.glb` 和候选图临时文件，防止污染 Git 仓库体积。
+
+## 12. 精简版 Three.js 边界、人物比例与后续新增彩蛋铁律（钟楼 + 魔法史讲堂复盘）
+- **严守 `game.js` 精简版 `THREE` 导出白名单（防运行时渲染崩溃）**：
+  - `game.js` 传入 `HogwartsEasterEggs.init` 的 `THREE` 仅包含最小子集：`Scene / PerspectiveCamera / Mesh / InstancedMesh / Points / BufferGeometry / Float32BufferAttribute / BufferAttribute / CanvasTexture / ShaderMaterial / CylinderGeometry / PlaneGeometry / SphereGeometry / Object3D / Vector3 / Vector2 / Vector4 / Color / Matrix4 / DoubleSide / BackSide / FrontSide / AdditiveBlending / NormalBlending`。
+  - **严禁**在主游戏 `easter-eggs.js` 中调用 `MeshBasicMaterial / MeshStandardMaterial / BoxGeometry / ConeGeometry / CircleGeometry / TubeGeometry / CatmullRomCurve3`，也**严禁**写 `tex.colorSpace = THREE.SRGBColorSpace`（未导出为 `undefined`，会在 `game.js:87` 触发 `Cannot read properties of undefined (reading 'primaries')` 导致 3D 渲染卡死）。
+  - 主场景中**没有任何 `THREE.Light`**，所有 3D 道具必须使用带暖烛光方向明暗的自发光 `ShaderMaterial`，否则会变成纯黑块。
+- **幽灵全身比例与防发糊 / 防硬边残影**：
+  - 课堂/室内幽灵角色优先采用**完整全身长袍立绘**（半身浮空近看容易吓人）；导出前保留足够分辨率（如 `768×1248`）并做轻度 `UnsharpMask` 锐化，Shader 中直接保留原图动态范围（禁止用宽范围 `smoothstep` 把长袍中灰褶皱压成糊块），也禁止用放大一圈的同轮廓 `Echo` 制造灰边纸片框（改用柔和径向雾晕 + 下摆薄雾淡出）。
+  - 城堡室内建筑约为真实世界的 **`1.15~1.20×` 比例**（如魔法史讲堂石面课桌距过道地毯 `1.05m`）；站立人物高度必须按实测桌面/拱门比例换算（约 `2.35m` 使腰手自然齐平桌面），并注意半空卷轴/光幕的 `Z` 前后纵深，避免被拱门石框裁切。
+- **3D 翻开书本铰接与 UV 防镜像**：
+  - 翻开书本的左右封面、厚书页块与弧面书页必须统一绕**书脊轴心 `x = 0`** 铰接（不可绕各自几何中心旋转，否则中缝裂开）；左页顶点映射 `x = (u - 1) * w` 确保左右两页文字均保持从左到右不镜像。
+- **原著咒语体系与室内/室外提示隔离**：
+  - 现役 9 键无冲突体系：`L` 荧光、`K` 现形、`P` 守护、`V` 悬浮、`T` 减震止速、`U` 清水如泉、`J` 飞来咒、`O` 移动咒、`B` 庆典烟花（所有手势轨迹须严格对照官方 *Wizards Unite / Hogwarts Mystery / Wonderbook* 图解）。
+  - 户外大范围彩蛋（如魁地奇金色飞贼）的提示判定半径须克制（`≤ 170m`），防止穿透石墙在邻近室内教室误弹无关 `#spellHint`。
+- **长对话省 Token & 模块化工程建议**：
+  - 每新增 1~2 个彩蛋并推送 GitHub 后，建议用 `/compact` 或开启新对话（首轮仅读本文件即可无缝续做）。
+  - 后续新增彩蛋优先拆为独立小文件（如 `eggs/<scene>.js`，每个 300~500 行），仅在 `easter-eggs.js` 中做轻量注册，避免反复读写 11,000+ 行单文件。
+

@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>霍格沃茨 · 魔法史讲堂 Demo（宾斯教授 · 自动羽毛笔 · K 现形咒）</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0c0e14; color: #f0ebdf; font-family: "Georgia", "Noto Serif SC", serif; }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    #panel {
+      position: fixed; top: 16px; left: 16px; z-index: 10; width: 340px;
+      background: rgba(11, 16, 26, 0.86); border: 1px solid rgba(237, 206, 145, 0.36);
+      border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.55);
+    }
+    #panel h1 { font-size: 16px; color: #edce91; margin-bottom: 5px; letter-spacing: 0.6px; }
+    #panel .sub { font-size: 12px; color: #cfc5b0; line-height: 1.5; margin-bottom: 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+    button {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(20, 31, 48, 0.92); color: #f0ebdf;
+      border: 1px solid rgba(237, 206, 145, 0.42); border-radius: 8px;
+      padding: 7px 11px; font-size: 12px; cursor: pointer; transition: all 0.18s;
+    }
+    button:hover { background: rgba(237, 206, 145, 0.18); border-color: #f3d796; }
+    button.primary { background: rgba(237, 206, 145, 0.22); border-color: #f3d796; color: #ffefc8; }
+    button.active { background: rgba(130, 190, 255, 0.22); border-color: #a6d4ff; }
+    kbd {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 19px; height: 19px; border-radius: 4px; font-size: 11px;
+      background: rgba(6, 12, 22, 0.88); border: 1px solid rgba(237, 206, 145, 0.7);
+      color: #edce91; font-family: monospace;
+    }
+    #toast {
+      position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+      max-width: min(760px, 90vw);
+      background: rgba(10, 18, 30, 0.90); border: 1px solid rgba(237, 206, 145, 0.45);
+      border-radius: 999px; padding: 9px 20px; font-size: 13.5px; color: #f5e6c4;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.55); pointer-events: none;
+      transition: opacity 0.35s ease; text-align: center;
+    }
+    .tip { font-size: 11px; color: #9c9586; margin-top: 9px; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div id="panel">
+    <h1>魔法史讲堂 · 预览 Demo</h1>
+    <div class="sub">宾斯教授幽灵（3D 曲面浮雕 + 珍珠蓝白灵光）· 课桌自动速记羽毛笔 &amp; 墨水瓶 · <b>K</b> 现形咒展开魔法史年表卷轴</div>
+    <div class="row">
+      <button id="btnRevelio" class="primary"><kbd>K</kbd> 现形咒 · Revelio</button>
+      <button id="btnPhase"><kbd>P</kbd> 穿墙讲课演示</button>
+    </div>
+    <div class="row">
+      <button id="camFull" class="active"><kbd>1</kbd> 讲堂全景</button>
+      <button id="camBinns"><kbd>2</kbd> 宾斯教授</button>
+      <button id="camQuill"><kbd>3</kbd> 自动羽毛笔</button>
+    </div>
+    <div class="tip">左键拖动旋转视角 · 滚轮缩放 · 按 <b>K</b> 触发「现形咒」揭开霍格沃茨建校史与密室传说</div>
+  </div>
+
+  <div id="toast">✦ 宾斯教授正飘在过道前低头念稿：「……1612 年的妖精叛乱，总部设在霍格莫德的猪头酒吧……」</div>
+
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    // -------------------------------------------------------------------------
+    // 1. Scene, Renderer & Warm Candlelit Classroom Backdrop
+    // -------------------------------------------------------------------------
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f121a);
+    scene.fog = new THREE.FogExp2(0x0f121a, 0.048);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.05, 80);
+
+    // Simple smooth orbit controller
+    const camState = {
+      yaw: 0.06, pitch: 0.16, dist: 5.0,
+      tx: 0.0, ty: 1.42, tz: 0.0,
+      tYaw: 0.06, tPitch: 0.16, tDist: 5.0,
+      tTx: 0.0, tTy: 1.42, tTz: 0.0,
+    };
+    let dragging = false, lx = 0, ly = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener('pointerup', () => { dragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      camState.tYaw -= (e.clientX - lx) * 0.0055;
+      camState.tPitch = Math.max(-0.25, Math.min(1.05, camState.tPitch + (e.clientY - ly) * 0.0045));
+      lx = e.clientX; ly = e.clientY;
+    });
+    renderer.domElement.addEventListener('wheel', (e) => {
+      camState.tDist = Math.max(1.35, Math.min(9.0, camState.tDist + e.deltaY * 0.0035));
+    }, { passive: true });
+
+    // Classroom warm candlelight + cool moonlight fill
+    scene.add(new THREE.HemisphereLight(0x6e85b2, 0x2a1f16, 0.72));
+    const warmLamp = new THREE.PointLight(0xffb866, 3.6, 12, 1.5);
+    warmLamp.position.set(1.5, 2.5, 1.6);
+    scene.add(warmLamp);
+    const coolMoon = new THREE.DirectionalLight(0x88b4ff, 0.75);
+    coolMoon.position.set(-4, 5, 2);
+    scene.add(coolMoon);
+    const ghostLight = new THREE.PointLight(0x8cc8ff, 1.35, 6.5, 1.8);
+    scene.add(ghostLight);
+
+    // Mini classroom floor, crimson carpet, stone backdrop & two wooden desks matching Place 9
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x2c221b, roughness: 0.88 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    // Crimson & gold aisle carpet
+    const carpetCanvas = document.createElement('canvas');
+    carpetCanvas.width = 256; carpetCanvas.height = 512;
+    const cctx = carpetCanvas.getContext('2d');
+    cctx.fillStyle = '#4e1318'; cctx.fillRect(0, 0, 256, 512);
+    cctx.strokeStyle = '#c89b4b'; cctx.lineWidth = 8; cctx.strokeRect(14, 0, 228, 512);
+    cctx.strokeStyle = '#7e2226'; cctx.lineWidth = 3; cctx.strokeRect(28, 0, 200, 512);
+    cctx.fillStyle = 'rgba(214,170,86,0.34)';
+    for (let y = 32; y < 512; y += 64) {
+      cctx.beginPath(); cctx.moveTo(128, y - 18); cctx.lineTo(156, y); cctx.lineTo(128, y + 18); cctx.lineTo(100, y); cctx.closePath(); cctx.fill();
+    }
+    const carpetTex = new THREE.CanvasTexture(carpetCanvas);
+    carpetTex.wrapS = carpetTex.wrapT = THREE.RepeatWrapping;
+    carpetTex.repeat.set(1, 2.2);
+    const carpet = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 9.5), new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.92 }));
+    carpet.rotation.x = -Math.PI / 2; carpet.position.y = 0.005;
+    scene.add(carpet);
+
+    // Subtle stone rear wall for wall-phasing reference
+    const backWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 6),
+      new THREE.MeshStandardMaterial({ color: 0x26211c, roughness: 0.94 })
+    );
+    backWall.position.set(0, 3.0, -3.4);
+    scene.add(backWall);
+
+    // Two realistic long stone-topped wooden classroom desks flanking the aisle
+    function createClassroomDesk(x, z) {
+      const g = new THREE.Group();
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.8 });
+      const topMat  = new THREE.MeshStandardMaterial({ color: 0x8e8372, roughness: 0.72 });
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.08, 0.88), topMat);
+      top.position.y = 0.82; g.add(top);
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, 0.76), woodMat);
+      apron.position.y = 0.72; g.add(apron);
+      for (const lx of [-0.82, 0.82]) {
+        for (const lz of [-0.32, 0.32]) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.72, 10), woodMat);
+          leg.position.set(lx, 0.36, lz); g.add(leg);
+        }
+      }
+      g.position.set(x, 0, z);
+      scene.add(g);
+      return g;
+    }
+    createClassroomDesk(-1.95, 0.55);
+    createClassroomDesk( 1.95, 0.55);
+
+    // -------------------------------------------------------------------------
+    // 2. Professor Cuthbert Binns — 3D Curved Relief + Dual-Layer Pearlescent Ghost
+    //    + Floating Spectral Lecture Book + 64 Ectoplasm Mist Motes
+    // -------------------------------------------------------------------------
+    const uTime = { value: 0 };
+    const binnsUniforms = {
+      uMap: { value: null },
+      uHasMap: { value: 0.0 },
+      uTime,
+      uBoost: { value: 0.0 },
+      uFade: { value: 1.0 },
+    };
+
+    new THREE.TextureLoader().load('./assets/binns-ghost.webp?v=sharp2', (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      binnsUniforms.uMap.value = tex;
+      binnsUniforms.uHasMap.value = 1.0;
+    });
+
+    function buildGhostReliefGeo(w, h, segX, segY) {
+      const geo = new THREE.PlaneGeometry(w, h, segX, segY);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        const nx = x / (w * 0.5), ny = y / (h * 0.5);
+        const cylZ = -(nx * nx) * 0.18;
+        const chest = Math.exp(-((nx * nx) * 2.8 + Math.pow((ny + 0.18) * 1.9, 2.0))) * 0.14;
+        const head  = Math.exp(-((nx * nx) * 6.5 + Math.pow((ny - 0.25) * 3.0, 2.0))) * 0.13;
+        pos.setZ(i, cylZ + chest + head);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const binnsMat = new THREE.ShaderMaterial({
+      uniforms: binnsUniforms,
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          // Gentle lower-robe ethereal billow (head stays crisp & steady)
+          float wave = smoothstep(0.62, 0.04, uv.y) * 0.045;
+          p.z += sin(uv.y * 5.0 - uTime * 2.0 + uv.x * 2.8) * wave;
+          p.x += sin(uv.y * 3.2 - uTime * 1.4) * wave * 0.35;
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uBoost; uniform float uFade;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        void main() {
+          if (uHasMap < 0.5 || uFade < 0.02) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          // Clean smooth edge threshold eliminates any outer cutout fringe
+          float mask = smoothstep(0.08, 0.32, tex.a);
+          if (mask < 0.01) discard;
+          vec3 N = normalize(vN);
+          vec3 V = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 1.9);
+          float wisp = 0.90 + 0.10 * sin(vUv.y * 14.0 - uTime * 2.1 + vUv.x * 5.0);
+          float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+          // Preserve full sharp texture contrast (glasses, beard, lapel clasp, robe folds!) without flat blurring
+          vec3 col = tex.rgb * (1.28 * wisp) + vec3(0.68, 0.86, 1.0) * (fres * 0.36 + uBoost * 0.22);
+          float hemWisp = smoothstep(0.01, 0.15, vUv.y + sin(vUv.x * 11.0 + uTime * 1.4) * 0.018);
+          float sheer = mix(0.54, 0.90, smoothstep(0.15, 0.85, lum) * 0.72 + fres * 0.28);
+          float alpha = clamp(mask * tex.a * sheer * hemWisp * uFade, 0.0, 0.90);
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.12), alpha);
+        }
+      `,
+    });
+
+    const binnsRoot = new THREE.Group();
+    binnsRoot.position.set(0.0, 1.24, -0.85);
+    scene.add(binnsRoot);
+
+    const binnsGeo = buildGhostReliefGeo(1.14, 1.88, 20, 28);
+    const binnsMesh = new THREE.Mesh(binnsGeo, binnsMat);
+    binnsMesh.renderOrder = 10;
+    binnsRoot.add(binnsMesh);
+
+    // Subtle soft spectral aura behind lower robes (radial mist, NOT an enlarged cardboard cutout!)
+    const auraMat = new THREE.ShaderMaterial({
+      uniforms: { uTime, uFade: binnsUniforms.uFade, uBoost: binnsUniforms.uBoost },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uFade; uniform float uBoost; varying vec2 vUv;
+        void main() {
+          vec2 q = (vUv - vec2(0.5, 0.46)) * vec2(1.45, 1.05);
+          float r = length(q);
+          float mist = exp(-r * r * 5.8) * (0.85 + 0.15 * sin(vUv.y * 8.0 - uTime * 1.6));
+          float a = mist * (0.16 + 0.10 * uBoost) * uFade;
+          if (a < 0.005) discard;
+          gl_FragColor = vec4(0.58, 0.82, 1.0, a);
+        }
+      `,
+    });
+    const binnsAura = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.05), auraMat);
+    binnsAura.position.set(0, -0.04, -0.14);
+    binnsAura.renderOrder = 8;
+    binnsRoot.add(binnsAura);
+
+    // Real 3D Leather-Bound Open Lecture Book floating beside Binns — BOTH halves hinged seamlessly at x=0 spine!
+    const lectGroup = new THREE.Group();
+    lectGroup.position.set(0.66, 0.14, 0.24);
+    lectGroup.rotation.set(0.48, -0.38, 0.05);
+    binnsRoot.add(lectGroup);
+
+    const coverMat = new THREE.MeshStandardMaterial({ color: 0x3b1f16, roughness: 0.72, metalness: 0.12 });
+    const pageEdgeMat = new THREE.MeshStandardMaterial({ color: 0xd9c59c, roughness: 0.86 });
+    const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xc99c4a, roughness: 0.35, metalness: 0.78 });
+
+    // Solid rounded leather spine bridging left & right halves with ZERO gap
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.305, 12), coverMat);
+    spine.position.set(0, 0, -0.010);
+    lectGroup.add(spine);
+    const spineGutter = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.282, 0.022), pageEdgeMat);
+    spineGutter.position.set(0, 0, 0.004);
+    lectGroup.add(spineGutter);
+
+    function makeLecturePageTex(side) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+      const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 256, 0);
+      gr.addColorStop(0, side === 0 ? '#dfd0aa' : '#bfa372');
+      gr.addColorStop(0.5, '#efe2c2');
+      gr.addColorStop(1, side === 0 ? '#bfa372' : '#dfd0aa');
+      g.fillStyle = gr; g.fillRect(0, 0, 256, 320);
+      g.strokeStyle = 'rgba(120,82,36,0.45)'; g.lineWidth = 3; g.strokeRect(12, 12, 232, 296);
+      g.fillStyle = '#3b2614';
+      g.font = 'bold 17px Georgia';
+      const lines = side === 0
+        ? ['History of Magic', '— Ch. XIV —', '1612 Goblin', 'Rebellion at', 'Hogsmeade...', 'Emeric the Evil', 'Uric the Oddball']
+        : ['1689 Statute of', 'Secrecy Signed', 'International', 'Confederation', 'of Wizards...', 'c. 990 Hogwarts', 'Founding Notes'];
+      lines.forEach((ln, i) => {
+        if (i === 2) g.font = 'italic 15px Georgia';
+        g.fillText(ln, 24, 48 + i * 34);
+      });
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    }
+    function makeHingedPageGeo(w, h, dir) {
+      // dir = -1 (left page: -w..0, text stays L->R), +1 (right page: 0..+w, text stays L->R)
+      const g = new THREE.PlaneGeometry(w, h, 10, 2);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const u = (p.getX(i) / w) + 0.5; // 0..1 left-to-right
+        const x = dir < 0 ? (u - 1.0) * w : u * w;
+        const arch = Math.sin(u * Math.PI) * 0.018;
+        p.setX(i, x);
+        p.setZ(i, arch);
+      }
+      g.computeVertexNormals();
+      return g;
+    }
+
+    const pageMatL = new THREE.MeshStandardMaterial({ map: makeLecturePageTex(0), roughness: 0.85, side: THREE.DoubleSide });
+    const pageMatR = new THREE.MeshStandardMaterial({ map: makeLecturePageTex(1), roughness: 0.85, side: THREE.DoubleSide });
+
+    // Left half hinged at x = 0
+    const leftWing = new THREE.Group();
+    leftWing.rotation.y = 0.24;
+    lectGroup.add(leftWing);
+    const covL = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.305, 0.010), coverMat);
+    covL.position.set(-0.112, 0, -0.008); leftWing.add(covL);
+    const blkL = new THREE.Mesh(new THREE.BoxGeometry(0.210, 0.282, 0.018), pageEdgeMat);
+    blkL.position.set(-0.105, 0, 0.006); leftWing.add(blkL);
+    const pageL = new THREE.Mesh(makeHingedPageGeo(0.210, 0.282, -1), pageMatL);
+    pageL.position.set(0, 0, 0.016); leftWing.add(pageL);
+    const claspL = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.013), goldTrimMat);
+    claspL.position.set(-0.212, 0.140, -0.006); leftWing.add(claspL);
+
+    // Right half hinged at x = 0
+    const rightWing = new THREE.Group();
+    rightWing.rotation.y = -0.24;
+    lectGroup.add(rightWing);
+    const covR = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.305, 0.010), coverMat);
+    covR.position.set(0.112, 0, -0.008); rightWing.add(covR);
+    const blkR = new THREE.Mesh(new THREE.BoxGeometry(0.210, 0.282, 0.018), pageEdgeMat);
+    blkR.position.set(0.105, 0, 0.006); rightWing.add(blkR);
+    const pageR = new THREE.Mesh(makeHingedPageGeo(0.210, 0.282, 1), pageMatR);
+    pageR.position.set(0, 0, 0.016); rightWing.add(pageR);
+    const claspR = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.013), goldTrimMat);
+    claspR.position.set(0.212, 0.140, -0.006); rightWing.add(claspR);
+
+    // Turning center page hinged strictly at spine x = 0
+    const flipPivot = new THREE.Group();
+    flipPivot.position.set(0, 0, 0.018);
+    lectGroup.add(flipPivot);
+    const flipPage = new THREE.Mesh(makeHingedPageGeo(0.206, 0.278, 1), pageMatR);
+    flipPivot.add(flipPage);
+
+    // 48 fine pearlescent mist motes concentrated gently around his lower robes (not cluttering his face!)
+    const MOTE_N = 48;
+    const mPos = new Float32Array(MOTE_N * 3);
+    const mSeed = new Float32Array(MOTE_N * 3);
+    for (let i = 0; i < MOTE_N; i++) {
+      mSeed[i * 3] = Math.random() * Math.PI * 2;
+      mSeed[i * 3 + 1] = 0.25 + Math.random() * 0.75;
+      mSeed[i * 3 + 2] = Math.random();
+    }
+    const mGeo = new THREE.BufferGeometry();
+    const mPosAttr = new THREE.BufferAttribute(mPos, 3);
+    mGeo.setAttribute('position', mPosAttr);
+    const mMat = new THREE.ShaderMaterial({
+      uniforms: { uFade: binnsUniforms.uFade, uBoost: binnsUniforms.uBoost },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(15.0 / max(0.5, -mv.z), 1.8, 8.5);
+        }
+      `,
+      fragmentShader: `
+        uniform float uFade; uniform float uBoost;
+        void main() {
+          float r = length(gl_PointCoord - 0.5);
+          float a = exp(-r * r * 18.0) * (0.34 + 0.22 * uBoost) * uFade;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(0.70, 0.88, 1.0, a);
+        }
+      `,
+    });
+    const motePts = new THREE.Points(mGeo, mMat);
+    binnsRoot.add(motePts);
+
+    // -------------------------------------------------------------------------
+    // 3. Auto-Writing Quills + Vintage Inkwells + Animated Parchment on Desks
+    // -------------------------------------------------------------------------
+    function makeFeatherTexture(tintHex) {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 128, 256);
+      // Graceful tapered feather vane with organic barbs & small natural notches
+      for (let y = 12; y < 238; y++) {
+        const t = (y - 12) / 226; // 0 = tip, 1 = base
+        const wL = Math.sin(Math.pow(t, 0.78) * Math.PI) * 46;
+        const wR = Math.sin(Math.pow(t, 0.82) * Math.PI) * 34;
+        // Natural barb notches
+        const notchL = (Math.abs(t - 0.34) < 0.022 || Math.abs(t - 0.68) < 0.018) ? 0.45 : 1.0;
+        const notchR = (Math.abs(t - 0.52) < 0.020) ? 0.42 : 1.0;
+        const alpha = 0.82 + 0.18 * Math.sin(y * 1.4);
+        g.strokeStyle = tintHex === 'crimson'
+          ? `rgba(${210 - t*40}, ${160 - t*55}, ${135 - t*45}, ${alpha})`
+          : `rgba(${246 - t*22}, ${238 - t*28}, ${218 - t*32}, ${alpha})`;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(64, y); g.lineTo(64 - wL * notchL, y - 5);
+        g.moveTo(64, y); g.lineTo(64 + wR * notchR, y - 4);
+        g.stroke();
+      }
+      // Central rachis shaft
+      g.strokeStyle = '#f8f0dc'; g.lineWidth = 3.2;
+      g.beginPath(); g.moveTo(64, 14); g.lineTo(64, 248); g.stroke();
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeParchmentCanvas() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 384;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(256, 192, 40, 256, 192, 290);
+      grad.addColorStop(0, '#ead8b2'); grad.addColorStop(1, '#c9ae7d');
+      g.fillStyle = grad; g.fillRect(0, 0, 512, 384);
+      g.strokeStyle = 'rgba(110,75,38,0.45)'; g.lineWidth = 4; g.strokeRect(16, 16, 480, 352);
+      g.fillStyle = '#3a2716'; g.font = 'bold 24px Georgia';
+      g.fillText('History of Magic — Notes', 40, 56);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return { canvas: c, ctx: g, tex };
+    }
+
+    const featherIvory = makeFeatherTexture('ivory');
+    const featherCrimson = makeFeatherTexture('crimson');
+    const quillSets = [];
+
+    function createAutoQuillSet(x, y, z, rotY, phase, tint) {
+      const root = new THREE.Group();
+      root.position.set(x, y, z);
+      root.rotation.y = rotY;
+      scene.add(root);
+
+      // Slightly curled parchment sheet
+      const pObj = makeParchmentCanvas();
+      const pGeo = new THREE.PlaneGeometry(0.46, 0.34, 10, 6);
+      const pp = pGeo.attributes.position;
+      for (let i = 0; i < pp.count; i++) {
+        const px = pp.getX(i), py = pp.getY(i);
+        const curl = (Math.abs(px) > 0.16 ? Math.pow((Math.abs(px) - 0.16) / 0.07, 2) * 0.012 : 0)
+                   + (Math.abs(py) > 0.12 ? Math.pow((Math.abs(py) - 0.12) / 0.05, 2) * 0.010 : 0);
+        pp.setZ(i, curl);
+      }
+      pGeo.computeVertexNormals();
+      const parch = new THREE.Mesh(pGeo, new THREE.MeshStandardMaterial({ map: pObj.tex, roughness: 0.85, side: THREE.DoubleSide }));
+      parch.rotation.x = -Math.PI / 2;
+      parch.position.y = 0.006;
+      root.add(parch);
+
+      // Vintage faceted glass inkwell + brass collar + dark ink pool
+      const inkX = 0.31, inkZ = -0.10;
+      const inkGroup = new THREE.Group();
+      inkGroup.position.set(inkX, 0, inkZ);
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x163238, roughness: 0.18, metalness: 0.25, transparent: true, opacity: 0.88 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xc99c4a, roughness: 0.32, metalness: 0.82 });
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, 0.068, 8), glassMat);
+      bottle.position.y = 0.034; inkGroup.add(bottle);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.029, 0.022, 12), brassMat);
+      collar.position.y = 0.075; inkGroup.add(collar);
+      const inkPool = new THREE.Mesh(new THREE.CircleGeometry(0.021, 12), new THREE.MeshBasicMaterial({ color: 0x0b1224 }));
+      inkPool.rotation.x = -Math.PI / 2; inkPool.position.y = 0.087; inkGroup.add(inkPool);
+      root.add(inkGroup);
+
+      // 3D Goose-Feather Quill (curved ivory shaft + brass nib + detailed vane + gold tip spark)
+      const quillPivot = new THREE.Group();
+      root.add(quillPivot);
+
+      const nib = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.048, 8), brassMat);
+      nib.rotation.x = Math.PI; nib.position.y = 0.024;
+      quillPivot.add(nib);
+
+      const shaftCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.04, 0),
+        new THREE.Vector3(0.015, 0.14, -0.01),
+        new THREE.Vector3(0.055, 0.27, -0.025),
+        new THREE.Vector3(0.11, 0.38, -0.035),
+      ]);
+      const shaft = new THREE.Mesh(
+        new THREE.TubeGeometry(shaftCurve, 16, 0.0042, 6, false),
+        new THREE.MeshStandardMaterial({ color: 0xf4ead3, roughness: 0.45 })
+      );
+      quillPivot.add(shaft);
+
+      const vaneGeo = new THREE.PlaneGeometry(0.115, 0.28, 4, 8);
+      const vp = vaneGeo.attributes.position;
+      for (let i = 0; i < vp.count; i++) {
+        const vy = vp.getY(i);
+        const t = (vy + 0.14) / 0.28;
+        vp.setX(i, vp.getX(i) + t * t * 0.068);
+        vp.setZ(i, -t * t * 0.024 + Math.abs(vp.getX(i)) * 0.14);
+      }
+      vaneGeo.computeVertexNormals();
+      const vane = new THREE.Mesh(vaneGeo, new THREE.MeshStandardMaterial({
+        map: tint === 'crimson' ? featherCrimson : featherIvory,
+        transparent: true, alphaTest: 0.12, roughness: 0.65, side: THREE.DoubleSide,
+      }));
+      vane.position.set(0.032, 0.24, -0.01);
+      quillPivot.add(vane);
+
+      // Subtle golden ink sparkle at the nib
+      const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffdf88, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), sparkMat);
+      spark.position.y = 0.008;
+      quillPivot.add(spark);
+
+      quillSets.push({
+        root, quillPivot, spark, sparkMat, pObj, inkX, inkZ, phase,
+        lastLine: -1,
+        lines: [
+          '1612 — Goblin Rebellion (Hogsmeade)',
+          '1689 — Int. Statute of Wizarding Secrecy',
+          'c. 990 — Founding of Hogwarts School',
+          'Gryffindor · Hufflepuff · Ravenclaw · Slytherin',
+          'Legend of the Chamber of Secrets...',
+        ],
+      });
+    }
+
+    // Place 2 quill sets on the left desk and 2 on the right desk (exact desktop y = 0.86)
+    createAutoQuillSet(-2.25, 0.86, 0.56,  0.14, 0.0, 'ivory');
+    createAutoQuillSet(-1.45, 0.86, 0.52, -0.08, 1.7, 'crimson');
+    createAutoQuillSet( 1.50, 0.86, 0.54,  0.10, 3.1, 'ivory');
+    createAutoQuillSet( 2.28, 0.86, 0.58, -0.15, 4.4, 'crimson');
+
+    // -------------------------------------------------------------------------
+    // 4. K-Key Revelio: Mid-Air Glowing History of Magic Timeline Scroll
+    // -------------------------------------------------------------------------
+    function buildTimelineScrollTex() {
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 420;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 1024, 420);
+
+      // Translucent golden parchment luminous backdrop
+      const bg = g.createLinearGradient(0, 0, 1024, 0);
+      bg.addColorStop(0, 'rgba(210,165,85,0.0)');
+      bg.addColorStop(0.10, 'rgba(225,185,105,0.22)');
+      bg.addColorStop(0.50, 'rgba(245,212,138,0.28)');
+      bg.addColorStop(0.90, 'rgba(225,185,105,0.22)');
+      bg.addColorStop(1, 'rgba(210,165,85,0.0)');
+      g.fillStyle = bg; g.fillRect(0, 28, 1024, 364);
+
+      // Top & bottom double gilded rules
+      g.strokeStyle = 'rgba(255,224,148,0.88)'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(64, 44); g.lineTo(960, 44); g.moveTo(64, 376); g.lineTo(960, 376); g.stroke();
+      g.strokeStyle = 'rgba(255,224,148,0.42)'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(86, 54); g.lineTo(938, 54); g.moveTo(86, 366); g.lineTo(938, 366); g.stroke();
+
+      // Header
+      g.fillStyle = '#ffebb8'; g.textAlign = 'center';
+      g.font = 'bold 30px Georgia, serif';
+      g.fillText('✦  CHRONICLES OF HOGWARTS · 魔法史年表  ✦', 512, 102);
+
+      // Main horizontal timeline axis
+      g.strokeStyle = 'rgba(255,232,168,0.92)'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(110, 218); g.lineTo(914, 218); g.stroke();
+
+      const milestones = [
+        { x: 180, yr: 'c. 990',  zh: '霍格沃茨建校', en: 'Four Founders' },
+        { x: 400, yr: '1612',    zh: '妖精叛乱',     en: 'Goblin Rebellion' },
+        { x: 620, yr: '1689',    zh: '国际保密法',   en: 'Statute of Secrecy' },
+        { x: 840, yr: '密室传说', zh: '斯莱特林密室', en: 'Chamber of Secrets' },
+      ];
+      for (const m of milestones) {
+        // Diamond node
+        g.fillStyle = '#fff2c6';
+        g.beginPath(); g.moveTo(m.x, 204); g.lineTo(m.x + 12, 218); g.lineTo(m.x, 232); g.lineTo(m.x - 12, 218); g.closePath(); g.fill();
+        g.font = 'bold 26px Georgia, serif'; g.fillStyle = '#ffe29c';
+        g.fillText(m.yr, m.x, 182);
+        g.font = 'bold 22px "Noto Serif SC", Georgia, serif'; g.fillStyle = '#fff5dc';
+        g.fillText(m.zh, m.x, 272);
+        g.font = 'italic 16px Georgia, serif'; g.fillStyle = 'rgba(255,234,185,0.82)';
+        g.fillText(m.en, m.x, 300);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const scrollGeo = new THREE.PlaneGeometry(3.5, 1.32, 28, 4);
+    const sp = scrollGeo.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const sx = sp.getX(i);
+      sp.setZ(i, -(sx * sx) * 0.055); // gentle graceful arc keeping all 4 milestones crisp & readable
+    }
+    scrollGeo.computeVertexNormals();
+
+    const scrollUniforms = {
+      uMap: { value: buildTimelineScrollTex() },
+      uOpen: { value: 0.0 },
+      uTime,
+    };
+    const scrollMat = new THREE.ShaderMaterial({
+      uniforms: scrollUniforms,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        uniform float uTime; varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          p.y += sin(uv.x * 5.0 + uTime * 1.4) * 0.025;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uOpen; uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          if (uOpen < 0.01) discard;
+          float distFromCenter = abs(vUv.x - 0.5) * 2.0;
+          float reveal = smoothstep(uOpen + 0.04, uOpen - 0.06, distFromCenter);
+          if (reveal < 0.01) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          float sweep = exp(-pow((vUv.x - fract(uTime * 0.18)) * 7.5, 2.0)) * 0.35;
+          float edgeGlow = exp(-pow((distFromCenter - uOpen) * 14.0, 2.0)) * 0.65 * step(uOpen, 0.97);
+          vec3 col = tex.rgb * (1.1 + sweep) + vec3(1.0, 0.86, 0.48) * edgeGlow;
+          float a = (tex.a * reveal + edgeGlow * 0.55) * min(1.0, uOpen * 2.2) * 0.92;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(1.0 - exp(-col * 1.1), clamp(a, 0.0, 0.92));
+        }
+      `,
+    });
+    const scrollMesh = new THREE.Mesh(scrollGeo, scrollMat);
+    scrollMesh.position.set(0, 2.86, -0.75);
+    scrollMesh.renderOrder = 14;
+    scene.add(scrollMesh);
+
+    // -------------------------------------------------------------------------
+    // 5. Interactive Controls & Canon Quotes
+    // -------------------------------------------------------------------------
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.style.opacity = '0.88'; }, 5500);
+    }
+
+    const REVELIO_QUOTES = [
+      '✦ Revelio · 宾斯教授停下念稿：「……关于霍格沃茨四巨头与斯莱特林密室，那不过是一个流传千年的传说……」',
+      '✦ Revelio · 魔法史年表卷轴在半空展开！课桌上的自动羽毛笔纷纷加速速记！',
+    ];
+    const DRONE_QUOTES = [
+      '✦ 宾斯教授缓缓穿过石壁飘入教室：「……请打开课本，今天我们继续讲 1612 年的妖精叛乱……」',
+      '✦ 宾斯教授低头念着讲义：「……国际巫师联合会于 1689 年正式签署了《保密法》……」',
+    ];
+
+    let revelioUntil = -10;
+    let phaseStart = -10;
+    let quoteIdx = 0;
+
+    function triggerRevelio() {
+      revelioUntil = uTime.value + 9.5;
+      showToast(REVELIO_QUOTES[quoteIdx++ % REVELIO_QUOTES.length]);
+    }
+    function triggerPhase() {
+      phaseStart = uTime.value;
+      showToast(DRONE_QUOTES[quoteIdx++ % DRONE_QUOTES.length]);
+    }
+
+    function setCamPreset(id, yaw, pitch, dist, tx, ty, tz) {
+      camState.tYaw = yaw; camState.tPitch = pitch; camState.tDist = dist;
+      camState.tTx = tx; camState.tTy = ty; camState.tTz = tz;
+      ['camFull', 'camBinns', 'camQuill'].forEach(k => document.getElementById(k).classList.toggle('active', k === id));
+    }
+
+    document.getElementById('btnRevelio').onclick = triggerRevelio;
+    document.getElementById('btnPhase').onclick = triggerPhase;
+    document.getElementById('camFull').onclick  = () => setCamPreset('camFull',  0.06, 0.16, 5.0,  0.0,  1.42,  0.0);
+    document.getElementById('camBinns').onclick = () => setCamPreset('camBinns', 0.10, 0.06, 2.75, 0.0,  1.32, -0.75);
+    document.getElementById('camQuill').onclick = () => setCamPreset('camQuill', 0.32, 0.42, 1.55, 1.52, 0.96,  0.54);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      if (e.code === 'KeyK') triggerRevelio();
+      else if (e.code === 'KeyP') triggerPhase();
+      else if (e.code === 'Digit1') document.getElementById('camFull').click();
+      else if (e.code === 'Digit2') document.getElementById('camBinns').click();
+      else if (e.code === 'Digit3') document.getElementById('camQuill').click();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // -------------------------------------------------------------------------
+    // 6. Main Animation Loop
+    // -------------------------------------------------------------------------
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const t = uTime.value + dt;
+      uTime.value = t;
+
+      // Smooth orbit camera
+      camState.yaw   += (camState.tYaw   - camState.yaw)   * 0.09;
+      camState.pitch += (camState.tPitch - camState.pitch) * 0.09;
+      camState.dist  += (camState.tDist  - camState.dist)  * 0.09;
+      camState.tx    += (camState.tTx    - camState.tx)    * 0.09;
+      camState.ty    += (camState.tTy    - camState.ty)    * 0.09;
+      camState.tz    += (camState.tTz    - camState.tz)    * 0.09;
+
+      const cp = Math.cos(camState.pitch);
+      camera.position.set(
+        camState.tx + Math.sin(camState.yaw) * cp * camState.dist,
+        camState.ty + Math.sin(camState.pitch) * camState.dist,
+        camState.tz + Math.cos(camState.yaw) * cp * camState.dist
+      );
+      camera.lookAt(camState.tx, camState.ty, camState.tz);
+
+      // Revelio boost & timeline scroll unroll
+      const revActive = t < revelioUntil ? 1.0 : 0.0;
+      binnsUniforms.uBoost.value += (revActive - binnsUniforms.uBoost.value) * 0.07;
+      scrollUniforms.uOpen.value += (revActive - scrollUniforms.uOpen.value) * (revActive > 0.5 ? 0.055 : 0.08);
+
+      // Wall-phasing cycle (either manual P button or gentle periodic canon drift)
+      let phaseZ = 0, phaseFade = 1.0;
+      const pAge = t - phaseStart;
+      if (pAge >= 0 && pAge < 5.2) {
+        // Drift back into the stone wall (0..2.2s), shimmer out, emerge back forward (2.6..5.2s)
+        const s = Math.sin((pAge / 5.2) * Math.PI);
+        phaseZ = -s * 2.55;
+        phaseFade = 1.0 - Math.pow(s, 1.8) * 0.78;
+      }
+
+      // Binns gentle scholarly hovering + soft camera-facing yaw so he never looks paper-thin when orbiting!
+      binnsRoot.position.set(
+        Math.sin(t * 0.42) * 0.30,
+        1.24 + Math.sin(t * 1.15) * 0.05 + binnsUniforms.uBoost.value * 0.05,
+        -0.85 + phaseZ + Math.cos(t * 0.35) * 0.10
+      );
+      const toCamYaw = Math.atan2(camera.position.x - binnsRoot.position.x, camera.position.z - binnsRoot.position.z);
+      binnsRoot.rotation.y = toCamYaw * 0.78 + Math.sin(t * 0.38) * 0.12;
+      binnsRoot.rotation.x = 0.03 - binnsUniforms.uBoost.value * 0.05 + Math.sin(t * 1.5) * 0.018;
+      binnsUniforms.uFade.value = phaseFade;
+
+      ghostLight.position.copy(binnsRoot.position);
+      ghostLight.intensity = (1.35 + binnsUniforms.uBoost.value * 0.8) * phaseFade;
+
+      // Floating 3D leather-bound lecture book beside Binns + gentle periodic page turn!
+      lectGroup.position.y = 0.12 + Math.sin(t * 1.45 + 0.7) * 0.035;
+      lectGroup.rotation.z = 0.06 + Math.sin(t * 1.1) * 0.04;
+      const flipCyc = (t * 0.22) % 1.0;
+      const flipU = flipCyc < 0.28 ? (flipCyc / 0.28) : 1.0;
+      const flipEase = flipU * flipU * (3.0 - 2.0 * flipU);
+      flipPivot.rotation.y = -0.24 - flipEase * (Math.PI - 0.48);
+      flipPage.visible = flipCyc < 0.28;
+
+      // Fine ectoplasm mist motes drifting softly around his lower robes (below waist)
+      for (let i = 0; i < MOTE_N; i++) {
+        const a = mSeed[i * 3] + t * (0.42 + mSeed[i * 3 + 1] * 0.35);
+        const hCycle = (mSeed[i * 3 + 2] + t * 0.14) % 1.0;
+        const rad = 0.18 + (1.0 - hCycle) * 0.34;
+        mPos[i * 3]     = Math.cos(a) * rad;
+        mPos[i * 3 + 1] = -0.92 + hCycle * 1.02;
+        mPos[i * 3 + 2] = Math.sin(a) * rad * 0.45 - 0.06;
+      }
+      mPosAttr.needsUpdate = true;
+
+      // Auto-writing quills: realistic line-by-line scribbling + inkwell dipping + Revelio excited hover!
+      const boost = binnsUniforms.uBoost.value;
+      for (const qs of quillSets) {
+        const speed = 1.0 + boost * 1.65;
+        const cyc = (t * 0.24 * speed + qs.phase) % 1.0;
+
+        if (cyc < 0.80) {
+          // Writing across 4 lines on the parchment
+          const u = cyc / 0.80;
+          const lineF = u * 4.0;
+          const lineIdx = Math.floor(lineF);
+          const col = lineF - lineIdx;
+          const px = -0.17 + col * 0.33;
+          const pz = -0.075 + lineIdx * 0.052;
+          const scribbleX = Math.sin(t * 22.0 * speed + qs.phase) * 0.008;
+          const scribbleZ = Math.cos(t * 18.0 * speed + qs.phase) * 0.006;
+          const hoverY = 0.010 + boost * (0.045 + Math.sin(t * 6.0 + qs.phase) * 0.025);
+          qs.quillPivot.position.set(px + scribbleX, hoverY, pz + scribbleZ);
+          qs.quillPivot.rotation.set(
+            0.16 + Math.sin(t * 20.0 * speed) * 0.07,
+            Math.sin(t * 3.0 + qs.phase) * 0.15,
+            -0.22 + Math.cos(t * 19.0 * speed) * 0.08
+          );
+          qs.spark.visible = true;
+          qs.sparkMat.opacity = 0.45 + 0.45 * boost + Math.sin(t * 24.0) * 0.15;
+
+          // Progressive ink lines appearing on parchment
+          if (lineIdx !== qs.lastLine) {
+            qs.lastLine = lineIdx;
+            const g = qs.pObj.ctx;
+            if (lineIdx === 0) {
+              const grad = g.createRadialGradient(256, 192, 40, 256, 192, 290);
+              grad.addColorStop(0, '#ead8b2'); grad.addColorStop(1, '#c9ae7d');
+              g.fillStyle = grad; g.fillRect(24, 68, 464, 292);
+            }
+            g.fillStyle = boost > 0.35 ? '#7c4c12' : '#332214';
+            g.font = 'italic 20px Georgia, serif';
+            g.fillText(qs.lines[lineIdx % qs.lines.length], 40, 108 + lineIdx * 52);
+            qs.pObj.tex.needsUpdate = true;
+          }
+        } else {
+          // Graceful lift -> dip into vintage glass inkwell -> return
+          const d = (cyc - 0.80) / 0.20;
+          const arc = Math.sin(d * Math.PI);
+          const toInk = d < 0.42 ? d / 0.42 : (d < 0.62 ? 1.0 : 1.0 - (d - 0.62) / 0.38);
+          const dipDown = (d >= 0.42 && d < 0.62) ? Math.sin(((d - 0.42) / 0.20) * Math.PI) : 0.0;
+          const sx = 0.15, sz = 0.08;
+          const qx = sx + (qs.inkX - sx) * toInk;
+          const qz = sz + (qs.inkZ - sz) * toInk;
+          const qy = 0.015 + arc * 0.15 - dipDown * 0.085;
+          qs.quillPivot.position.set(qx, qy, qz);
+          qs.quillPivot.rotation.set(0.08 * (1 - toInk), 0, -0.14 * (1 - toInk));
+          qs.spark.visible = dipDown > 0.2;
+          qs.sparkMat.opacity = 0.75;
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

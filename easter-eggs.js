@@ -1138,7 +1138,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           caughtCooldown = clock + 12.0;
           onCatch?.();
         }
-        return distToPitch < 245;
+        return distToPitch < 170;
       },
     };
   }
@@ -10825,6 +10825,732 @@ if(candleFloat>0.01&&aCandle.y>0.0){
   }
 
   // ---------------------------------------------------------------------------
+  // 15. 魔法史讲堂 · 宾斯教授与自动羽毛笔 (Professor Binns + Auto-Writing Quills + K Revelio Scroll)
+  //     Place 9 default camera: (-80.59, 76.47, 57.75), yaw=118° ESE, aisle floor Z=56.02, 4 desk tops Z=57.07
+  // ---------------------------------------------------------------------------
+  function createHistoryClassroomEasterEgg(THREE, scene, uniforms) {
+    const OX = -80.59, OY = 76.47, OZ = 56.02;
+    const YAW = (118.0 * Math.PI) / 180.0;
+    const FX = Math.sin(YAW), FY = Math.cos(YAW);   // forward down aisle
+    const RX = FY, RY = -FX;                        // right perpendicular in Z-up
+
+    // Outer orthonormal Y-UP-in-Z-UP classroom frame:
+    //   +X_local = classroom right, +Y_local = world +Z (UP), +Z_local = toward camera (-forward)
+    //   So local (v, z - 56.02, -u) maps directly to world (OX + u*FX + v*RX, OY + u*FY + v*RY, z)!
+    const group = new THREE.Object3D();
+    group.name = 'EasterEgg_HistoryClassroom';
+    const basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(RX, RY, 0),
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(-FX, -FY, 0)
+    );
+    group.position.set(OX, OY, OZ);
+    group.quaternion.setFromRotationMatrix(basis);
+    group.visible = false;
+    scene.add(group);
+
+    let built = false;
+    let binnsRoot = null, lectGroup = null, flipPivot = null, flipPage = null;
+    let mPos = null, mSeed = null, mPosAttr = null;
+    const MOTE_N = 48;
+    const quillSets = [];
+
+    const binnsUniforms = {
+      uMap: { value: null },
+      uHasMap: { value: 0.0 },
+      uTime: uniforms.clock,
+      uBoost: { value: 0.0 },
+      uFade: { value: 1.0 },
+    };
+    const scrollUniforms = {
+      uMap: { value: null },
+      uOpen: { value: 0.0 },
+      uTime: uniforms.clock,
+    };
+
+    const REVELIO_QUOTES = [
+      '✦ Revelio · 宾斯教授停下念稿：「……关于霍格沃茨四巨头与斯莱特林密室，那不过是一个流传千年的传说……」',
+      '✦ Revelio · 魔法史年表卷轴在半空展开！四张课桌上的自动羽毛笔纷纷加速速记！',
+    ];
+    const DRONE_QUOTES = [
+      '✦ 魔法史讲堂 · 宾斯教授正飘在过道前低头念稿：「……1612 年的妖精叛乱，总部设在霍格莫德的猪头酒吧……」',
+      '✦ 魔法史讲堂 · 宾斯教授缓缓念着讲义：「……国际巫师联合会于 1689 年正式签署了《保密法》……」',
+    ];
+    let quoteIdx = 0;
+    let revelioUntil = -10;
+    let lastDroneToast = -100;
+    let lastClock = -1;
+
+    function buildGhostReliefGeo(w, h, segX, segY) {
+      const geo = new THREE.PlaneGeometry(w, h, segX, segY);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        const nx = x / (w * 0.5), ny = y / (h * 0.5);
+        const cylZ = -(nx * nx) * 0.16;
+        const chest = Math.exp(-((nx * nx) * 2.8 + Math.pow((ny + 0.18) * 1.9, 2.0))) * 0.13;
+        const head  = Math.exp(-((nx * nx) * 6.5 + Math.pow((ny - 0.25) * 3.0, 2.0))) * 0.12;
+        pos.setZ(i, cylZ + chest + head);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function makeLecturePageTex(side) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+      const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 256, 0);
+      gr.addColorStop(0, side === 0 ? '#d8c59d' : '#b79b6a');
+      gr.addColorStop(0.5, '#e8d7b2');
+      gr.addColorStop(1, side === 0 ? '#b79b6a' : '#d8c59d');
+      g.fillStyle = gr; g.fillRect(0, 0, 256, 320);
+      g.strokeStyle = 'rgba(115,78,34,0.48)'; g.lineWidth = 3; g.strokeRect(12, 12, 232, 296);
+      g.fillStyle = '#382412';
+      g.font = 'bold 17px Georgia';
+      const lines = side === 0
+        ? ['History of Magic', '— Ch. XIV —', '1612 Goblin', 'Rebellion at', 'Hogsmeade...', 'Emeric the Evil', 'Uric the Oddball']
+        : ['1689 Statute of', 'Secrecy Signed', 'International', 'Confederation', 'of Wizards...', 'c. 990 Hogwarts', 'Founding Notes'];
+      lines.forEach((ln, i) => {
+        if (i === 2) g.font = 'italic 15px Georgia';
+        g.fillText(ln, 24, 48 + i * 34);
+      });
+      const t = new THREE.CanvasTexture(c);
+      return t;
+    }
+
+    function makeHingedPageGeo(w, h, dir) {
+      const g = new THREE.PlaneGeometry(w, h, 10, 2);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const u = (p.getX(i) / w) + 0.5;
+        const x = dir < 0 ? (u - 1.0) * w : u * w;
+        const arch = Math.sin(u * Math.PI) * 0.018;
+        p.setX(i, x);
+        p.setZ(i, arch);
+      }
+      g.computeVertexNormals();
+      return g;
+    }
+
+    function makeFeatherTex(tint) {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 128, 256);
+      for (let y = 12; y < 238; y++) {
+        const t = (y - 12) / 226;
+        const wL = Math.sin(Math.pow(t, 0.78) * Math.PI) * 46;
+        const wR = Math.sin(Math.pow(t, 0.82) * Math.PI) * 34;
+        const notchL = (Math.abs(t - 0.34) < 0.022 || Math.abs(t - 0.68) < 0.018) ? 0.45 : 1.0;
+        const notchR = (Math.abs(t - 0.52) < 0.020) ? 0.42 : 1.0;
+        const alpha = 0.84 + 0.16 * Math.sin(y * 1.4);
+        g.strokeStyle = tint === 'crimson'
+          ? `rgba(${198 - t * 38}, ${142 - t * 48}, ${112 - t * 38}, ${alpha})`
+          : `rgba(${238 - t * 24}, ${224 - t * 28}, ${196 - t * 30}, ${alpha})`;
+        g.lineWidth = 1.45;
+        g.beginPath();
+        g.moveTo(64, y); g.lineTo(64 - wL * notchL, y - 5);
+        g.moveTo(64, y); g.lineTo(64 + wR * notchR, y - 4);
+        g.stroke();
+      }
+      g.strokeStyle = '#efe2c6'; g.lineWidth = 3.2;
+      g.beginPath(); g.moveTo(64, 14); g.lineTo(64, 248); g.stroke();
+      const tex = new THREE.CanvasTexture(c);
+      return tex;
+    }
+
+    function makeParchmentCanvas() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 384;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(256, 192, 40, 256, 192, 290);
+      grad.addColorStop(0, '#dfc79a'); grad.addColorStop(1, '#b89866');
+      g.fillStyle = grad; g.fillRect(0, 0, 512, 384);
+      g.strokeStyle = 'rgba(105,70,34,0.45)'; g.lineWidth = 4; g.strokeRect(16, 16, 480, 352);
+      g.fillStyle = '#382412'; g.font = 'bold 24px Georgia';
+      g.fillText('History of Magic — Notes', 40, 56);
+      const tex = new THREE.CanvasTexture(c);
+      return { canvas: c, ctx: g, tex };
+    }
+
+    function buildTimelineScrollTex() {
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 420;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 1024, 420);
+      const bg = g.createLinearGradient(0, 0, 1024, 0);
+      bg.addColorStop(0, 'rgba(210,165,85,0.0)');
+      bg.addColorStop(0.10, 'rgba(225,185,105,0.22)');
+      bg.addColorStop(0.50, 'rgba(245,212,138,0.28)');
+      bg.addColorStop(0.90, 'rgba(225,185,105,0.22)');
+      bg.addColorStop(1, 'rgba(210,165,85,0.0)');
+      g.fillStyle = bg; g.fillRect(0, 28, 1024, 364);
+
+      g.strokeStyle = 'rgba(255,224,148,0.88)'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(64, 44); g.lineTo(960, 44); g.moveTo(64, 376); g.lineTo(960, 376); g.stroke();
+      g.strokeStyle = 'rgba(255,224,148,0.42)'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(86, 54); g.lineTo(938, 54); g.moveTo(86, 366); g.lineTo(938, 366); g.stroke();
+
+      g.fillStyle = '#ffebb8'; g.textAlign = 'center';
+      g.font = 'bold 30px Georgia, serif';
+      g.fillText('✦  CHRONICLES OF HOGWARTS · 魔法史年表  ✦', 512, 102);
+
+      g.strokeStyle = 'rgba(255,232,168,0.92)'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(110, 218); g.lineTo(914, 218); g.stroke();
+
+      const milestones = [
+        { x: 180, yr: 'c. 990',  zh: '霍格沃茨建校', en: 'Four Founders' },
+        { x: 400, yr: '1612',    zh: '妖精叛乱',     en: 'Goblin Rebellion' },
+        { x: 620, yr: '1689',    zh: '国际保密法',   en: 'Statute of Secrecy' },
+        { x: 840, yr: '密室传说', zh: '斯莱特林密室', en: 'Chamber of Secrets' },
+      ];
+      for (const m of milestones) {
+        g.fillStyle = '#fff2c6';
+        g.beginPath(); g.moveTo(m.x, 204); g.lineTo(m.x + 12, 218); g.lineTo(m.x, 232); g.lineTo(m.x - 12, 218); g.closePath(); g.fill();
+        g.font = 'bold 26px Georgia, serif'; g.fillStyle = '#ffe29c';
+        g.fillText(m.yr, m.x, 182);
+        g.font = 'bold 22px "Noto Serif SC", Georgia, serif'; g.fillStyle = '#fff5dc';
+        g.fillText(m.zh, m.x, 272);
+        g.font = 'italic 16px Georgia, serif'; g.fillStyle = 'rgba(255,234,185,0.82)';
+        g.fillText(m.en, m.x, 300);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      return tex;
+    }
+
+    function makeBoxGeo(w, h, d) {
+      const hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
+      const faces = [
+        { n: [ 0, 0, 1], c: [[-hw,-hh, hd],[ hw,-hh, hd],[ hw, hh, hd],[-hw, hh, hd]] },
+        { n: [ 0, 0,-1], c: [[ hw,-hh,-hd],[-hw,-hh,-hd],[-hw, hh,-hd],[ hw, hh,-hd]] },
+        { n: [ 0, 1, 0], c: [[-hw, hh, hd],[ hw, hh, hd],[ hw, hh,-hd],[-hw, hh,-hd]] },
+        { n: [ 0,-1, 0], c: [[-hw,-hh,-hd],[ hw,-hh,-hd],[ hw,-hh, hd],[-hw,-hh, hd]] },
+        { n: [ 1, 0, 0], c: [[ hw,-hh, hd],[ hw,-hh,-hd],[ hw, hh,-hd],[ hw, hh, hd]] },
+        { n: [-1, 0, 0], c: [[-hw,-hh,-hd],[-hw,-hh, hd],[-hw, hh, hd],[-hw, hh,-hd]] },
+      ];
+      const pos = [], norm = [], idx = [];
+      for (let f = 0; f < 6; f++) {
+        const b = f * 4;
+        for (const v of faces[f].c) { pos.push(v[0], v[1], v[2]); norm.push(faces[f].n[0], faces[f].n[1], faces[f].n[2]); }
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      g.setIndex(idx);
+      return g;
+    }
+
+    function makeCurvedShaftGeo() {
+      const segs = 14, radSegs = 6, r = 0.0042;
+      const pos = [], norm = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const cx = 0.11 * t * t;
+        const cy = 0.04 + 0.34 * t;
+        const cz = -0.035 * t * t;
+        for (let j = 0; j < radSegs; j++) {
+          const a = (j / radSegs) * Math.PI * 2;
+          const nx = Math.cos(a), nz = Math.sin(a);
+          pos.push(cx + nx * r, cy, cz + nz * r);
+          norm.push(nx, 0.15, nz);
+        }
+      }
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const a = i * radSegs + j;
+          const b = i * radSegs + ((j + 1) % radSegs);
+          const c = (i + 1) * radSegs + j;
+          const d = (i + 1) * radSegs + ((j + 1) % radSegs);
+          idx.push(a, b, d, a, d, c);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      g.setIndex(idx);
+      return g;
+    }
+
+    function makeSolidMat(hex, opts = {}) {
+      const col = new THREE.Color(hex);
+      const uOpacity = { value: opts.opacity !== undefined ? opts.opacity : 1.0 };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uCol: { value: col }, uOp: uOpacity },
+        transparent: Boolean(opts.transparent || opts.additive),
+        depthWrite: !opts.additive,
+        blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        side: opts.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+        vertexShader: `varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform vec3 uCol; uniform float uOp; varying vec3 vN; void main(){ float l = 0.72 + 0.28 * abs(vN.y); gl_FragColor = vec4(uCol * l, uOp); }`,
+      });
+      mat._uOp = uOpacity;
+      return mat;
+    }
+
+    function makeTexMat(tex, opts = {}) {
+      return new THREE.ShaderMaterial({
+        uniforms: { uMap: { value: tex } },
+        transparent: Boolean(opts.alphaTest),
+        side: opts.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform sampler2D uMap; varying vec2 vUv; void main(){ vec4 t = texture2D(uMap, vUv); ${opts.alphaTest ? 'if (t.a < 0.14) discard;' : ''} gl_FragColor = vec4(t.rgb, t.a); }`,
+      });
+    }
+
+    function ensureAssets() {
+      if (built) return;
+      built = true;
+      const rand = mulberry32(16120901);
+
+      // 15a. Full-Body Professor Cuthbert Binns (sharp hi-res Hogwarts Legacy ghost)
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        c.getContext('2d').drawImage(img, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        binnsUniforms.uMap.value = tex;
+        binnsUniforms.uHasMap.value = 1.0;
+      };
+      img.src = 'assets/binns-ghost.webp?v=sharp2';
+
+      const binnsMat = new THREE.ShaderMaterial({
+        uniforms: binnsUniforms,
+        transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+        vertexShader: `
+          uniform float uTime;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            float wave = smoothstep(0.62, 0.04, uv.y) * 0.042;
+            p.z += sin(uv.y * 5.0 - uTime * 2.0 + uv.x * 2.8) * wave;
+            p.x += sin(uv.y * 3.2 - uTime * 1.4) * wave * 0.35;
+            vec4 wp = modelMatrix * vec4(p, 1.0);
+            vW = wp.xyz;
+            vN = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uMap; uniform float uHasMap; uniform float uTime; uniform float uBoost; uniform float uFade;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+          void main() {
+            if (uHasMap < 0.5 || uFade < 0.02) discard;
+            vec4 tex = texture2D(uMap, vUv);
+            float mask = smoothstep(0.08, 0.32, tex.a);
+            if (mask < 0.01) discard;
+            vec3 N = normalize(vN);
+            vec3 V = normalize(cameraPosition - vW);
+            float fres = pow(1.0 - max(0.0, abs(dot(N, V))), 1.9);
+            float wisp = 0.90 + 0.10 * sin(vUv.y * 14.0 - uTime * 2.1 + vUv.x * 5.0);
+            float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+            vec3 col = tex.rgb * (1.28 * wisp) + vec3(0.68, 0.86, 1.0) * (fres * 0.36 + uBoost * 0.22);
+            float hemWisp = smoothstep(0.01, 0.15, vUv.y + sin(vUv.x * 11.0 + uTime * 1.4) * 0.018);
+            float sheer = mix(0.54, 0.90, smoothstep(0.15, 0.85, lum) * 0.72 + fres * 0.28);
+            float alpha = clamp(mask * tex.a * sheer * hemWisp * uFade, 0.0, 0.90);
+            if (alpha < 0.015) discard;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.12), alpha);
+          }
+        `,
+      });
+
+      binnsRoot = new THREE.Object3D();
+      binnsRoot.position.set(-0.22, 1.38, -5.95);
+      group.add(binnsRoot);
+
+      // World scale in Place 9 is ~1.16x (desks are 1.05m above aisle floor), so 2.35m card matches a real standing professor!
+      const binnsGeo = buildGhostReliefGeo(1.42, 2.35, 20, 28);
+      const binnsMesh = new THREE.Mesh(binnsGeo, binnsMat);
+      binnsMesh.renderOrder = 10;
+      binnsMesh.frustumCulled = false;
+      binnsRoot.add(binnsMesh);
+
+      const auraMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: uniforms.clock, uFade: binnsUniforms.uFade, uBoost: binnsUniforms.uBoost },
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `
+          uniform float uTime; uniform float uFade; uniform float uBoost; varying vec2 vUv;
+          void main() {
+            vec2 q = (vUv - vec2(0.5, 0.46)) * vec2(1.45, 1.05);
+            float r = length(q);
+            float mist = exp(-r * r * 5.8) * (0.85 + 0.15 * sin(vUv.y * 8.0 - uTime * 1.6));
+            float a = mist * (0.14 + 0.09 * uBoost) * uFade;
+            if (a < 0.005) discard;
+            gl_FragColor = vec4(0.58, 0.82, 1.0, a);
+          }
+        `,
+      });
+      const binnsAura = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 2.52), auraMat);
+      binnsAura.position.set(0, -0.04, -0.14);
+      binnsAura.renderOrder = 8;
+      binnsRoot.add(binnsAura);
+
+      // 15b. Side-Floating Hinged 3D Leather-Bound Open Lecture Book (warm candlelit ShaderMaterials)
+      lectGroup = new THREE.Object3D();
+      lectGroup.position.set(0.84, 0.22, 0.24);
+      lectGroup.scale.setScalar(1.15);
+      lectGroup.rotation.set(0.46, -0.36, 0.05);
+      binnsRoot.add(lectGroup);
+
+      const coverMat = makeSolidMat(0x522c1e);
+      const pageEdgeMat = makeSolidMat(0xcab48a);
+      const goldTrimMat = makeSolidMat(0xd4a852);
+      const pageMatL = makeTexMat(makeLecturePageTex(0), { doubleSide: true });
+      const pageMatR = makeTexMat(makeLecturePageTex(1), { doubleSide: true });
+
+      const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.305, 10), coverMat);
+      spine.position.set(0, 0, -0.010); lectGroup.add(spine);
+      const spineGutter = new THREE.Mesh(makeBoxGeo(0.024, 0.282, 0.022), pageEdgeMat);
+      spineGutter.position.set(0, 0, 0.004); lectGroup.add(spineGutter);
+
+      const leftWing = new THREE.Object3D(); leftWing.rotation.y = 0.24; lectGroup.add(leftWing);
+      const covL = new THREE.Mesh(makeBoxGeo(0.225, 0.305, 0.010), coverMat);
+      covL.position.set(-0.112, 0, -0.008); leftWing.add(covL);
+      const blkL = new THREE.Mesh(makeBoxGeo(0.210, 0.282, 0.018), pageEdgeMat);
+      blkL.position.set(-0.105, 0, 0.006); leftWing.add(blkL);
+      const pageL = new THREE.Mesh(makeHingedPageGeo(0.210, 0.282, -1), pageMatL);
+      pageL.position.set(0, 0, 0.016); leftWing.add(pageL);
+      const claspL = new THREE.Mesh(makeBoxGeo(0.024, 0.024, 0.013), goldTrimMat);
+      claspL.position.set(-0.212, 0.140, -0.006); leftWing.add(claspL);
+
+      const rightWing = new THREE.Object3D(); rightWing.rotation.y = -0.24; lectGroup.add(rightWing);
+      const covR = new THREE.Mesh(makeBoxGeo(0.225, 0.305, 0.010), coverMat);
+      covR.position.set(0.112, 0, -0.008); rightWing.add(covR);
+      const blkR = new THREE.Mesh(makeBoxGeo(0.210, 0.282, 0.018), pageEdgeMat);
+      blkR.position.set(0.105, 0, 0.006); rightWing.add(blkR);
+      const pageR = new THREE.Mesh(makeHingedPageGeo(0.210, 0.282, 1), pageMatR);
+      pageR.position.set(0, 0, 0.016); rightWing.add(pageR);
+      const claspR = new THREE.Mesh(makeBoxGeo(0.024, 0.024, 0.013), goldTrimMat);
+      claspR.position.set(0.212, 0.140, -0.006); rightWing.add(claspR);
+
+      flipPivot = new THREE.Object3D();
+      flipPivot.position.set(0, 0, 0.018);
+      lectGroup.add(flipPivot);
+      flipPage = new THREE.Mesh(makeHingedPageGeo(0.206, 0.278, 1), pageMatR);
+      flipPivot.add(flipPage);
+
+      // 15c. 48 fine pearlescent ectoplasm mist motes around Binns's lower robes
+      mPos = new Float32Array(MOTE_N * 3);
+      mSeed = new Float32Array(MOTE_N * 3);
+      for (let i = 0; i < MOTE_N; i++) {
+        mSeed[i * 3] = rand() * Math.PI * 2;
+        mSeed[i * 3 + 1] = 0.25 + rand() * 0.75;
+        mSeed[i * 3 + 2] = rand();
+      }
+      const mGeo = new THREE.BufferGeometry();
+      mPosAttr = new THREE.BufferAttribute(mPos, 3);
+      mGeo.setAttribute('position', mPosAttr);
+      const mMat = new THREE.ShaderMaterial({
+        uniforms: { uFade: binnsUniforms.uFade, uBoost: binnsUniforms.uBoost },
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = clamp(15.0 / max(0.5, -mv.z), 1.8, 8.5);
+          }
+        `,
+        fragmentShader: `
+          uniform float uFade; uniform float uBoost;
+          void main() {
+            float r = length(gl_PointCoord - 0.5);
+            float a = exp(-r * r * 18.0) * (0.34 + 0.22 * uBoost) * uFade;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(0.70, 0.88, 1.0, a);
+          }
+        `,
+      });
+      const motePts = new THREE.Points(mGeo, mMat);
+      motePts.frustumCulled = false;
+      binnsRoot.add(motePts);
+
+      // 15d. 4 Auto-Writing Quills + Vintage Inkwells + Curled Parchments on the 4 REAL Stone Desk Tops (Z=57.07 -> local y=1.052)
+      const featherIvory = makeFeatherTex('ivory');
+      const featherCrimson = makeFeatherTex('crimson');
+      const glassMat = makeSolidMat(0x1c424a, { transparent: true, opacity: 0.90 });
+      const brassMat = makeSolidMat(0xd9ad57);
+      const shaftMat = makeSolidMat(0xefe0c2);
+      const inkPoolMat = makeSolidMat(0x0b1224);
+      const shaftGeo = makeCurvedShaftGeo();
+      const nibGeo = new THREE.CylinderGeometry(0.008, 0.001, 0.048, 8);
+      const bottleGeo = new THREE.CylinderGeometry(0.036, 0.046, 0.068, 8);
+      const collarGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.022, 10);
+      const inkPoolGeo = new THREE.CylinderGeometry(0.020, 0.020, 0.003, 10);
+      const sparkGeo = new THREE.SphereGeometry(0.013, 8, 8);
+
+      const DESK_SLOTS = [
+        { x: -3.02, y: 1.052, z: -3.55, rotY:  0.10, phase: 0.0, tint: 'ivory'   }, // Front-Left desk (clear of red book)
+        { x: -2.28, y: 1.052, z: -6.48, rotY: -0.08, phase: 1.8, tint: 'crimson' }, // Back-Left desk
+        { x:  2.02, y: 1.052, z: -3.42, rotY: -0.10, phase: 3.2, tint: 'ivory'   }, // Front-Right desk
+        { x:  1.96, y: 1.052, z: -6.35, rotY:  0.12, phase: 4.7, tint: 'crimson' }, // Back-Right desk
+      ];
+
+      for (const slot of DESK_SLOTS) {
+        const qRoot = new THREE.Object3D();
+        qRoot.position.set(slot.x, slot.y, slot.z);
+        qRoot.rotation.y = slot.rotY;
+        group.add(qRoot);
+
+        const pObj = makeParchmentCanvas();
+        const pGeo = new THREE.PlaneGeometry(0.46, 0.34, 8, 5);
+        const pp = pGeo.attributes.position;
+        for (let i = 0; i < pp.count; i++) {
+          const px = pp.getX(i), py = pp.getY(i);
+          const curl = (Math.abs(px) > 0.16 ? Math.pow((Math.abs(px) - 0.16) / 0.07, 2) * 0.011 : 0)
+                     + (Math.abs(py) > 0.12 ? Math.pow((Math.abs(py) - 0.12) / 0.05, 2) * 0.009 : 0);
+          pp.setZ(i, curl);
+        }
+        pGeo.computeVertexNormals();
+        const parch = new THREE.Mesh(pGeo, makeTexMat(pObj.tex, { doubleSide: true }));
+        parch.rotation.x = -Math.PI / 2;
+        parch.position.y = 0.006;
+        qRoot.add(parch);
+
+        const inkX = 0.30, inkZ = -0.09;
+        const inkGroup = new THREE.Object3D();
+        inkGroup.position.set(inkX, 0, inkZ);
+        const bottle = new THREE.Mesh(bottleGeo, glassMat);
+        bottle.position.y = 0.034; inkGroup.add(bottle);
+        const collar = new THREE.Mesh(collarGeo, brassMat);
+        collar.position.y = 0.075; inkGroup.add(collar);
+        const inkPool = new THREE.Mesh(inkPoolGeo, inkPoolMat);
+        inkPool.position.y = 0.087; inkGroup.add(inkPool);
+        qRoot.add(inkGroup);
+
+        const quillPivot = new THREE.Object3D();
+        qRoot.add(quillPivot);
+
+        const nib = new THREE.Mesh(nibGeo, brassMat);
+        nib.position.y = 0.024;
+        quillPivot.add(nib);
+
+        const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+        quillPivot.add(shaft);
+
+        const vaneGeo = new THREE.PlaneGeometry(0.115, 0.28, 4, 8);
+        const vp = vaneGeo.attributes.position;
+        for (let i = 0; i < vp.count; i++) {
+          const vy = vp.getY(i);
+          const t = (vy + 0.14) / 0.28;
+          vp.setX(i, vp.getX(i) + t * t * 0.068);
+          vp.setZ(i, -t * t * 0.024 + Math.abs(vp.getX(i)) * 0.14);
+        }
+        vaneGeo.computeVertexNormals();
+        const vane = new THREE.Mesh(vaneGeo, makeTexMat(slot.tint === 'crimson' ? featherCrimson : featherIvory, { alphaTest: true, doubleSide: true }));
+        vane.position.set(0.032, 0.24, -0.01);
+        quillPivot.add(vane);
+
+        const sparkMat = makeSolidMat(0xffdf88, { additive: true, opacity: 0.72 });
+        const spark = new THREE.Mesh(sparkGeo, sparkMat);
+        spark.position.y = 0.009;
+        quillPivot.add(spark);
+
+        quillSets.push({
+          quillPivot, spark, sparkMat, pObj, inkX, inkZ, phase: slot.phase,
+          lastLine: -1,
+          lines: [
+            '1612 — Goblin Rebellion (Hogsmeade)',
+            '1689 — Int. Statute of Wizarding Secrecy',
+            'c. 990 — Founding of Hogwarts School',
+            'Gryffindor · Hufflepuff · Ravenclaw · Slytherin',
+            'Legend of the Chamber of Secrets...',
+          ],
+        });
+      }
+
+      // 15e. K-Key Revelio Mid-Air Golden History of Magic Timeline Scroll (cleanly clear of chandelier & Binns's hat!)
+      scrollUniforms.uMap.value = buildTimelineScrollTex();
+      const scrollGeo = new THREE.PlaneGeometry(3.35, 1.24, 24, 4);
+      const sp = scrollGeo.attributes.position;
+      for (let i = 0; i < sp.count; i++) {
+        const sx = sp.getX(i);
+        sp.setZ(i, -(sx * sx) * 0.055);
+      }
+      scrollGeo.computeVertexNormals();
+      const scrollMat = new THREE.ShaderMaterial({
+        uniforms: scrollUniforms,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `
+          uniform float uTime; varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            p.y += sin(uv.x * 5.0 + uTime * 1.4) * 0.022;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uMap; uniform float uOpen; uniform float uTime;
+          varying vec2 vUv;
+          void main() {
+            if (uOpen < 0.01) discard;
+            float distFromCenter = abs(vUv.x - 0.5) * 2.0;
+            float reveal = smoothstep(uOpen + 0.04, uOpen - 0.06, distFromCenter);
+            if (reveal < 0.01) discard;
+            vec4 tex = texture2D(uMap, vUv);
+            float sweep = exp(-pow((vUv.x - fract(uTime * 0.18)) * 7.5, 2.0)) * 0.35;
+            float edgeGlow = exp(-pow((distFromCenter - uOpen) * 14.0, 2.0)) * 0.65 * step(uOpen, 0.97);
+            vec3 col = tex.rgb * (1.1 + sweep) + vec3(1.0, 0.86, 0.48) * edgeGlow;
+            float a = (tex.a * reveal + edgeGlow * 0.55) * min(1.0, uOpen * 2.2) * 0.92;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(1.0 - exp(-col * 1.1), clamp(a, 0.0, 0.92));
+          }
+        `,
+      });
+      const scrollMesh = new THREE.Mesh(scrollGeo, scrollMat);
+      scrollMesh.position.set(0.0, 3.02, -5.45);
+      scrollMesh.renderOrder = 14;
+      scrollMesh.frustumCulled = false;
+      group.add(scrollMesh);
+    }
+
+    const tmpLocalCam = new THREE.Vector3();
+    const invGroupMat = new THREE.Matrix4();
+
+    return {
+      group,
+      isNear(camPos) {
+        const d = Math.hypot(camPos.x - (OX + 4.8 * FX), camPos.y - (OY + 4.8 * FY));
+        return d < 12.5 && camPos.z > 54.5 && camPos.z < 62.5;
+      },
+      triggerRevelio(clock) {
+        ensureAssets();
+        revelioUntil = clock + 10.0;
+        return REVELIO_QUOTES[quoteIdx++ % REVELIO_QUOTES.length];
+      },
+      update(clock, camPos, reflecting, enabled) {
+        const dRoom = Math.hypot(camPos.x - (OX + 4.8 * FX), camPos.y - (OY + 4.8 * FY));
+        const inRange = enabled && dRoom < 30.0 && camPos.z > 52.0 && camPos.z < 65.0;
+        group.visible = !reflecting && inRange;
+        if (!inRange) {
+          lastClock = clock;
+          return false;
+        }
+        ensureAssets();
+
+        const dt = lastClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.0, clock - lastClock));
+        lastClock = clock;
+
+        const revActive = clock < revelioUntil ? 1.0 : 0.0;
+        binnsUniforms.uBoost.value += (revActive - binnsUniforms.uBoost.value) * 0.07;
+        scrollUniforms.uOpen.value += (revActive - scrollUniforms.uOpen.value) * (revActive > 0.5 ? 0.055 : 0.08);
+
+        // Periodic canon wall-phasing (every 26s, gently drifts sideways into the stone wall and returns)
+        const pCyc = clock % 26.0;
+        let phaseX = 0, phaseFade = 1.0;
+        if (pCyc > 20.5 && revActive < 0.2) {
+          const s = Math.sin(((pCyc - 20.5) / 5.5) * Math.PI);
+          phaseX = -s * 1.45;
+          phaseFade = 1.0 - Math.pow(s, 1.8) * 0.72;
+        }
+
+        if (binnsRoot) {
+          binnsRoot.position.set(
+            -0.22 + Math.sin(clock * 0.42) * 0.28 + phaseX,
+            1.38 + Math.sin(clock * 1.15) * 0.05 + binnsUniforms.uBoost.value * 0.05,
+            -5.95 + Math.cos(clock * 0.35) * 0.14
+          );
+          // Smooth camera-facing yaw in local classroom space so Binns never looks paper-thin
+          group.updateMatrixWorld();
+          invGroupMat.copy(group.matrixWorld).invert();
+          tmpLocalCam.copy(camPos).applyMatrix4(invGroupMat);
+          const toCamYaw = Math.atan2(tmpLocalCam.x - binnsRoot.position.x, tmpLocalCam.z - binnsRoot.position.z);
+          binnsRoot.rotation.y = toCamYaw * 0.78 + Math.sin(clock * 0.38) * 0.10;
+          binnsRoot.rotation.x = 0.03 - binnsUniforms.uBoost.value * 0.05 + Math.sin(clock * 1.5) * 0.018;
+          binnsUniforms.uFade.value = phaseFade;
+
+          if (lectGroup) {
+            lectGroup.position.y = 0.22 + Math.sin(clock * 1.45 + 0.7) * 0.032;
+            lectGroup.rotation.z = 0.05 + Math.sin(clock * 1.1) * 0.035;
+          }
+          if (flipPivot && flipPage) {
+            const flipCyc = (clock * 0.22) % 1.0;
+            const flipU = flipCyc < 0.28 ? (flipCyc / 0.28) : 1.0;
+            const flipEase = flipU * flipU * (3.0 - 2.0 * flipU);
+            flipPivot.rotation.y = -0.24 - flipEase * (Math.PI - 0.48);
+            flipPage.visible = flipCyc < 0.28;
+          }
+
+          if (mPos && mPosAttr) {
+            for (let i = 0; i < MOTE_N; i++) {
+              const a = mSeed[i * 3] + clock * (0.42 + mSeed[i * 3 + 1] * 0.35);
+              const hCycle = (mSeed[i * 3 + 2] + clock * 0.14) % 1.0;
+              const rad = 0.18 + (1.0 - hCycle) * 0.34;
+              mPos[i * 3]     = Math.cos(a) * rad;
+              mPos[i * 3 + 1] = -0.92 + hCycle * 1.02;
+              mPos[i * 3 + 2] = Math.sin(a) * rad * 0.45 - 0.06;
+            }
+            mPosAttr.needsUpdate = true;
+          }
+        }
+
+        // 4 Auto-writing quills on real classroom stone desks
+        const boost = binnsUniforms.uBoost.value;
+        for (const qs of quillSets) {
+          const speed = 1.0 + boost * 1.65;
+          const cyc = (clock * 0.24 * speed + qs.phase) % 1.0;
+          if (cyc < 0.80) {
+            const u = cyc / 0.80;
+            const lineF = u * 4.0;
+            const lineIdx = Math.floor(lineF);
+            const col = lineF - lineIdx;
+            const px = -0.17 + col * 0.33;
+            const pz = -0.075 + lineIdx * 0.052;
+            const sx = Math.sin(clock * 22.0 * speed + qs.phase) * 0.008;
+            const sz = Math.cos(clock * 18.0 * speed + qs.phase) * 0.006;
+            const hoverY = 0.010 + boost * (0.048 + Math.sin(clock * 6.0 + qs.phase) * 0.025);
+            qs.quillPivot.position.set(px + sx, hoverY, pz + sz);
+            qs.quillPivot.rotation.set(
+              0.16 + Math.sin(clock * 20.0 * speed) * 0.07,
+              Math.sin(clock * 3.0 + qs.phase) * 0.15,
+              -0.22 + Math.cos(clock * 19.0 * speed) * 0.08
+            );
+            qs.spark.visible = true;
+            qs.sparkMat._uOp.value = 0.45 + 0.45 * boost + Math.sin(clock * 24.0) * 0.15;
+
+            if (lineIdx !== qs.lastLine) {
+              qs.lastLine = lineIdx;
+              const g = qs.pObj.ctx;
+              if (lineIdx === 0) {
+                const grad = g.createRadialGradient(256, 192, 40, 256, 192, 290);
+                grad.addColorStop(0, '#dfc79a'); grad.addColorStop(1, '#b89866');
+                g.fillStyle = grad; g.fillRect(24, 68, 464, 292);
+              }
+              g.fillStyle = boost > 0.35 ? '#7c4c12' : '#332214';
+              g.font = 'italic 20px Georgia, serif';
+              g.fillText(qs.lines[lineIdx % qs.lines.length], 40, 108 + lineIdx * 52);
+              qs.pObj.tex.needsUpdate = true;
+            }
+          } else {
+            const d = (cyc - 0.80) / 0.20;
+            const arc = Math.sin(d * Math.PI);
+            const toInk = d < 0.42 ? d / 0.42 : (d < 0.62 ? 1.0 : 1.0 - (d - 0.62) / 0.38);
+            const dipDown = (d >= 0.42 && d < 0.62) ? Math.sin(((d - 0.42) / 0.20) * Math.PI) : 0.0;
+            const sx = 0.15, sz = 0.08;
+            qs.quillPivot.position.set(
+              sx + (qs.inkX - sx) * toInk,
+              0.015 + arc * 0.15 - dipDown * 0.085,
+              sz + (qs.inkZ - sz) * toInk
+            );
+            qs.quillPivot.rotation.set(0.08 * (1 - toInk), 0, -0.14 * (1 - toInk));
+            qs.spark.visible = dipDown > 0.2;
+            qs.sparkMat._uOp.value = 0.75;
+          }
+        }
+
+        const near = this.isNear(camPos);
+        if (near && !reflecting && clock - lastDroneToast > 35.0 && revActive < 0.1) {
+          lastDroneToast = clock;
+          window.__HOGWARTS_UI__?.toast(DRONE_QUOTES[quoteIdx++ % DRONE_QUOTES.length]);
+        }
+        return near;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Secrets Registry, Persistence & UI Controller
   // ---------------------------------------------------------------------------
   const SECRETS = [
@@ -10836,6 +11562,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
     { id: 'grandstaircase', name: '大阶梯 · 旋转阶梯与活肖像', place: 3 },
     { id: 'clocktower', name: '钟楼廊桥 · 时间转换器与大雪倒流', place: 13 },
+    { id: 'history', name: '魔法史讲堂 · 宾斯教授与自动羽毛笔', place: 9 },
     { id: 'marauder', name: '西翼石廊 · 活点地图足迹', place: 8 },
     { id: 'owlery', name: '猫头鹰棚 · 海德薇与火漆信', place: 15 },
     { id: 'boathouse', name: '湖畔船屋 · 新生提灯小船', place: 16 },
@@ -11040,6 +11767,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       marauder: [
         { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
       ],
+      history: [
+        { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
+      ],
       transfiguration: [
         { key: 'K', label: '现形咒 · Revelio', action: () => lumos.castRevelio() },
       ],
@@ -11131,6 +11861,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const transfiguration = createTransfigurationEasterEgg(THREE, scene, chunks, uniforms);
       const grandStaircase = createGrandStaircaseEasterEgg(THREE, scene, shader, chunks, uniforms);
       const clockTower = createClockTowerTimeTurnerEasterEgg(THREE, scene, uniforms);
+      const historyClassroom = createHistoryClassroomEasterEgg(THREE, scene, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -11233,6 +11964,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onRevelio(clock, camPos) {
+          if (historyClassroom.isNear(camPos)) {
+            const line = historyClassroom.triggerRevelio(clock);
+            notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast(line);
+            return true;
+          }
           if (clockTower.isNear(camPos)) {
             clockTower.triggerTimeTurn(clock, camPos, latestCamForward);
             notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
@@ -11286,6 +12023,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atTransfiguration = transfiguration.update(clock, camPos, reflecting, enabled);
           const atGrandStaircase = grandStaircase.update(clock, camPos, reflecting, enabled);
           const atClockTower = clockTower.update(clock, camPos, camForward, reflecting, enabled);
+          const atHistory = historyClassroom.update(clock, camPos, reflecting, enabled);
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -11304,8 +12042,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               if (atTransfiguration) notifyDiscovery('transfiguration', '变形庭院 · 麦格教授的银虎斑猫', onAllSecretsFound);
               if (atGrandStaircase) notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
               if (atClockTower) notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
+              if (atHistory) notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
 
               const hintId = atGreenhouse ? 'greenhouse'
+                : atHistory ? 'history'
                 : atTransfiguration ? 'transfiguration'
                 : atGrandStaircase ? 'grandstaircase'
                 : atClockTower ? 'clocktower'
