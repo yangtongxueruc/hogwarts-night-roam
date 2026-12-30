@@ -11703,7 +11703,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         #spellHint {
           position: fixed;
           left: 50%;
-          bottom: 84px;
+          bottom: 102px;
           transform: translate(-50%, 6px);
           display: flex;
           align-items: center;
@@ -11723,6 +11723,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           transition: opacity 0.32s ease, transform 0.32s ease;
           z-index: 6;
         }
+        @media(max-width:1100px){ #spellHint { bottom: 126px; } }
+        @media(max-width:850px),(max-height:550px){ #spellHint { bottom: 78px; } }
         #spellHint.show {
           opacity: 1;
           transform: translate(-50%, 0);
