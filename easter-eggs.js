@@ -11579,6 +11579,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'hourglasses', name: '魔法史前厅 · 四大学院星仪沙漏', place: 7 },
     { id: 'wingedkeys', name: '塔内环廊 · 飞天钥匙群', place: 18 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
+    { id: 'fireworks', name: '咒语 · 城堡庆典烟花', place: null },
   ];
 
   let enabled = true;
@@ -11651,6 +11652,18 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         fireworks.triggerGrandFinale();
         onFireworksCast?.();
         window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！');
+      };
+    }
+
+    const resetBtn = document.getElementById('resetSecretsBtn');
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        discovered.clear();
+        try {
+          localStorage.removeItem('night.secrets');
+        } catch {}
+        renderSecretsUI();
+        window.__HOGWARTS_UI__?.toast(`✦ 已重置霍格沃茨秘密收集进度（0 / ${SECRETS.length}）`);
       };
     }
 
@@ -11914,8 +11927,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       let latestAtPitch = false;
       let latestAtHut = false;
       const onFireworksCast = () => {
+        notifyDiscovery('fireworks', '咒语 · 城堡庆典烟花', onAllSecretsFound);
         if (latestAtTower) notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
-        if (latestAtLake) notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
       };
       const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
         onPatronus(clock, camPos) {
