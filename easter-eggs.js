@@ -11575,6 +11575,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'harbour', name: '地下港口 · 金蛋与人鱼之歌', place: 17 },
     { id: 'palmhouse', name: '棕榈厅 · 魔鬼网与太阳强光咒', place: 11 },
     { id: 'erised', name: '双钟楼门厅 · 厄里斯魔镜', place: 19 },
+    { id: 'hourglasses', name: '魔法史前厅 · 四大学院星仪沙漏', place: 7 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -11820,6 +11821,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       erised: [
         { key: 'K', label: '原形立现 · Revelio', action: () => lumos.castRevelio() },
       ],
+      hourglasses: [
+        { key: 'K', label: '原形立现 · Revelio', action: () => lumos.castRevelio() },
+        { key: 'T', label: '减震止速 · Arresto Momentum', action: () => lumos.castArresto() },
+      ],
     };
 
     let currentId = null;
@@ -11886,6 +11891,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const harbour = window.HogwartsEggModules?.createUndergroundHarbourEasterEgg?.(THREE, scene);
       const palmHouse = window.HogwartsEggModules?.createPalmHouseEasterEgg?.(THREE, scene, shader);
       const erised = window.HogwartsEggModules?.createMirrorOfErisedEasterEgg?.(THREE, scene, camera);
+      const hourglasses = window.HogwartsEggModules?.createHouseHourglassesEasterEgg?.(THREE, scene, camera);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -11939,6 +11945,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onArresto(clock, camPos) {
+          if (hourglasses?.isNear(camPos)) {
+            const frozen = hourglasses.triggerFreeze();
+            notifyDiscovery('hourglasses', '魔法史前厅 · 四大学院星仪沙漏', onAllSecretsFound);
+            if (frozen) {
+              window.__HOGWARTS_UI__?.toast('✦ Arresto Momentum · 减震止速！四院星仪环、流砂与活体院徽瞬间凝滞定格！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 时间恢复流转，四院星仪与流砂再度苏醒！');
+            }
+            return true;
+          }
           if (clockTower.isNear(camPos)) {
             clockTower.triggerTimeTurn(clock, camPos, latestCamForward);
             notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
@@ -12021,6 +12037,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onRevelio(clock, camPos) {
+          if (hourglasses?.isNear(camPos)) {
+            const lit = hourglasses.triggerRevelio();
+            if (lit) {
+              notifyDiscovery('hourglasses', '魔法史前厅 · 四大学院星仪沙漏', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Revelio · 四大学院星仪沙漏苏醒，八圈古铜星环舒展流转，活体院徽浮空显现！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 四院星环缓缓收拢，沙漏重归古董静谧态。');
+            }
+            return true;
+          }
           if (erised?.isNear(camPos)) {
             const lit = erised.triggerRevelio();
             if (lit) {
@@ -12108,6 +12134,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atHarbour = harbour ? harbour.update(clock, camPos, reflecting, enabled) : false;
           const atPalmHouse = palmHouse ? palmHouse.update(clock, camPos, reflecting, enabled) : false;
           const atErised = erised ? erised.update(clock, camPos, reflecting, enabled) : false;
+          const atHourglasses = hourglasses ? hourglasses.update(clock, camPos, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12129,6 +12156,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               if (atHistory) notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
 
               const hintId = atErised ? 'erised'
+                : atHourglasses ? 'hourglasses'
                 : atPalmHouse ? 'palmhouse'
                 : atGreenhouse ? 'greenhouse'
                 : atHistory ? 'history'
