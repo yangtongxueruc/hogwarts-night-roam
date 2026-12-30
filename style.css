@@ -66,7 +66,11 @@ h2{font:600 25px var(--serif);text-align:center;letter-spacing:6px;margin:9px 0 
 #routes button:hover,.wide:hover{background-color:#ebc88826}
 #routes i,.wide i{color:var(--gold)}
 #routes small{letter-spacing:1px;font-size:13px}
-.subtitle{display:flex;justify-content:space-between;color:var(--gold);font-size:13px;letter-spacing:2px;margin:22px 0 12px}
+.subtitle{display:flex;justify-content:space-between;align-items:center;color:var(--gold);font-size:13px;letter-spacing:2px;margin:22px 0 12px}
+.wand-bar select{font:13px var(--serif);letter-spacing:1px;border:1px solid var(--line);border-radius:3px;padding:5px 10px;background:#102034;color:var(--gold);cursor:pointer}
+.secrets-meta{display:inline-flex;align-items:center;gap:12px}
+#resetSecretsBtn{margin-left:12px;color:var(--gold);background:#ebc88818;border:1px solid var(--line);border-radius:3px;padding:4px 11px;font:12px var(--serif);letter-spacing:1.2px;cursor:pointer;transition:background .2s}
+#resetSecretsBtn:hover{background:#ebc88836;color:#fff5dc}
 #tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #tiles button{position:relative;aspect-ratio:1.66;border:1px solid #988562a1;background:#0c1220;overflow:hidden}
 #tiles button:before{content:"";position:absolute;inset:0;background-image:var(--views);background-size:400% 500%;background-position:var(--x) var(--y);transition:transform .35s}

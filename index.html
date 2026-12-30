@@ -38,7 +38,8 @@
 <small>CAMPUS GUIDE</small><h2>地点导览</h2>
 <div id="routes"><button data-tour="0"><i data-icon="play"></i>庭院至礼堂 <small>21 秒</small></button><button data-tour="1"><i data-icon="play"></i>西翼至图书馆 <small>34 秒</small></button></div>
 <div class="subtitle"><span>自由前往</span><span id="visited"></span></div><div id="tiles"></div>
-<div class="subtitle"><span>霍格沃茨秘密</span><span id="secretsCount"></span></div><div id="secretsList"></div>
+<div class="subtitle wand-bar"><span>手持魔杖</span><select id="wandStyle"><option value="elder">老魔杖 · 接骨木</option><option value="harry">哈利 · 冬青木</option><option value="hermione">赫敏 · 葡萄藤</option><option value="voldemort">伏地魔 · 紫杉木</option><option value="none">隐藏魔杖</option></select></div>
+<div class="subtitle secrets-bar"><span>霍格沃茨秘密</span><span class="secrets-meta"><span id="secretsCount"></span><button id="resetSecretsBtn" type="button" class="mini-btn">重置进度</button></span></div><div id="secretsList"></div>
 </dialog>
 <dialog id="settings">
 <button class="close" data-icon="close" title="关闭"></button><small>EXPLORATION</small><h2>漫游设置</h2>
@@ -51,10 +52,8 @@
 <div class="row">穿墙漫游（G） <button id="ghost">关闭</button></div>
 <div class="row">地标提示 <button id="pins">开启</button></div>
 <div class="row">魔法彩蛋 <button id="easterEggs">开启</button></div>
-<label class="row">手持魔杖 <select id="wandStyle"><option value="elder">老魔杖 · 接骨木</option><option value="harry">哈利 · 冬青木</option><option value="hermione">赫敏 · 葡萄藤</option><option value="voldemort">伏地魔 · 紫杉木</option><option value="none">隐藏魔杖</option></select></label>
 <div class="row">荧光闪烁（L） <button id="lumosBtn">关闭</button></div>
 <div class="row">城堡庆典烟花（B） <button id="fireworksBtn">燃放齐射</button></div>
-<div class="row">霍格沃茨秘密进度 <button id="resetSecretsBtn">重置进度</button></div>
 <div class="row">基础魔咒（荧光/现形/守护/悬浮/烟花） <span>L K P V B</span></div>
 <div class="row">场景魔咒（止速/清水/飞来/移动） <span>T U J O</span></div>
 <label class="row">降雪（N） <select id="snow"><option value="0">无雪</option><option value="0.48">小雪</option><option value="1" selected>飘雪</option><option value="1.92">大雪</option></select></label>

@@ -7138,9 +7138,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       group,
       isNear(camPos) {
         return (
-          Math.hypot(camPos.x - 220, camPos.y - 68) < 165 ||
-          Math.hypot(camPos.x - 276, camPos.y - 141) < 120 ||
-          Math.hypot(camPos.x - 179, camPos.y + 15.36) < 90
+          Math.hypot(camPos.x - 220, camPos.y - 68) < 110 ||
+          Math.hypot(camPos.x - 276, camPos.y - 141) < 68 ||
+          Math.hypot(camPos.x - 179, camPos.y + 15.36) < 65
         );
       },
       triggerLumos(clock, isOn) {
