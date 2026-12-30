@@ -11598,6 +11598,17 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     const countEl = document.getElementById('secretsCount');
     const listEl = document.getElementById('secretsList');
     if (countEl) countEl.textContent = `已发现 ${discovered.size} / ${SECRETS.length}`;
+    const tileBtns = document.querySelectorAll('#tiles > button');
+    if (tileBtns.length) {
+      const secretPlaces = new Set();
+      for (const s of SECRETS) {
+        if (s.place !== null && discovered.has(s.id)) secretPlaces.add(s.place);
+      }
+      tileBtns.forEach((btn, idx) => {
+        const star = btn.querySelector('b');
+        if (star) star.hidden = !secretPlaces.has(idx);
+      });
+    }
     if (!listEl) return;
     listEl.replaceChildren();
     for (const s of SECRETS) {
@@ -11661,9 +11672,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         discovered.clear();
         try {
           localStorage.removeItem('night.secrets');
+          localStorage.removeItem('night.visit');
         } catch {}
+        window.__HOGWARTS_UI__?.resetVisits?.();
+        const vEl = document.getElementById('visited');
+        if (vEl) vEl.textContent = '已到访 0 / 20';
         renderSecretsUI();
-        window.__HOGWARTS_UI__?.toast(`✦ 已重置霍格沃茨秘密收集进度（0 / ${SECRETS.length}）`);
+        window.__HOGWARTS_UI__?.toast(`✦ 已重置霍格沃茨探索与秘密进度（0 / ${SECRETS.length}）`);
       };
     }
 
