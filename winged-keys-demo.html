@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>飞天钥匙群 · Winged Keys — 塔内环廊 3D 预览 Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#07080d;font-family:"Georgia","Songti SC","Noto Serif SC",serif;color:#ece0c8}
+#c{display:block;width:100vw;height:100vh}
+#hud{position:fixed;top:16px;left:20px;z-index:10;pointer-events:none;max-width:520px}
+#hud h1{font-size:19px;letter-spacing:2px;color:#f3d691;text-shadow:0 2px 12px rgba(0,0,0,.92);font-weight:600}
+#hud p{margin-top:6px;font-size:12.5px;line-height:1.65;color:#cbbda0;text-shadow:0 1px 6px rgba(0,0,0,.92)}
+#legend{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;letter-spacing:.4px}
+.tag{padding:3px 9px;border-radius:4px;background:rgba(12,15,24,.76);border:1px solid rgba(255,255,255,.14)}
+.tag.hero{border-color:rgba(122,190,255,.55);color:#b7dcff}
+.tag.swarm{border-color:rgba(218,186,120,.45);color:#ecd7aa}
+#status{position:fixed;bottom:64px;right:20px;z-index:10;font-size:12px;color:#d8caa8;background:rgba(10,12,18,.76);border:1px solid rgba(218,178,96,.3);padding:6px 13px;border-radius:6px;backdrop-filter:blur(6px)}
+#controls{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:8px;flex-wrap:nowrap;justify-content:center;background:rgba(12,15,24,.8);border:1px solid rgba(218,178,96,.34);backdrop-filter:blur(8px);padding:8px 12px;border-radius:9px;white-space:nowrap}
+button{background:rgba(36,30,22,.88);color:#ebd7ad;border:1px solid rgba(218,178,96,.42);padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;transition:all .2s;font-family:inherit;letter-spacing:.4px}
+button:hover{background:rgba(76,58,30,.92);border-color:#f3d691;color:#fff5dc}
+button.active{background:linear-gradient(180deg,#b88935,#7d591b);color:#fff8e6;border-color:#ffe39e;box-shadow:0 0 14px rgba(235,185,84,.42)}
+button.accio{background:linear-gradient(180deg,#3d74b0,#1e4472);color:#e9f6ff;border-color:#a2d8ff;box-shadow:0 0 16px rgba(110,192,255,.48)}
+button.freeze{background:linear-gradient(180deg,#5b7499,#2b3c57);color:#eef6ff;border-color:#c4e2ff;box-shadow:0 0 14px rgba(165,212,255,.44)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <h1>飞天钥匙群 · THE WINGED KEYS</h1>
+  <p>塔内环廊石室 × 34 把古董雕花钥匙 × 虹彩半透明羽翼（含 1 把原著「亮蓝断翼古银主钥匙」）<br>按 <b>J</b> 施放 <b>飞来咒 · Accio</b>（或 <b>K</b>）唤来断翼主钥匙；按 <b>T</b> 施放 <b>减震止速 · Arresto</b> 半空定格</p>
+  <div id="legend">
+    <span class="tag hero">✦ 断翼主钥匙 · 古旧大银 × 亮蓝折损羽翼</span>
+    <span class="tag swarm">33 把青铜 / 锡铁 / 做旧黄铜雕花钥匙</span>
+  </div>
+</div>
+<div id="status">静谧态 · 钥匙群环飞</div>
+<div id="controls">
+  <button id="btnAccio">J / K · 飞来咒 Accio</button>
+  <button id="btnFreeze">T · 减震止速 Arresto</button>
+  <button id="btnCamSwarm" class="active">廊门全景</button>
+  <button id="btnCamHero">断翼主钥匙特写</button>
+  <button id="btnCamVault">仰视旋舞</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090b12);
+scene.fog = new THREE.FogExp2(0x090b12, 0.048);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 80);
+camera.position.set(0, 1.85, 5.4);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 1.75, 0.0);
+controls.minDistance = 0.65;
+controls.maxDistance = 12.0;
+controls.maxPolarAngle = Math.PI * 0.68;
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(19911031);
+
+// ============================================================================
+// 1. Procedural Geometry Builders (Watertight Outward-Wound BufferGeometry)
+// ============================================================================
+function createMeshAccumulator() {
+  return { pos: [], nor: [], uv: [], idx: [] };
+}
+
+function finalizeGeometry(acc) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(acc.pos), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(acc.nor), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(acc.uv), 2));
+  geo.setIndex(acc.idx);
+  return geo;
+}
+
+// Watertight Lathe around Y axis with guaranteed outward-facing normals
+function addLathe(acc, profile, segs = 20, offsetY = 0) {
+  const base = acc.pos.length / 3;
+  const rows = profile.length;
+  const stride = segs + 1;
+  for (let i = 0; i < rows; i++) {
+    const [r, y] = profile[i];
+    const [r0, y0] = profile[Math.max(0, i - 1)];
+    const [r1, y1] = profile[Math.min(rows - 1, i + 1)];
+    const dy = y1 - y0;
+    const dr = r1 - r0;
+    let nr = dy, ny = -dr;
+    const len = Math.hypot(nr, ny) || 1;
+    nr /= len; ny /= len;
+    const v = i / (rows - 1);
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      acc.pos.push(ca * r, y + offsetY, sa * r);
+      acc.nor.push(ca * nr, ny, sa * nr);
+      acc.uv.push(s / segs, v);
+    }
+  }
+  for (let i = 0; i < rows - 1; i++) {
+    for (let s = 0; s < segs; s++) {
+      const a = base + i * stride + s;
+      // Outward winding: (a, a+stride, a+stride+1, a+1)
+      acc.idx.push(a, a + stride, a + stride + 1, a, a + stride + 1, a + 1);
+    }
+  }
+}
+
+// Smooth 3D circular tube swept along arbitrary point array (for gothic filigree bows)
+function addTube(acc, points, radius, radialSegs = 10, closed = false, radiusFn = null) {
+  const n = points.length;
+  if (n < 2) return;
+  const base = acc.pos.length / 3;
+  const stride = radialSegs + 1;
+  const tangents = [];
+  for (let i = 0; i < n; i++) {
+    const pPrev = points[closed ? (i - 1 + n) % n : Math.max(0, i - 1)];
+    const pNext = points[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    const t = new THREE.Vector3().subVectors(pNext, pPrev).normalize();
+    tangents.push(t);
+  }
+  // Parallel transport frame to prevent twisting
+  const normals = [];
+  const binormals = [];
+  let n0 = new THREE.Vector3(0, 0, 1);
+  if (Math.abs(tangents[0].dot(n0)) > 0.9) n0.set(1, 0, 0);
+  const b0 = new THREE.Vector3().crossVectors(tangents[0], n0).normalize();
+  n0 = new THREE.Vector3().crossVectors(b0, tangents[0]).normalize();
+  normals.push(n0);
+  binormals.push(b0);
+  for (let i = 1; i < n; i++) {
+    const prevN = normals[i - 1].clone();
+    const t = tangents[i];
+    prevN.addScaledVector(t, -prevN.dot(t));
+    if (prevN.lengthSq() < 1e-6) prevN.set(0, 0, 1);
+    prevN.normalize();
+    const b = new THREE.Vector3().crossVectors(t, prevN).normalize();
+    normals.push(prevN);
+    binormals.push(b);
+  }
+  const ringCount = closed ? n + 1 : n;
+  for (let ri = 0; ri < ringCount; ri++) {
+    const i = ri % n;
+    const p = points[i];
+    const u = ri / (ringCount - 1);
+    const rad = radiusFn ? radiusFn(u) : radius;
+    const N = normals[i], B = binormals[i];
+    for (let s = 0; s <= radialSegs; s++) {
+      const ang = (s / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const nx = N.x * ca + B.x * sa;
+      const ny = N.y * ca + B.y * sa;
+      const nz = N.z * ca + B.z * sa;
+      acc.pos.push(p.x + nx * rad, p.y + ny * rad, p.z + nz * rad);
+      acc.nor.push(nx, ny, nz);
+      acc.uv.push(s / radialSegs, u);
+    }
+  }
+  for (let ri = 0; ri < ringCount - 1; ri++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = base + ri * stride + s;
+      acc.idx.push(a, a + 1, a + stride + 1, a, a + stride + 1, a + stride);
+    }
+  }
+  if (!closed) {
+    // Solid end-caps
+    const capEnds = [[0, -1], [n - 1, 1]];
+    for (const [idxEnd, sign] of capEnds) {
+      const cIdx = acc.pos.length / 3;
+      const p = points[idxEnd];
+      const t = tangents[idxEnd].clone().multiplyScalar(sign);
+      acc.pos.push(p.x, p.y, p.z);
+      acc.nor.push(t.x, t.y, t.z);
+      acc.uv.push(0.5, 0.5);
+      const rad = radiusFn ? radiusFn(idxEnd === 0 ? 0 : 1) : radius;
+      const N = normals[idxEnd], B = binormals[idxEnd];
+      const ringBase = acc.pos.length / 3;
+      for (let s = 0; s <= radialSegs; s++) {
+        const ang = (s / radialSegs) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        acc.pos.push(p.x + (N.x * ca + B.x * sa) * rad, p.y + (N.y * ca + B.y * sa) * rad, p.z + (N.z * ca + B.z * sa) * rad);
+        acc.nor.push(t.x, t.y, t.z);
+        acc.uv.push(0.5 + 0.5 * ca, 0.5 + 0.5 * sa);
+      }
+      for (let s = 0; s < radialSegs; s++) {
+        if (sign > 0) acc.idx.push(cIdx, ringBase + s, ringBase + s + 1);
+        else acc.idx.push(cIdx, ringBase + s + 1, ringBase + s);
+      }
+    }
+  }
+}
+
+// Solid box with clean outward normals (for ornate key bit / teeth)
+function addSolidBox(acc, cx, cy, cz, wx, wy, wz) {
+  const hx = wx * 0.5, hy = wy * 0.5, hz = wz * 0.5;
+  const faces = [
+    [[ 1,0,0], [[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz],[hx,-hy,hz]]],
+    [[-1,0,0], [[-hx,-hy,hz],[-hx,hy,hz],[-hx,hy,-hz],[-hx,-hy,-hz]]],
+    [[0, 1,0], [[-hx,hy,-hz],[-hx,hy,hz],[hx,hy,hz],[hx,hy,-hz]]],
+    [[0,-1,0], [[-hx,-hy,hz],[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz]]],
+    [[0,0, 1], [[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]]],
+    [[0,0,-1], [[hx,-hy,-hz],[-hx,-hy,-hz],[-hx,hy,-hz],[hx,hy,-hz]]]
+  ];
+  for (const [n, verts] of faces) {
+    const b = acc.pos.length / 3;
+    const uvs = [[0,0],[1,0],[1,1],[0,1]];
+    for (let i = 0; i < 4; i++) {
+      acc.pos.push(cx + verts[i][0], cy + verts[i][1], cz + verts[i][2]);
+      acc.nor.push(n[0], n[1], n[2]);
+      acc.uv.push(uvs[i][0], uvs[i][1]);
+    }
+    acc.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+}
+
+// Build 3 distinct antique skeleton-key archetypes + 1 Imperial Hero Key
+function buildKeyMetalGeometry(variant, isHero) {
+  const acc = createMeshAccumulator();
+
+  // 1. Turned antique barrel shaft + baroque baluster collar rings (watertight lathe)
+  const shaftProfile = [
+    [0.001, -0.52],
+    [0.020, -0.52],
+    [0.026, -0.50],
+    [0.020, -0.47],
+    [0.021, -0.22],
+    [0.032, -0.20],
+    [0.022, -0.18],
+    [0.022,  0.06],
+    [0.036,  0.085],
+    [0.026,  0.11],
+    [0.042,  0.145], // wing mount collar
+    [0.030,  0.175],
+    [0.048,  0.205],
+    [0.034,  0.235],
+    [0.001,  0.245]
+  ];
+  addLathe(acc, shaftProfile, isHero ? 20 : 14);
+
+  // Small decorative wing-socket bosses on left & right of collar
+  for (const side of [-1, 1]) {
+    addSolidBox(acc, side * 0.042, 0.145, -0.006, 0.032, 0.036, 0.028);
+  }
+
+  // 2. Sculpted 3D Filigree Bow (Head)
+  const tubeR = isHero ? 0.020 : 0.017;
+  if (isHero) {
+    // Imperial Gothic Cathedral Crown Bow: pointed outer arch + triple trefoil + inner cross + spire finial
+    const outerPts = [];
+    for (let i = 0; i <= 28; i++) {
+      const t = i / 28;
+      const a = t * Math.PI * 2;
+      const rx = 0.165 * Math.sin(a);
+      const ry = 0.195 * (1 - Math.cos(a)) * 0.5 + 0.02 * Math.sin(a * 2);
+      // Pointed gothic apex at top (a = PI)
+      const apex = Math.pow(Math.max(0, -Math.cos(a)), 3.0) * 0.055;
+      outerPts.push(new THREE.Vector3(rx, 0.225 + ry + apex, 0));
+    }
+    addTube(acc, outerPts, tubeR * 1.05, 10, true);
+
+    // Three interlocking trefoil medallions inside the crown bow
+    const lobes = [[0, 0.455, 0.072], [-0.078, 0.345, 0.068], [0.078, 0.345, 0.068]];
+    for (const [lx, ly, lr] of lobes) {
+      const pts = [];
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        pts.push(new THREE.Vector3(lx + Math.cos(a) * lr, ly + Math.sin(a) * lr, 0));
+      }
+      addTube(acc, pts, tubeR * 0.72, 8, true);
+    }
+    // Central gothic spire finial solidly seated onto top of the crown arch (y ≈ 0.475)
+    addLathe(acc, [
+      [0.001, 0.452], [0.026, 0.472], [0.015, 0.498], [0.024, 0.525], [0.001, 0.585]
+    ], 12);
+    // Side gothic crocket scrolls
+    for (const side of [-1, 1]) {
+      const scroll = [];
+      for (let i = 0; i <= 12; i++) {
+        const u = i / 12;
+        const ang = u * Math.PI * 1.35;
+        scroll.push(new THREE.Vector3(
+          side * (0.145 + Math.sin(ang) * 0.052),
+          0.26 + u * 0.14 - Math.cos(ang) * 0.022,
+          0
+        ));
+      }
+      addTube(acc, scroll, tubeR * 0.65, 7, false);
+    }
+  } else if (variant === 0) {
+    // Variant 0: Classic Medieval Gothic Trefoil Clover Bow
+    const lobes = [[0, 0.44, 0.088], [-0.082, 0.33, 0.082], [0.082, 0.33, 0.082]];
+    for (const [lx, ly, lr] of lobes) {
+      const pts = [];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        pts.push(new THREE.Vector3(lx + Math.cos(a) * lr, ly + Math.sin(a) * lr, 0));
+      }
+      addTube(acc, pts, tubeR, 8, true);
+    }
+    addLathe(acc, [[0.001, 0.51], [0.022, 0.535], [0.001, 0.595]], 10);
+  } else if (variant === 1) {
+    // Variant 1: Baroque Symmetrical Heart-Scroll Bow
+    for (const side of [-1, 1]) {
+      const pts = [];
+      for (let i = 0; i <= 18; i++) {
+        const u = i / 18;
+        const a = u * Math.PI;
+        const x = side * (0.135 * Math.pow(Math.sin(a), 0.85) + 0.025 * Math.sin(a * 2.0));
+        const y = 0.235 + 0.25 * (1 - Math.cos(a)) * 0.5 + 0.04 * Math.sin(a);
+        pts.push(new THREE.Vector3(x, y, 0));
+      }
+      addTube(acc, pts, tubeR, 8, false);
+      // Inner curl
+      const curl = [];
+      for (let i = 0; i <= 12; i++) {
+        const u = i / 12;
+        const a = u * Math.PI * 1.45;
+        curl.push(new THREE.Vector3(
+          side * (0.055 + Math.cos(a) * 0.042),
+          0.35 + Math.sin(a) * 0.048,
+          0
+        ));
+      }
+      addTube(acc, curl, tubeR * 0.72, 7, false);
+    }
+    addLathe(acc, [[0.001, 0.47], [0.024, 0.50], [0.001, 0.57]], 10);
+  } else {
+    // Variant 2: Gothic Quatrefoil Rose Medallion Bow
+    const outer = [];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      outer.push(new THREE.Vector3(Math.cos(a) * 0.145, 0.375 + Math.sin(a) * 0.145, 0));
+    }
+    addTube(acc, outer, tubeR, 8, true);
+    const quat = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const r = 0.088 + 0.032 * Math.cos(a * 4.0);
+      quat.push(new THREE.Vector3(Math.cos(a) * r, 0.375 + Math.sin(a) * r, 0));
+    }
+    addTube(acc, quat, tubeR * 0.72, 7, true);
+    addLathe(acc, [[0.001, 0.50], [0.020, 0.525], [0.001, 0.58]], 10);
+  }
+
+  // 3. Ornate Cutout Warded Bit (Teeth) — solid multi-tiered medieval wards
+  const bitZ = 0.022;
+  // Upper & lower ward bars + notched bridges
+  addSolidBox(acc, 0.068, -0.34, 0, 0.105, 0.028, bitZ);
+  addSolidBox(acc, 0.074, -0.455, 0, 0.118, 0.030, bitZ);
+  addSolidBox(acc, 0.116, -0.398, 0, 0.028, 0.135, bitZ);
+  addSolidBox(acc, 0.066, -0.398, 0, 0.024, 0.062, bitZ * 0.85);
+  addSolidBox(acc, 0.142, -0.352, 0, 0.026, 0.044, bitZ * 0.9);
+  addSolidBox(acc, 0.142, -0.444, 0, 0.026, 0.046, bitZ * 0.9);
+  if (isHero) {
+    // Double-sided symmetrical gothic cathedral bit for the One True Key
+    addSolidBox(acc, -0.064, -0.345, 0, 0.095, 0.026, bitZ);
+    addSolidBox(acc, -0.068, -0.452, 0, 0.105, 0.028, bitZ);
+    addSolidBox(acc, -0.108, -0.398, 0, 0.026, 0.125, bitZ);
+    addSolidBox(acc, -0.060, -0.398, 0, 0.022, 0.056, bitZ * 0.85);
+  }
+
+  return finalizeGeometry(acc);
+}
+
+// Build delicate curved 3D gossamer/feathered wing pair (2 forewings + 2 hindwings)
+// Encodes wing side (aWingMeta.x = -1/+1), isHind (aWingMeta.y = 0/1), spanU (uv.x)
+function buildWingGeometry(isBentRight) {
+  const pos = [], nor = [], uv = [], meta = [], idx = [];
+
+  function addSingleWing(side, isHind, bendRight) {
+    const segU = 18, segV = 8;
+    const base = pos.length / 3;
+    const len = isHind ? 0.35 : 0.56;
+    const maxW = isHind ? 0.135 : 0.195;
+    const yOffset = isHind ? 0.115 : 0.155;
+    const sweepBack = isHind ? -0.14 : -0.06;
+    const sweepUp = isHind ? -0.05 : 0.11;
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU; // 0 = shoulder root, 1 = wing tip
+      // Organic lacewing / feathered silhouette width profile
+      const leadCurve = Math.sin(Math.pow(u, 0.62) * Math.PI) * (1.0 - 0.16 * u);
+      const width = maxW * (0.14 + 0.86 * leadCurve);
+      // Two jagged torn feather notches on the crumpled/broken right hero wing!
+      let notch = 1.0;
+      if (bendRight) {
+        if (u > 0.36 && u < 0.54) notch -= 0.42 * Math.sin(((u - 0.36) / 0.18) * Math.PI);
+        if (u > 0.66 && u < 0.84) notch -= 0.38 * Math.sin(((u - 0.66) / 0.18) * Math.PI);
+      }
+
+      // Spanwise base position
+      let spanX = side * (0.04 + u * len);
+      let spanY = yOffset + u * sweepUp + Math.sin(u * Math.PI) * (isHind ? 0.015 : 0.055);
+      let spanZ = -0.01 + u * sweepBack - Math.pow(u, 1.8) * 0.05;
+
+      // Iconic snapped & crumpled right forewing on the One True Key (~68 deg sharp break + crumple waves)
+      let crumpleZ = 0.0;
+      let crumpleY = 0.0;
+      if (bendRight && u > 0.35) {
+        const bu = (u - 0.35) / 0.65;
+        const bendAngle = 1.18; // ~68 degrees sharp downward snap!
+        const dx = (u - 0.35) * len;
+        spanX = side * (0.04 + 0.35 * len + dx * Math.cos(bendAngle));
+        spanY = (yOffset + 0.35 * sweepUp + Math.sin(0.35 * Math.PI) * 0.055) - dx * Math.sin(bendAngle) * 1.05;
+        spanZ += bu * 0.11;
+        // Multi-ridge crumpled feather folds along the broken half
+        crumpleZ = Math.sin(bu * Math.PI * 3.5) * 0.042 * bu;
+        crumpleY = Math.cos(bu * Math.PI * 4.0) * 0.024 * bu;
+      } else if (isBentRight && side > 0 && isHind && u > 0.25) {
+        // Right hindwing also visibly droops slightly from the injury
+        const bu = (u - 0.25) / 0.75;
+        spanY -= bu * 0.10;
+        spanZ += bu * 0.04;
+      }
+
+      for (let iv = 0; iv <= segV; iv++) {
+        const v = iv / segV; // 0 = leading edge, 1 = trailing edge
+        // Chordwise offset: leading edge slightly above, trailing edge sweeps down & back
+        const chord = (v - 0.28) * width * notch;
+        const camber = Math.sin(v * Math.PI) * 0.022 * Math.sin(u * Math.PI);
+        const foldTwist = (bendRight && u > 0.35) ? Math.sin((u - 0.35) * 14.0 + v * 5.0) * 0.026 * v : 0.0;
+        const px = spanX;
+        const py = spanY - chord * 0.78 + camber + crumpleY;
+        const pz = spanZ - chord * 0.58 + crumpleZ + foldTwist;
+
+        pos.push(px, py, pz);
+        nor.push(0, 0.55, 0.835);
+        uv.push(u, v);
+        meta.push(side, isHind ? 1.0 : 0.0, bendRight ? 1.0 : 0.0);
+      }
+    }
+
+    const stride = segV + 1;
+    for (let iu = 0; iu < segU; iu++) {
+      for (let iv = 0; iv < segV; iv++) {
+        const a = base + iu * stride + iv;
+        idx.push(a, a + stride, a + stride + 1, a, a + stride + 1, a + 1);
+      }
+    }
+  }
+
+  addSingleWing(-1, false, false);
+  addSingleWing( 1, false, isBentRight);
+  addSingleWing(-1, true,  false);
+  addSingleWing( 1, true,  false);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+  geo.setAttribute('aWingMeta', new THREE.BufferAttribute(new Float32Array(meta), 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ============================================================================
+// 2. Custom Shaders (Antique Patina Metal + Iridescent Gossamer Wings)
+// ============================================================================
+const sharedUniforms = {
+  uTime: { value: 0 },
+  uFlightTime: { value: 0 },
+  uAccio: { value: 0 },
+  uFreeze: { value: 0 }
+};
+
+function createKeyMetalMaterial(palette) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedUniforms.uTime,
+      uAccio: sharedUniforms.uAccio,
+      uBaseColor: { value: new THREE.Color(palette.base) },
+      uSpecColor: { value: new THREE.Color(palette.spec) },
+      uRimColor: { value: new THREE.Color(palette.rim) },
+      uIsHero: { value: palette.isHero ? 1.0 : 0.0 }
+    },
+    vertexShader: `
+      varying vec3 vWPos;
+      varying vec3 vWNor;
+      varying vec2 vUv;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz;
+        vWNor = normalize(mat3(modelMatrix) * normal);
+        vUv = uv;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uAccio;
+      uniform vec3 uBaseColor;
+      uniform vec3 uSpecColor;
+      uniform vec3 uRimColor;
+      uniform float uIsHero;
+      varying vec3 vWPos;
+      varying vec3 vWNor;
+      varying vec2 vUv;
+
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float noise3(vec3 p) {
+        vec3 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+              mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+              mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+
+      void main() {
+        vec3 N = normalize(vWNor);
+        vec3 V = normalize(cameraPosition - vWPos);
+
+        // Antique tarnished patina variation
+        float pat = noise3(vWPos * 14.0) * 0.65 + noise3(vWPos * 32.0) * 0.35;
+        vec3 albedo = uBaseColor * (0.68 + 0.44 * pat);
+
+        // Warm wall-lantern key light (rear-top center) + cool moonlight rim (front-left)
+        vec3 L1 = normalize(vec3(0.15, 2.8, -2.5) - vWPos);
+        vec3 L2 = normalize(vec3(-2.6, 3.2, 4.2));
+        vec3 L3 = normalize(vec3(2.4, -0.6, 2.6));
+
+        float d1 = max(dot(N, L1), 0.0);
+        float d2 = max(dot(N, L2), 0.0);
+        float d3 = max(dot(N, L3), 0.0);
+
+        vec3 H1 = normalize(L1 + V);
+        vec3 H2 = normalize(L2 + V);
+        float s1 = pow(max(dot(N, H1), 0.0), 42.0);
+        float s2 = pow(max(dot(N, H2), 0.0), 56.0);
+
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+
+        vec3 col = albedo * (0.28 + d1 * vec3(1.18, 0.94, 0.66) * 0.85 + d2 * vec3(0.68, 0.82, 1.05) * 0.58 + d3 * vec3(0.95, 0.80, 0.58) * 0.32);
+        col += uSpecColor * (s1 * 1.15 + s2 * 0.95) * (0.75 + 0.4 * pat);
+        col += uRimColor * fres * (0.45 + 0.45 * uIsHero + 0.45 * uAccio * uIsHero);
+
+        // Subtle magical enchantment glint on Hero Key
+        if (uIsHero > 0.5) {
+          float pulse = 0.5 + 0.5 * sin(uTime * 3.2 + vWPos.y * 5.0);
+          col += vec3(0.28, 0.58, 0.98) * fres * (0.35 + 0.55 * uAccio) * (0.7 + 0.3 * pulse);
+        }
+
+        col = 1.0 - exp(-col * 1.15);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+}
+
+function createWingMaterial(isHero, flapFreq, flapPhase) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uFlightTime: sharedUniforms.uFlightTime,
+      uTime: sharedUniforms.uTime,
+      uAccio: sharedUniforms.uAccio,
+      uFreeze: sharedUniforms.uFreeze,
+      uIsHero: { value: isHero ? 1.0 : 0.0 },
+      uFlapFreq: { value: flapFreq },
+      uFlapPhase: { value: flapPhase }
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    vertexShader: `
+      attribute vec3 aWingMeta;
+      uniform float uFlightTime;
+      uniform float uTime;
+      uniform float uFreeze;
+      uniform float uIsHero;
+      uniform float uFlapFreq;
+      uniform float uFlapPhase;
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      varying vec3 vWNor;
+      varying vec3 vMeta;
+
+      void main() {
+        vUv = uv;
+        vMeta = aWingMeta;
+        float side = aWingMeta.x;
+        float isHind = aWingMeta.y;
+        float isBent = aWingMeta.z;
+
+        // Organic hummingbird/dragonfly flap with spanwise flexibility lag
+        float u = uv.x;
+        float lag = u * 0.52 + isHind * 0.65;
+        float rawFlap = sin(uFlightTime * uFlapFreq + uFlapPhase - lag);
+        // Subtle living micro-tremor even when frozen by Arresto Momentum
+        float tremor = sin(uTime * 19.0 + uFlapPhase) * 0.045 * uFreeze;
+        float amp = (isHind > 0.5 ? 0.52 : 0.68);
+        float baseLift = 0.0;
+        if (isBent > 0.5) {
+          // Broken right forewing droops heavily and struggles with weak stuttered flutter
+          amp = 0.22;
+          baseLift = -0.26;
+          rawFlap = rawFlap * 0.75 + sin(uFlightTime * uFlapFreq * 2.1 + uFlapPhase) * 0.25;
+        } else if (uIsHero > 0.5 && side < 0.0 && isHind < 0.5) {
+          // Healthy left wing lifts slightly higher to emphasize the lopsided broken-wing silhouette
+          baseLift = 0.16;
+        }
+        float angle = (baseLift + rawFlap * amp + tremor) * (0.20 + 0.80 * u);
+
+        // Rotate wing around shoulder axis (near x = side*0.038, y = 0.145)
+        vec3 p = position;
+        float pivotX = side * 0.038;
+        float pivotY = isHind > 0.5 ? 0.115 : 0.155;
+        float dx = p.x - pivotX;
+        float dy = p.y - pivotY;
+        float ca = cos(angle * side);
+        float sa = sin(angle * side);
+        p.x = pivotX + dx * ca - dy * sa;
+        p.y = pivotY + dx * sa + dy * ca;
+        // Slight feathering twist along chord during upstroke/downstroke
+        p.z += cos(uFlightTime * uFlapFreq + uFlapPhase) * (uv.y - 0.3) * 0.06 * u;
+
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWPos = wp.xyz;
+        vWNor = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uAccio;
+      uniform float uIsHero;
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      varying vec3 vWNor;
+      varying vec3 vMeta;
+
+      void main() {
+        float u = vUv.x;
+        float v = vUv.y;
+
+        // Soft organic feather/lacewing edge fade (strictly ascending smoothstep)
+        float edgeU = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.86, 1.0, u));
+        float edgeV = smoothstep(0.0, 0.10, v) * (1.0 - smoothstep(0.84, 1.0, v));
+        float silhouette = edgeU * edgeV;
+        if (silhouette < 0.01) discard;
+
+        // Delicate botanical / feathered venation
+        float costal = 1.0 - smoothstep(0.02, 0.13, v);
+        // 7 curved radiating feather ribs
+        float fanCoord = (v - 0.08) * 7.2 - pow(u, 1.35) * 3.8;
+        float veinLine = 1.0 - smoothstep(0.04, 0.16, abs(fract(fanCoord) - 0.5) * 2.0);
+        veinLine *= smoothstep(0.08, 0.25, u) * (1.0 - smoothstep(0.75, 0.98, u));
+        // Delicate cross-barbs
+        float microBarb = 1.0 - smoothstep(0.05, 0.22, abs(fract(u * 22.0 + v * 5.0) - 0.5) * 2.0);
+        float veins = clamp(costal * 0.85 + veinLine * 0.52 + microBarb * 0.16, 0.0, 1.0);
+
+        // Thin-film Fresnel iridescence
+        vec3 N = normalize(gl_FrontFacing ? vWNor : -vWNor);
+        vec3 V = normalize(cameraPosition - vWPos);
+        float ndv = abs(dot(N, V));
+        float fres = pow(1.0 - ndv, 2.2);
+
+        vec3 pearl = vec3(0.88, 0.92, 0.97);
+        vec3 goldTint = vec3(0.98, 0.88, 0.68);
+        vec3 iceBlue = vec3(0.58, 0.82, 1.00);
+        vec3 heroSapphire = vec3(0.38, 0.72, 1.00);
+
+        float iridWave = 0.5 + 0.5 * sin(ndv * 9.0 + u * 5.5 - uTime * 1.4);
+        vec3 wingCol = mix(pearl, goldTint, iridWave * 0.45);
+        wingCol = mix(wingCol, iceBlue, fres * 0.65);
+
+        if (uIsHero > 0.5) {
+          // Canon "bright blue wings": vivid luminous cobalt-cerulean to silver-blue feather shimmer
+          vec3 brightBlue = mix(vec3(0.16, 0.54, 1.00), vec3(0.48, 0.82, 1.00), fres * 0.65 + veins * 0.35);
+          wingCol = mix(wingCol, brightBlue, 0.78 + 0.16 * uAccio);
+          // Visible fracture crease & darkened bruised fold at u = 0.35 on the broken right wing
+          if (vMeta.z > 0.5) {
+            float crease = 1.0 - smoothstep(0.0, 0.055, abs(u - 0.35));
+            float crumpleShade = 0.78 + 0.22 * sin((u - 0.35) * 26.0 + v * 6.0);
+            if (u > 0.35) wingCol *= crumpleShade;
+            wingCol += vec3(0.68, 0.90, 1.0) * crease * 0.85;
+          }
+        }
+
+        // Brighten veins slightly like silver-filigree gossamer
+        wingCol += vec3(0.24, 0.28, 0.34) * veins;
+        wingCol = 1.0 - exp(-wingCol * 1.15);
+
+        float alpha = silhouette * (0.30 + 0.34 * veins + 0.32 * fres);
+        alpha = clamp(alpha * (uIsHero > 0.5 ? 1.16 : 0.92), 0.0, 0.92);
+        gl_FragColor = vec4(wingCol, alpha);
+      }
+    `
+  });
+}
+
+// ============================================================================
+// 3. Moody Hogwarts Gothic Tower Chamber Backdrop (Archway + Stone + Lantern)
+// ============================================================================
+function buildChamberBackdrop() {
+  const grp = new THREE.Group();
+
+  // Dark flagstone floor
+  const floorGeo = new THREE.BufferGeometry();
+  const s = 9.0;
+  floorGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    -s, 0, -s,   s, 0, -s,   s, 0, s,   -s, 0, s
+  ]), 3));
+  floorGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0,0, 1,0, 1,1, 0,1]), 2));
+  floorGeo.setIndex([0, 2, 1, 0, 3, 2]);
+  const floorMat = new THREE.ShaderMaterial({
+    uniforms: { uAccio: sharedUniforms.uAccio, uTime: sharedUniforms.uTime },
+    vertexShader: `
+      varying vec3 vWPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uAccio;
+      uniform float uTime;
+      varying vec3 vWPos;
+      void main() {
+        vec2 g = abs(fract(vWPos.xz * 0.85) - 0.5);
+        float mortar = 1.0 - smoothstep(0.45, 0.49, max(g.x, g.y));
+        float dist = length(vWPos.xz);
+        float lanternPool = exp(-length(vWPos.xz - vec2(0.0, -1.6)) * 0.42);
+        float centerGlow = exp(-dist * 0.55) * (0.28 + 0.48 * uAccio);
+        vec3 col = vec3(0.075, 0.082, 0.105) * (0.72 + 0.28 * mortar);
+        col += vec3(0.42, 0.29, 0.15) * lanternPool * 0.45;
+        col += vec3(0.32, 0.56, 0.88) * centerGlow * 0.55;
+        // Subtle Accio golden lock-rune ring on the stone floor
+        if (uAccio > 0.01) {
+          float r1 = 1.0 - smoothstep(0.01, 0.055, abs(dist - 1.35));
+          float r2 = 1.0 - smoothstep(0.008, 0.04, abs(dist - 1.55));
+          float ang = atan(vWPos.z, vWPos.x);
+          float ticks = smoothstep(0.2, 0.8, sin(ang * 24.0 + uTime * 1.4));
+          col += vec3(0.95, 0.78, 0.42) * (r1 * 0.55 + r2 * ticks * 0.35) * uAccio;
+        }
+        float fade = 1.0 - smoothstep(3.5, 8.8, dist);
+        gl_FragColor = vec4(col * fade, 1.0);
+      }
+    `
+  });
+  grp.add(new THREE.Mesh(floorGeo, floorMat));
+
+  // Subtle Gothic Pointed Stone Archway framing the background chamber
+  const archAcc = createMeshAccumulator();
+  const archPts = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    let x, y;
+    if (t <= 0.25) {
+      x = -2.25; y = (t / 0.25) * 2.55;
+    } else if (t <= 0.5) {
+      const u = (t - 0.25) / 0.25;
+      const a = u * Math.PI * 0.44;
+      x = -2.25 + (1 - Math.cos(a)) * 2.65;
+      y = 2.55 + Math.sin(a) * 1.95;
+    } else if (t <= 0.75) {
+      const u = (t - 0.5) / 0.25;
+      const a = (1 - u) * Math.PI * 0.44;
+      x = 2.25 - (1 - Math.cos(a)) * 2.65;
+      y = 2.55 + Math.sin(a) * 1.95;
+    } else {
+      x = 2.25; y = (1 - (t - 0.75) / 0.25) * 2.55;
+    }
+    archPts.push(new THREE.Vector3(x, y, -3.2));
+  }
+  addTube(archAcc, archPts, 0.16, 10, false);
+  const archMat = new THREE.ShaderMaterial({
+    uniforms: { uAccio: sharedUniforms.uAccio },
+    vertexShader: `
+      varying vec3 vWPos; varying vec3 vWNor;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz; vWNor = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uAccio;
+      varying vec3 vWPos; varying vec3 vWNor;
+      void main() {
+        vec3 N = normalize(vWNor);
+        vec3 L = normalize(vec3(0.0, 2.3, -2.5) - vWPos);
+        float diff = max(dot(N, L), 0.0);
+        vec3 col = vec3(0.11, 0.11, 0.13) + vec3(0.32, 0.23, 0.14) * diff * 0.65;
+        col += vec3(0.85, 0.68, 0.36) * uAccio * 0.18 * (0.4 + 0.6 * diff);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  grp.add(new THREE.Mesh(finalizeGeometry(archAcc), archMat));
+
+  // Warm Hanging Wall Lantern Glow Sprite at back center (matching Tower Gallery!)
+  const lanternGeo = new THREE.BufferGeometry();
+  lanternGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 2.35, -3.05]), 3));
+  const lanternMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: sharedUniforms.uTime },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(420.0 / max(-mv.z, 0.5), 18.0, 140.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float flick = 0.94 + 0.06 * sin(uTime * 7.3) * sin(uTime * 3.1);
+        float core = exp(-d * d * 7.5);
+        float halo = exp(-d * 2.6) * 0.42;
+        vec3 col = (vec3(1.0, 0.88, 0.62) * core + vec3(0.92, 0.58, 0.22) * halo) * flick;
+        gl_FragColor = vec4(col, clamp(core + halo, 0.0, 1.0));
+      }
+    `
+  });
+  grp.add(new THREE.Points(lanternGeo, lanternMat));
+
+  return grp;
+}
+scene.add(buildChamberBackdrop());
+
+// ============================================================================
+// 4. Spawn 34 Winged Keys (33 Antique Swarm Keys + 1 Hero Broken-Wing Key)
+// ============================================================================
+const keyGeos = [
+  buildKeyMetalGeometry(0, false),
+  buildKeyMetalGeometry(1, false),
+  buildKeyMetalGeometry(2, false)
+];
+const heroKeyGeo = buildKeyMetalGeometry(0, true);
+const normalWingGeo = buildWingGeometry(false);
+const bentWingGeo = buildWingGeometry(true);
+
+const palettes = [
+  { base: 0xa48554, spec: 0xffe4b0, rim: 0xdcb472, isHero: false }, // Tarnished Victorian bronze
+  { base: 0x867965, spec: 0xe6d6b8, rim: 0xbba480, isHero: false }, // Aged antique brass-pewter
+  { base: 0x7b818c, spec: 0xd4dce6, rim: 0x8ea6c2, isHero: false }, // Darkened wrought iron / pewter
+];
+// Canon: "a big, old-fashioned one — probably silver, like the handle"
+const heroPalette = { base: 0xd2dce8, spec: 0xffffff, rim: 0x6ec0ff, isHero: true };
+
+const keyMaterials = palettes.map(p => createKeyMetalMaterial(p));
+const heroMaterial = createKeyMetalMaterial(heroPalette);
+
+const keys = [];
+const TOTAL_KEYS = 34;
+
+for (let i = 0; i < TOTAL_KEYS; i++) {
+  const isHero = (i === 0);
+  const root = new THREE.Group();
+  const body = new THREE.Mesh(
+    isHero ? heroKeyGeo : keyGeos[i % 3],
+    isHero ? heroMaterial : keyMaterials[i % 3]
+  );
+  const flapFreq = isHero ? 20.5 : (23.0 + rand() * 9.0);
+  const flapPhase = rand() * Math.PI * 2;
+  const wings = new THREE.Mesh(
+    isHero ? bentWingGeo : normalWingGeo,
+    createWingMaterial(isHero, flapFreq, flapPhase)
+  );
+  wings.frustumCulled = false;
+
+  const scale = isHero ? 0.62 : (0.34 + rand() * 0.13);
+  root.scale.setScalar(scale);
+  root.add(body);
+  root.add(wings);
+  scene.add(root);
+
+  keys.push({
+    root,
+    isHero,
+    orbitR: isHero ? 1.45 : (0.75 + rand() * 2.15),
+    orbitY: isHero ? 2.15 : (0.85 + rand() * 2.25),
+    orbitZ: isHero ? -0.45 : (-2.1 + rand() * 3.1),
+    speed: isHero ? 0.62 : (0.48 + rand() * 0.56) * (rand() > 0.5 ? 1 : -1),
+    phase: rand() * Math.PI * 2,
+    bobAmp: isHero ? 0.24 : (0.16 + rand() * 0.32),
+    bobFreq: 1.1 + rand() * 1.4,
+    fig8: rand() * 0.55,
+    vortexAngle: (i / TOTAL_KEYS) * Math.PI * 2,
+    vortexR: 1.45 + (i % 4) * 0.34,
+    vortexY: 0.95 + ((i * 7) % 13) * 0.18,
+    pos: new THREE.Vector3(),
+    prevPos: new THREE.Vector3(),
+    vel: new THREE.Vector3(1, 0, 0)
+  });
+}
+
+// ============================================================================
+// 5. Shimmering Silver-Gold Wing Dust & Accio Summoning Ribbon
+// ============================================================================
+const DUST_COUNT = 240;
+const dustPos = new Float32Array(DUST_COUNT * 3);
+const dustMeta = new Float32Array(DUST_COUNT * 3);
+for (let i = 0; i < DUST_COUNT; i++) {
+  const a = rand() * Math.PI * 2;
+  const r = 0.3 + rand() * 2.8;
+  dustPos[i * 3] = Math.cos(a) * r;
+  dustPos[i * 3 + 1] = 0.5 + rand() * 2.9;
+  dustPos[i * 3 + 2] = -2.4 + rand() * 4.2;
+  dustMeta[i * 3] = rand() * Math.PI * 2;
+  dustMeta[i * 3 + 1] = 0.5 + rand() * 1.2;
+  dustMeta[i * 3 + 2] = rand() > 0.72 ? 1.0 : 0.0; // sapphire vs gold dust
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+dustGeo.setAttribute('aMeta', new THREE.BufferAttribute(dustMeta, 3));
+const dustMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uFlightTime: sharedUniforms.uFlightTime,
+    uAccio: sharedUniforms.uAccio
+  },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute vec3 aMeta;
+    uniform float uFlightTime;
+    uniform float uAccio;
+    varying float vTwinkle;
+    varying float vType;
+    void main() {
+      vec3 p = position;
+      float ph = aMeta.x;
+      float sp = aMeta.y;
+      p.x += sin(uFlightTime * sp * 0.55 + ph) * 0.28;
+      p.y += cos(uFlightTime * sp * 0.45 + ph * 1.3) * 0.22;
+      p.z += sin(uFlightTime * sp * 0.5 + ph * 0.7) * 0.24;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_PointSize = clamp((24.0 + 18.0 * uAccio) * aMeta.y / max(-mv.z, 0.5), 2.0, 14.0);
+      vTwinkle = 0.45 + 0.55 * sin(uFlightTime * 3.8 * sp + ph);
+      vType = aMeta.z;
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: `
+    uniform float uAccio;
+    varying float vTwinkle;
+    varying float vType;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float g = exp(-d * d * 5.2);
+      vec3 col = mix(vec3(1.0, 0.88, 0.62), vec3(0.55, 0.82, 1.0), vType);
+      gl_FragColor = vec4(col * (0.65 + 0.55 * uAccio), g * vTwinkle * (0.58 + 0.35 * uAccio));
+    }
+  `
+});
+const dustPoints = new THREE.Points(dustGeo, dustMat);
+dustPoints.frustumCulled = false;
+scene.add(dustPoints);
+
+// Hero Key Halo Sprite (soft sapphire-gold aura on Accio)
+const heroHaloGeo = new THREE.BufferGeometry();
+heroHaloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0.15, 0]), 3));
+const heroHaloMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: sharedUniforms.uTime, uAccio: sharedUniforms.uAccio },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    uniform float uAccio;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = clamp((130.0 + 210.0 * uAccio) / max(-mv.z, 0.4), 12.0, 260.0);
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform float uAccio;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float pulse = 0.88 + 0.12 * sin(uTime * 3.4);
+      float edgeFade = 1.0 - smoothstep(0.55, 1.0, d);
+      float g = exp(-d * d * 4.5) * edgeFade * (0.24 + 0.44 * uAccio) * pulse;
+      vec3 col = mix(vec3(0.45, 0.78, 1.0), vec3(1.0, 0.86, 0.56), smoothstep(0.0, 0.55, 1.0 - d));
+      gl_FragColor = vec4(col, g);
+    }
+  `
+});
+const heroHalo = new THREE.Points(heroHaloGeo, heroHaloMat);
+keys[0].root.add(heroHalo);
+
+// ============================================================================
+// 6. Procedural Web Audio (Chimes, Flutter & Time-Freeze Resonance)
+// ============================================================================
+let audioCtx = null;
+function playSpellSound(type) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const notes = type === 'accio' ? [587.33, 880.0, 1174.66, 1396.91] : [659.25, 493.88, 392.0];
+    notes.forEach((freq, idx) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type === 'accio' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.065);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.065);
+      gain.gain.exponentialRampToValueAtTime(0.045, now + idx * 0.065 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.065 + 0.9);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + idx * 0.065);
+      osc.stop(now + idx * 0.065 + 0.95);
+    });
+  } catch (_) {}
+}
+
+// ============================================================================
+// 7. Interactive State, Camera Presets & Animation Loop
+// ============================================================================
+let accioActive = false;
+let freezeActive = false;
+let accioBlend = 0;
+let freezeBlend = 0;
+let camLerp = null;
+
+const btnAccio = document.getElementById('btnAccio');
+const btnFreeze = document.getElementById('btnFreeze');
+const statusEl = document.getElementById('status');
+const camBtns = {
+  swarm: document.getElementById('btnCamSwarm'),
+  hero: document.getElementById('btnCamHero'),
+  vault: document.getElementById('btnCamVault')
+};
+
+function updateStatus() {
+  btnAccio.classList.toggle('accio', accioActive);
+  btnFreeze.classList.toggle('freeze', freezeActive);
+  if (freezeActive && accioActive) statusEl.textContent = '减震止速 + 飞来咒 · 主钥匙定格特写';
+  else if (freezeActive) statusEl.textContent = '减震止速 · Arresto — 34 把钥匙悬停凝滞';
+  else if (accioActive) statusEl.textContent = '飞来咒 · Accio — 断翼主钥匙俯冲归位！';
+  else statusEl.textContent = '静谧态 · 钥匙群环飞';
+}
+
+function toggleAccio() {
+  accioActive = !accioActive;
+  playSpellSound('accio');
+  updateStatus();
+}
+
+function toggleFreeze() {
+  freezeActive = !freezeActive;
+  playSpellSound('freeze');
+  updateStatus();
+}
+
+function setCameraPreset(name) {
+  Object.values(camBtns).forEach(b => b.classList.remove('active'));
+  camBtns[name].classList.add('active');
+  if (name === 'swarm') {
+    camLerp = { pos: new THREE.Vector3(0, 1.85, 5.4), target: new THREE.Vector3(0, 1.75, 0.0), t: 0 };
+  } else if (name === 'hero') {
+    if (!accioActive) { accioActive = true; updateStatus(); }
+    camLerp = { pos: new THREE.Vector3(0.42, 1.78, 2.38), target: new THREE.Vector3(0.0, 1.62, 1.25), t: 0 };
+  } else if (name === 'vault') {
+    camLerp = { pos: new THREE.Vector3(-2.1, 0.72, 3.2), target: new THREE.Vector3(0.0, 2.25, -0.6), t: 0 };
+  }
+}
+
+btnAccio.onclick = toggleAccio;
+btnFreeze.onclick = toggleFreeze;
+camBtns.swarm.onclick = () => setCameraPreset('swarm');
+camBtns.hero.onclick = () => setCameraPreset('hero');
+camBtns.vault.onclick = () => setCameraPreset('vault');
+
+window.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === 'j' || k === 'k') toggleAccio();
+  else if (k === 't') toggleFreeze();
+});
+controls.addEventListener('start', () => { camLerp = null; });
+
+const clock = new THREE.Clock();
+let flightTime = 0;
+const tmpPos = new THREE.Vector3();
+const tmpTarget = new THREE.Vector3();
+const tmpUp = new THREE.Vector3(0, 1, 0);
+const tmpMat = new THREE.Matrix4();
+const tmpQuat = new THREE.Quaternion();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  sharedUniforms.uTime.value += dt;
+
+  // Smooth transitions for Accio & Arresto Momentum
+  const targetAccio = accioActive ? 1.0 : 0.0;
+  const targetFreeze = freezeActive ? 1.0 : 0.0;
+  accioBlend += (targetAccio - accioBlend) * Math.min(1, dt * 3.8);
+  freezeBlend += (targetFreeze - freezeBlend) * Math.min(1, dt * 6.5);
+  sharedUniforms.uAccio.value = accioBlend;
+  sharedUniforms.uFreeze.value = freezeBlend;
+
+  const timeScale = 1.0 - freezeBlend * 0.985;
+  flightTime += dt * timeScale;
+  sharedUniforms.uFlightTime.value = flightTime;
+
+  // Update each winged key's organic banking flight or Accio formation
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    k.prevPos.copy(k.pos);
+
+    const t = flightTime * k.speed + k.phase;
+    // Dormant figure-8 / elliptical stone-chamber soaring
+    const dormX = Math.cos(t) * k.orbitR + Math.sin(t * 2.0) * k.fig8 * 0.45;
+    const dormY = k.orbitY + Math.sin(flightTime * k.bobFreq + k.phase) * k.bobAmp;
+    const dormZ = k.orbitZ + Math.sin(t) * k.orbitR * 0.72;
+
+    if (k.isHero) {
+      // On Accio: Hero Key dives smoothly to crisp foreground center (0, 1.62, 1.25)
+      const accX = Math.sin(flightTime * 1.1) * 0.06;
+      const accY = 1.62 + Math.sin(flightTime * 2.2) * 0.05;
+      const accZ = 1.25;
+      k.pos.set(
+        THREE.MathUtils.lerp(dormX, accX, accioBlend),
+        THREE.MathUtils.lerp(dormY, accY, accioBlend),
+        THREE.MathUtils.lerp(dormZ, accZ, accioBlend)
+      );
+      k.root.position.copy(k.pos);
+
+      // Blend from flight banking to graceful upright display rotation
+      tmpPos.subVectors(k.pos, k.prevPos);
+      if (tmpPos.lengthSq() > 1e-7 && accioBlend < 0.75) {
+        k.vel.lerp(tmpPos.normalize(), 0.14);
+      }
+      const flyYaw = Math.atan2(k.vel.x, k.vel.z);
+      const dispYaw = Math.sin(flightTime * 0.65) * 0.34;
+      k.root.rotation.set(
+        THREE.MathUtils.lerp(0.32, 0.06, accioBlend),
+        THREE.MathUtils.lerp(flyYaw, dispYaw, accioBlend),
+        THREE.MathUtils.lerp(-k.vel.x * 0.35 - 0.14, -0.09 + 0.04 * Math.sin(flightTime * 1.8), accioBlend)
+      );
+    } else {
+      // On Accio: Swarm forms a dramatic swirling vortex ring framing the Hero Key
+      const va = k.vortexAngle + flightTime * 0.85 * (i % 2 === 0 ? 1 : -0.75);
+      const accX = Math.cos(va) * k.vortexR;
+      const accY = k.vortexY + Math.sin(flightTime * 2.0 + k.phase) * 0.14;
+      const accZ = -0.55 + Math.sin(va) * 1.15;
+
+      k.pos.set(
+        THREE.MathUtils.lerp(dormX, accX, accioBlend),
+        THREE.MathUtils.lerp(dormY, accY, accioBlend),
+        THREE.MathUtils.lerp(dormZ, accZ, accioBlend)
+      );
+      k.root.position.copy(k.pos);
+
+      tmpPos.subVectors(k.pos, k.prevPos);
+      if (tmpPos.lengthSq() > 1e-8) {
+        k.vel.lerp(tmpPos.normalize(), 0.16);
+      }
+      const yaw = Math.atan2(k.vel.x, k.vel.z);
+      const pitch = 0.28 + Math.max(-0.35, Math.min(0.35, -k.vel.y * 0.8));
+      const bank = Math.max(-0.55, Math.min(0.55, -k.vel.x * 0.42));
+      k.root.rotation.set(pitch, yaw, bank);
+    }
+  }
+
+  // Smooth camera preset transition
+  if (camLerp) {
+    camLerp.t = Math.min(1, camLerp.t + dt * 2.4);
+    const e = 1 - Math.pow(1 - camLerp.t, 3);
+    camera.position.lerp(camLerp.pos, e * 0.16);
+    controls.target.lerp(camLerp.target, e * 0.16);
+    if (camLerp.t >= 1 && camera.position.distanceTo(camLerp.pos) < 0.03) camLerp = null;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

@@ -11576,6 +11576,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'palmhouse', name: '棕榈厅 · 魔鬼网与太阳强光咒', place: 11 },
     { id: 'erised', name: '双钟楼门厅 · 厄里斯魔镜', place: 19 },
     { id: 'hourglasses', name: '魔法史前厅 · 四大学院星仪沙漏', place: 7 },
+    { id: 'wingedkeys', name: '塔内环廊 · 飞天钥匙群', place: 18 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -11825,6 +11826,10 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         { key: 'K', label: '原形立现 · Revelio', action: () => lumos.castRevelio() },
         { key: 'T', label: '减震止速 · Arresto Momentum', action: () => lumos.castArresto() },
       ],
+      wingedkeys: [
+        { key: 'J', label: '飞来咒 · Accio', action: () => lumos.castAccio() },
+        { key: 'T', label: '减震止速 · Arresto Momentum', action: () => lumos.castArresto() },
+      ],
     };
 
     let currentId = null;
@@ -11892,6 +11897,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const palmHouse = window.HogwartsEggModules?.createPalmHouseEasterEgg?.(THREE, scene, shader);
       const erised = window.HogwartsEggModules?.createMirrorOfErisedEasterEgg?.(THREE, scene, camera);
       const hourglasses = window.HogwartsEggModules?.createHouseHourglassesEasterEgg?.(THREE, scene, camera);
+      const wingedKeys = window.HogwartsEggModules?.createWingedKeysEasterEgg?.(THREE, scene);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -11945,6 +11951,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onArresto(clock, camPos) {
+          if (wingedKeys?.isNear(camPos, latestCamForward)) {
+            const frozen = wingedKeys.triggerFreeze();
+            notifyDiscovery('wingedkeys', '塔内环廊 · 飞天钥匙群', onAllSecretsFound);
+            if (frozen) {
+              window.__HOGWARTS_UI__?.toast('✦ Arresto Momentum · 减震止速！34 把飞天钥匙与银尘瞬间半空凝滞！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 时间恢复流转，飞天钥匙群再度振翅盘旋！');
+            }
+            return true;
+          }
           if (hourglasses?.isNear(camPos)) {
             const frozen = hourglasses.triggerFreeze();
             notifyDiscovery('hourglasses', '魔法史前厅 · 四大学院星仪沙漏', onAllSecretsFound);
@@ -11983,6 +11999,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onAccio(clock, camPos) {
+          if (wingedKeys?.isNear(camPos, latestCamForward)) {
+            const summoned = wingedKeys.triggerAccio();
+            notifyDiscovery('wingedkeys', '塔内环廊 · 飞天钥匙群', onAllSecretsFound);
+            if (summoned) {
+              window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒！亮蓝断翼古银主钥匙振翅穿廊归位，满室钥匙旋舞成环！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 断翼主钥匙轻盈退回石室，重新融入环飞的钥匙群。');
+            }
+            return true;
+          }
           if (owlery.isNear(camPos)) {
             owlery.triggerLeviosa(clock);
             notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
@@ -12037,6 +12063,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onRevelio(clock, camPos) {
+          if (wingedKeys?.isNear(camPos, latestCamForward)) {
+            const summoned = wingedKeys.triggerAccio();
+            notifyDiscovery('wingedkeys', '塔内环廊 · 飞天钥匙群', onAllSecretsFound);
+            if (summoned) {
+              window.__HOGWARTS_UI__?.toast('✦ Revelio · 亮蓝断翼古银主钥匙自石室俯冲至石拱门洞中央！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 断翼主钥匙轻盈退回石室，重新融入环飞的钥匙群。');
+            }
+            return true;
+          }
           if (hourglasses?.isNear(camPos)) {
             const lit = hourglasses.triggerRevelio();
             if (lit) {
@@ -12135,6 +12171,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atPalmHouse = palmHouse ? palmHouse.update(clock, camPos, reflecting, enabled) : false;
           const atErised = erised ? erised.update(clock, camPos, reflecting, enabled) : false;
           const atHourglasses = hourglasses ? hourglasses.update(clock, camPos, reflecting, enabled) : false;
+          const atWingedKeys = wingedKeys ? wingedKeys.update(clock, camPos, camForward, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12157,6 +12194,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
               const hintId = atErised ? 'erised'
                 : atHourglasses ? 'hourglasses'
+                : atWingedKeys ? 'wingedkeys'
                 : atPalmHouse ? 'palmhouse'
                 : atGreenhouse ? 'greenhouse'
                 : atHistory ? 'history'
