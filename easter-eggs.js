@@ -11574,6 +11574,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'viaduct', name: '高架桥庭院 · 石像骑士与守护穹顶', place: 6 },
     { id: 'harbour', name: '地下港口 · 金蛋与人鱼之歌', place: 17 },
     { id: 'palmhouse', name: '棕榈厅 · 魔鬼网与太阳强光咒', place: 11 },
+    { id: 'erised', name: '双钟楼门厅 · 厄里斯魔镜', place: 19 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
   ];
 
@@ -11816,6 +11817,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       palmhouse: [
         { key: 'L', label: '太阳强光 · Lumos Solem', action: () => lumos.toggle() },
       ],
+      erised: [
+        { key: 'K', label: '原形立现 · Revelio', action: () => lumos.castRevelio() },
+      ],
     };
 
     let currentId = null;
@@ -11859,7 +11863,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
   window.HogwartsEasterEggs = {
     renderSecretsUI,
-    init({ scene, shader, chunks, flames, uniforms, THREE }) {
+    init({ scene, camera, shader, chunks, flames, uniforms, THREE }) {
       const stagAssets = createStagAssetManager(THREE);
       const greatHall = createGreatHallEasterEgg(THREE, scene, shader, chunks, flames, uniforms);
       const aurora = createAstronomyAuroraEasterEgg(THREE, scene, uniforms);
@@ -11881,6 +11885,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const viaduct = window.HogwartsEggModules?.createViaductCourtyardEasterEgg?.(THREE, scene);
       const harbour = window.HogwartsEggModules?.createUndergroundHarbourEasterEgg?.(THREE, scene);
       const palmHouse = window.HogwartsEggModules?.createPalmHouseEasterEgg?.(THREE, scene, shader);
+      const erised = window.HogwartsEggModules?.createMirrorOfErisedEasterEgg?.(THREE, scene, camera);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -12016,6 +12021,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onRevelio(clock, camPos) {
+          if (erised?.isNear(camPos)) {
+            const lit = erised.triggerRevelio();
+            if (lit) {
+              notifyDiscovery('erised', '双钟楼门厅 · 厄里斯魔镜', onAllSecretsFound);
+              window.__HOGWARTS_UI__?.toast('✦ Revelio · 厄里斯魔镜泛起液态金波，石板映出真意：“I show not your face, but your heart\'s desire”');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 魔镜重归暗银静谧，地面金文缓缓隐去。');
+            }
+            return true;
+          }
           if (harbour?.isNear(camPos)) {
             const opened = harbour.triggerSong();
             if (opened) {
@@ -12067,6 +12082,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       renderSecretsUI();
 
       return {
+        preRender(renderer, mainCam) {
+          if (erised) erised.preRender(renderer, mainCam);
+        },
         renderOverlay(renderer, aspect) {
           lumos.renderOverlay(renderer, aspect);
         },
@@ -12089,6 +12107,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atViaduct = viaduct ? viaduct.update(clock, camPos, reflecting, enabled) : false;
           const atHarbour = harbour ? harbour.update(clock, camPos, reflecting, enabled) : false;
           const atPalmHouse = palmHouse ? palmHouse.update(clock, camPos, reflecting, enabled) : false;
+          const atErised = erised ? erised.update(clock, camPos, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12109,7 +12128,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               if (atClockTower) notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
               if (atHistory) notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
 
-              const hintId = atPalmHouse ? 'palmhouse'
+              const hintId = atErised ? 'erised'
+                : atPalmHouse ? 'palmhouse'
                 : atGreenhouse ? 'greenhouse'
                 : atHistory ? 'history'
                 : atViaduct ? 'viaduct'
