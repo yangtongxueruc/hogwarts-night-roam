@@ -228,7 +228,7 @@
             vLocal = position;
             vec3 p = position;
             // Relax wide T-pose arms slightly downward into a commanding stone-guardian stance
-            float armZone = smoothstep(0.14, 0.28, abs(p.x)) * smoothstep(0.42, 0.62, p.y) * smoothstep(0.86, 0.74, p.y);
+            float armZone = smoothstep(0.14, 0.28, abs(p.x)) * smoothstep(0.42, 0.62, p.y) * (1.0 - smoothstep(0.74, 0.86, p.y));
             float armDist = max(0.0, abs(p.x) - 0.16);
             p.y -= armZone * armDist * 0.42;
             p.z += armZone * armDist * 0.16;
@@ -284,9 +284,9 @@
 
             // Single clean golden awakening sweep + tight recessed hollow helmet visor soul-glow
             float sweep = exp(-pow((vLocal.y - uSweep) * 11.0, 2.0)) * smoothstep(0.0, 0.08, uSweep) * (1.0 - smoothstep(0.92, 1.18, uSweep));
-            float visorSlit = smoothstep(0.865, 0.890, vLocal.y) * smoothstep(0.935, 0.910, vLocal.y)
-                            * smoothstep(0.055, 0.015, abs(vLocal.x + 0.045)) * step(0.0, vLocal.z)
-                            * smoothstep(0.24, 0.06, luma);
+            float visorSlit = smoothstep(0.865, 0.890, vLocal.y) * (1.0 - smoothstep(0.910, 0.935, vLocal.y))
+                            * (1.0 - smoothstep(0.015, 0.055, abs(vLocal.x + 0.045))) * step(0.0, vLocal.z)
+                            * (1.0 - smoothstep(0.06, 0.24, luma));
             vec3 finalCol = lit + vec3(1.0, 0.82, 0.42) * (sweep * 0.45 + visorSlit * 0.95 * uAwake) * uVis;
             gl_FragColor = vec4(finalCol, 1.0);
           }
@@ -655,7 +655,7 @@
             void main() {
               if (uLit < 0.01) discard;
               float d = length((vUv - 0.5) * 2.0);
-              float g = exp(-d*d*4.5) * smoothstep(1.0, 0.45, d) * uLit * (0.88 + 0.12*sin(uTime*7.3)*cos(uTime*11.1)) * 0.34;
+              float g = exp(-d*d*4.5) * (1.0 - smoothstep(0.45, 1.0, d)) * uLit * (0.88 + 0.12*sin(uTime*7.3)*cos(uTime*11.1)) * 0.34;
               if (g < 0.004) discard;
               gl_FragColor = vec4(vec3(0.95, 0.52, 0.16) * g, g);
             }
@@ -687,7 +687,7 @@
         emberMat = new THREE.ShaderMaterial({
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uLit: { value: 0 } },
           vertexShader: `attribute float aLife; varying float vA; uniform float uLit; void main(){ vA=sin(aLife*3.14159)*uLit; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(26.0/max(-mv.z,1.0),1.5,4.5); }`,
-          fragmentShader: `varying float vA; void main(){ float a=smoothstep(0.5,0.05,length(gl_PointCoord-0.5))*vA; if(a<0.01)discard; gl_FragColor=vec4(vec3(0.96,0.62,0.20)*a,a*0.80); }`
+          fragmentShader: `varying float vA; void main(){ float a=(1.0-smoothstep(0.05,0.5,length(gl_PointCoord-0.5)))*vA; if(a<0.01)discard; gl_FragColor=vec4(vec3(0.96,0.62,0.20)*a,a*0.80); }`
         });
         root.add(new THREE.Points(emberGeo, emberMat));
       }
@@ -702,7 +702,7 @@
         root.add(new THREE.Points(sparkGeo, new THREE.ShaderMaterial({
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
           vertexShader: `attribute float aLife,aGold; varying float vA,vGold; void main(){ vA=(1.0-aLife)*smoothstep(0.0,0.08,aLife); vGold=aGold; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(48.0/max(-mv.z,2.0),1.8,6.0)*(0.5+0.5*vA); }`,
-          fragmentShader: `varying float vA,vGold; void main(){ if(vA<0.01)discard; float a=smoothstep(0.5,0.04,length(gl_PointCoord-0.5))*vA; vec3 col=(1.0-exp(-mix(vec3(0.72,0.88,1.0),vec3(1.0,0.88,0.58),vGold)*a*1.2))*0.78; gl_FragColor=vec4(col,a*0.80); }`
+          fragmentShader: `varying float vA,vGold; void main(){ if(vA<0.01)discard; float a=(1.0-smoothstep(0.04,0.5,length(gl_PointCoord-0.5)))*vA; vec3 col=(1.0-exp(-mix(vec3(0.72,0.88,1.0),vec3(1.0,0.88,0.58),vGold)*a*1.2))*0.78; gl_FragColor=vec4(col,a*0.80); }`
         })));
       }
     }

@@ -293,7 +293,7 @@
               shoal += (body + tail);
             }
 
-            float edgeFade = smoothstep(7.4, 4.4, r);
+            float edgeFade = 1.0 - smoothstep(4.4, 7.4, r);
             float lum = (coreGlow + wave * 0.48 * uCharge + shoal * (0.28 + 0.72 * uBloom)) * edgeFade * uVis;
             if (lum < 0.004) discard;
             vec3 aqua = vec3(0.18, 0.78, 0.95);
@@ -337,7 +337,7 @@
             float fresnel = pow(1.0 - ndv, 1.8);
             float swirl1 = pow(0.5 + 0.5 * sin(vUv.x * 18.849 + vUv.y * 14.0 - uTime * 4.8), 2.5);
             float swirl2 = pow(0.5 + 0.5 * sin(vUv.x * 12.566 - vUv.y * 10.0 - uTime * 3.4), 3.0);
-            float vFade = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+            float vFade = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
             float lum = (fresnel * 0.55 + swirl1 * 0.42 + swirl2 * 0.25) * vFade * uStrength * uVis;
             if (lum < 0.004) discard;
             vec3 col = mix(vec3(0.28, 0.84, 0.98), vec3(0.95, 0.92, 0.72), swirl1 * 0.35 * vUv.y);
@@ -475,7 +475,7 @@
             if (uOpen < 0.02 || uVis < 0.01) discard;
             vec2 uv = vec2(fract(vUv.x * 1.4 - uTime * 0.085), vUv.y);
             vec4 s = texture2D(uTex, uv);
-            float ends = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+            float ends = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
             float lum = s.a * ends * uOpen * uVis;
             if (lum < 0.005) discard;
             vec3 col = mix(vec3(0.45, 0.90, 1.0), vec3(1.0, 0.92, 0.68), 0.25 + 0.25 * sin(vUv.x * 8.0 - uTime * 1.5));
@@ -508,7 +508,7 @@
           attribute float aSeed; varying float vA, vSeed; uniform float uOpen, uVis;
           void main() {
             vSeed = aSeed;
-            float hFade = smoothstep(0.0, 0.45, position.y) * smoothstep(4.3, 2.9, position.y);
+            float hFade = smoothstep(0.0, 0.45, position.y) * (1.0 - smoothstep(2.9, 4.3, position.y));
             vA = hFade * (0.20 + 0.65 * uOpen) * uVis;
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             gl_Position = projectionMatrix * mv;
@@ -518,7 +518,7 @@
         fragmentShader: `
           varying float vA, vSeed;
           void main() {
-            float a = smoothstep(0.5, 0.05, length(gl_PointCoord - 0.5)) * vA;
+            float a = (1.0 - smoothstep(0.05, 0.5, length(gl_PointCoord - 0.5))) * vA;
             if (a < 0.01) discard;
             vec3 col = mix(vec3(0.36, 0.90, 1.0), vec3(1.0, 0.90, 0.60), step(0.68, vSeed));
             gl_FragColor = vec4(col * a * 0.78, a * 0.78);

@@ -2440,6 +2440,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         lastCamPos.z > 52 && lastCamPos.z < 88;
       if (inGreatHall) {
         leviosaEnd = lastClock + 3.8;
+        spellHooks?.onLeviosa?.(lastClock, lastCamPos);
         window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 大礼堂的悬浮蜡烛随咒语升腾起舞！');
       } else if (spellHooks?.onLeviosa?.(lastClock, lastCamPos)) {
         // Handled by Library flying books Leviosa dance
@@ -11624,7 +11625,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     }
   }
 
-  function wireControls(lumos, fireworks) {
+  function wireControls(lumos, fireworks, onFireworksCast) {
     const eggBtn = document.getElementById('easterEggs');
     if (eggBtn) {
       eggBtn.textContent = enabled ? '开启' : '关闭';
@@ -11648,6 +11649,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const dlg = document.getElementById('settings');
         if (dlg?.open) dlg.close();
         fireworks.triggerGrandFinale();
+        onFireworksCast?.();
         window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！');
       };
     }
@@ -11671,12 +11673,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       else if (e.code === 'KeyO') lumos.castLocomotor();
       else if (e.code === 'KeyB') {
         fireworks.triggerGrandFinale();
+        onFireworksCast?.();
         window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！');
       }
     });
   }
 
-  function createSpellHintController(lumos, fireworks) {
+  function createSpellHintController(lumos, fireworks, onFireworksCast) {
     const hud = document.getElementById('hud');
     if (!hud) return { setScene() {} };
 
@@ -11794,12 +11797,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       ],
       patronus: [
         { key: 'P', label: '呼神护卫 · Expecto Patronum', action: () => lumos.castPatronus() },
-        { key: 'B', label: '庆典烟花', action: () => { fireworks.triggerGrandFinale(); window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！'); } },
+        { key: 'B', label: '庆典烟花', action: () => { fireworks.triggerGrandFinale(); onFireworksCast?.(); window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！'); } },
       ],
       aurora: [
-        { key: 'B', label: '庆典烟花', action: () => { fireworks.triggerGrandFinale(); window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！'); } },
+        { key: 'B', label: '庆典烟花', action: () => { fireworks.triggerGrandFinale(); onFireworksCast?.(); window.__HOGWARTS_UI__?.toast('✦ 霍格沃茨城堡庆典烟花秀绽放！'); } },
       ],
       snitch: [
+        { key: 'J', label: '飞来咒 · Accio', action: () => lumos.castAccio() },
         { note: '✦ 留意空中的金色微光' },
       ],
       greathall: [
@@ -11879,7 +11883,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const aurora = createAstronomyAuroraEasterEgg(THREE, scene, uniforms);
       const patronus = createBlackLakePatronusEasterEgg(THREE, scene, uniforms, stagAssets);
       const snitch = createQuidditchSnitchEasterEgg(THREE, scene, uniforms, () => {
-        notifyDiscovery('snitch', '魁地奇 · 金色飞贼');
+        notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
         window.__HOGWARTS_UI__?.toast('✦ 捕获金色飞贼！格兰芬多加 150 分！');
       });
       const fireflies = createForestHutFirefliesEasterEgg(THREE, scene, uniforms);
@@ -11904,6 +11908,15 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         window.__HOGWARTS_UI__?.toast('✦ 恭喜发现霍格沃茨全部魔法秘密！城堡庆典烟花秀为你绽放！');
       };
       let latestCamForward = new THREE.Vector3(0, 1, 0);
+      let latestInHall = false;
+      let latestAtTower = false;
+      let latestAtLake = false;
+      let latestAtPitch = false;
+      let latestAtHut = false;
+      const onFireworksCast = () => {
+        if (latestAtTower) notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
+        if (latestAtLake) notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
+      };
       const lumos = createLumosAndWandController(THREE, scene, shader, uniforms, stagAssets, {
         onPatronus(clock, camPos) {
           if (viaduct?.isNear(camPos)) {
@@ -11915,6 +11928,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               window.__HOGWARTS_UI__?.toast('✦ Finite Incantatem · 咒立停！守护穹顶缓缓散去，石像骑士退回原位，庭院重归静谧。');
             }
             return true;
+          }
+          if (latestAtLake) {
+            notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
           }
           return false;
         },
@@ -11947,6 +11963,15 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               window.__HOGWARTS_UI__?.toast('✦ Nox · 大阶梯烛火缓缓熄灭，重归静谧暗夜。');
               return true;
             }
+          }
+          if (latestInHall && isOn) {
+            notifyDiscovery('greathall', '大礼堂 · 悬浮烛海', onAllSecretsFound);
+          }
+          if (latestAtHut && isOn) {
+            notifyDiscovery('fireflies', '林边小屋 · 森林萤火虫', onAllSecretsFound);
+          }
+          if (latestAtTower && isOn) {
+            notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
           }
           return false;
         },
@@ -12015,6 +12040,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒！霍格沃茨火漆录取信飞旋升空，海德薇灵动追视！');
             return true;
           }
+          if (latestAtPitch) {
+            notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
+            window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒划破球场夜空，金色飞贼在远方拖出耀眼金尾掠过！');
+            return true;
+          }
           return false;
         },
         onLocomotor(clock, camPos) {
@@ -12029,8 +12059,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onLeviosa(clock, camPos) {
+          if (latestInHall) {
+            notifyDiscovery('greathall', '大礼堂 · 悬浮烛海', onAllSecretsFound);
+          }
           if (libraryBooks.isInside(camPos)) {
             libraryBooks.triggerLeviosa(clock);
+            notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
             window.__HOGWARTS_UI__?.toast('✦ Wingardium Leviosa · 图书馆的魔法书随咒语翩翩起舞！');
             return true;
           }
@@ -12139,8 +12173,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         },
       });
 
-      const spellHints = createSpellHintController(lumos, fireworks);
-      wireControls(lumos, fireworks);
+      const spellHints = createSpellHintController(lumos, fireworks, onFireworksCast);
+      wireControls(lumos, fireworks, onFireworksCast);
       renderSecretsUI();
 
       return {
@@ -12176,22 +12210,12 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           lumos.update(clock, camPos, camForward, reflecting);
 
           if (!reflecting) {
+            latestInHall = inHall;
+            latestAtTower = atTower;
+            latestAtLake = atLake;
+            latestAtPitch = atPitch;
+            latestAtHut = atHut;
             if (enabled) {
-              if (inHall) notifyDiscovery('greathall', '大礼堂 · 悬浮烛海', onAllSecretsFound);
-              if (atTower) notifyDiscovery('aurora', '天文塔 · 极光与流星雨', onAllSecretsFound);
-              if (atLake) notifyDiscovery('patronus', '黑湖 · 守护神光雾', onAllSecretsFound);
-              if (atPitch) notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
-              if (atHut) notifyDiscovery('fireflies', '林边小屋 · 森林萤火虫', onAllSecretsFound);
-              if (inLibrary) notifyDiscovery('library', '图书馆 · 飞舞魔法书', onAllSecretsFound);
-              if (atWestWing) notifyDiscovery('marauder', '西翼石廊 · 活点地图足迹', onAllSecretsFound);
-              if (atOwlery) notifyDiscovery('owlery', '猫头鹰棚 · 海德薇与火漆信', onAllSecretsFound);
-              if (atBoathouse) notifyDiscovery('boathouse', '湖畔船屋 · 新生提灯小船', onAllSecretsFound);
-              if (atGreenhouse) notifyDiscovery('greenhouse', '草药温室 · 浇花壶与曼德拉草', onAllSecretsFound);
-              if (atTransfiguration) notifyDiscovery('transfiguration', '变形庭院 · 麦格教授的银虎斑猫', onAllSecretsFound);
-              if (atGrandStaircase) notifyDiscovery('grandstaircase', '大阶梯 · 旋转阶梯与活肖像', onAllSecretsFound);
-              if (atClockTower) notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
-              if (atHistory) notifyDiscovery('history', '魔法史讲堂 · 宾斯教授与自动羽毛笔', onAllSecretsFound);
-
               const hintId = atErised ? 'erised'
                 : atHourglasses ? 'hourglasses'
                 : atWingedKeys ? 'wingedkeys'
