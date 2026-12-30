@@ -29,7 +29,7 @@
     const CZ = FLOOR_Z + 1.1;
 
     const NEAR_R = 12.5;
-    const BUILD_R = 28.0;
+    const BUILD_R = 24.0;
     const HG_SCALE = 0.56;
 
     let built = false;

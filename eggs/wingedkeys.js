@@ -861,10 +861,10 @@
         return false;
       }
 
-      if (dist < BUILD_R) ensureBuilt();
+      if (dist < 26.0) ensureBuilt();
       if (!rootGroup) return false;
 
-      const visible = !reflecting && dist < BUILD_R + 4.0;
+      const visible = !reflecting && dist < 18.0;
       rootGroup.visible = visible;
       if (!visible) return false;
 

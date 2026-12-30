@@ -3203,7 +3203,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         }
         const dist = Math.hypot(camPos.x - CX, camPos.y - CY);
-        group.visible = dist < 34 && camPos.z > 51 && camPos.z < 72;
+        group.visible = dist < 24 && camPos.z > 51 && camPos.z < 72;
         if (!group.visible) return false;
 
         const targetBoost = clock < leviosaEnd ? 1.0 : 0.0;
@@ -3751,7 +3751,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         }
         const distToCorridor = Math.hypot(camPos.x + 87.5, camPos.y - 96.5);
-        group.visible = distToCorridor < 32 && camPos.z > 52 && camPos.z < 66;
+        group.visible = distToCorridor < 15 && camPos.z > 52 && camPos.z < 66;
         if (!group.visible) return false;
 
         const dt = prevClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.004, clock - prevClock));
@@ -11426,7 +11426,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       },
       update(clock, camPos, reflecting, enabled) {
         const dRoom = Math.hypot(camPos.x - (OX + 4.8 * FX), camPos.y - (OY + 4.8 * FY));
-        const inRange = enabled && dRoom < 30.0 && camPos.z > 52.0 && camPos.z < 65.0;
+        const inRange = enabled && dRoom < 16.0 && camPos.z > 52.0 && camPos.z < 65.0;
         group.visible = !reflecting && inRange;
         if (!inRange) {
           lastClock = clock;
@@ -12216,22 +12216,29 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         },
         update(clock, camPos, camForward, reflecting) {
           if (camForward) latestCamForward.copy(camForward);
+          const inEnclosedIndoor = camPos && (
+            (camPos.x > 73 && camPos.x < 107 && camPos.y < -50 && camPos.y > -150 && camPos.z > 48 && camPos.z < 75) ||
+            (camPos.x > -105 && camPos.x < -26 && camPos.y > 58 && camPos.y < 118 && camPos.z > 51 && camPos.z < 67) ||
+            (Math.hypot(camPos.x - 34, camPos.y + 68) < 17 && camPos.z > 50 && camPos.z < 84) ||
+            (camPos.x > -142 && camPos.x < -112 && camPos.y > 62 && camPos.y < 90 && camPos.z > 50 && camPos.z < 64)
+          );
+          const outdoorEnabled = enabled && !inEnclosedIndoor;
           const inHall = greatHall.update(clock, camPos, reflecting, enabled);
-          const atTower = aurora.update(clock, camPos, reflecting, enabled);
-          const atLake = patronus.update(clock, camPos, reflecting, enabled);
-          const atPitch = snitch.update(clock, camPos, reflecting, enabled);
-          const atHut = fireflies.update(clock, camPos, reflecting, enabled);
+          const atTower = aurora.update(clock, camPos, reflecting, outdoorEnabled);
+          const atLake = patronus.update(clock, camPos, reflecting, outdoorEnabled);
+          const atPitch = snitch.update(clock, camPos, reflecting, outdoorEnabled);
+          const atHut = fireflies.update(clock, camPos, reflecting, outdoorEnabled);
           const inLibrary = libraryBooks.update(clock, camPos, reflecting, enabled);
           const atWestWing = marauder.update(clock, camPos, reflecting, enabled);
-          const atOwlery = owlery.update(clock, camPos, reflecting, enabled);
-          const atBoathouse = boathouse.update(clock, camPos, reflecting, enabled);
+          const atOwlery = owlery.update(clock, camPos, reflecting, outdoorEnabled);
+          const atBoathouse = boathouse.update(clock, camPos, reflecting, outdoorEnabled);
           const atGreenhouse = greenhouse.update(clock, camPos, reflecting, enabled);
           const atTransfiguration = transfiguration.update(clock, camPos, reflecting, enabled);
           const atGrandStaircase = grandStaircase.update(clock, camPos, reflecting, enabled);
-          const atClockTower = clockTower.update(clock, camPos, camForward, reflecting, enabled);
+          const atClockTower = clockTower.update(clock, camPos, camForward, reflecting, outdoorEnabled);
           const atHistory = historyClassroom.update(clock, camPos, reflecting, enabled);
-          const atViaduct = viaduct ? viaduct.update(clock, camPos, reflecting, enabled) : false;
-          const atHarbour = harbour ? harbour.update(clock, camPos, reflecting, enabled) : false;
+          const atViaduct = viaduct ? viaduct.update(clock, camPos, reflecting, outdoorEnabled) : false;
+          const atHarbour = harbour ? harbour.update(clock, camPos, reflecting, outdoorEnabled) : false;
           const atPalmHouse = palmHouse ? palmHouse.update(clock, camPos, reflecting, enabled) : false;
           const atErised = erised ? erised.update(clock, camPos, reflecting, enabled) : false;
           const atHourglasses = hourglasses ? hourglasses.update(clock, camPos, reflecting, enabled) : false;
