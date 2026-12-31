@@ -12367,7 +12367,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const hourglasses = window.HogwartsEggModules?.createHouseHourglassesEasterEgg?.(THREE, scene, camera);
       const wingedKeys = window.HogwartsEggModules?.createWingedKeysEasterEgg?.(THREE, scene);
       const forestHutDragon = window.HogwartsEggModules?.createForestHutDragonEasterEgg?.(THREE, scene);
-      const whompingWillow = window.__HOGWARTS_EGGS__?.createWhompingWillowAnglia?.(THREE, scene, uniforms);
+      const whompingWillow = window.__HOGWARTS_EGGS__?.createWhompingWillowAnglia?.(THREE, scene, uniforms, shader);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();

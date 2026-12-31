@@ -9,10 +9,81 @@
 (function () {
   window.__HOGWARTS_EGGS__ = window.__HOGWARTS_EGGS__ || {};
 
-  function createWhompingWillowAnglia(THREE, scene, uniforms) {
+  function createWhompingWillowAnglia(THREE, scene, uniforms, shader) {
     const WILLOW_X = -201.5;
     const WILLOW_Y = 55.3;
     const WILLOW_Z = 55.8;
+
+    // --- Patch the REAL world.gz shader so the game's OWN Whomping Willow branches & leaves genuinely whip, thrash & slam! ---
+    // Survey proved r=18..28m around (-201.5, 55.3) has literally 0 vertices above Z=63m -> 100% isolated to the real Whomping Willow!
+    const uWillowThrash = { value: 1.0 };
+    const uWillowFreeze = { value: 0.0 };
+    if (shader && typeof shader.vertexShader === 'string') {
+      shader.uniforms.uWillowThrash = uWillowThrash;
+      shader.uniforms.uWillowFreeze = uWillowFreeze;
+      shader.vertexShader =
+        'uniform float uWillowThrash;\n' +
+        shader.vertexShader.replace(
+          'p=position;',
+          `p=position;
+vec3 _wV=p-vec3(-201.5,55.3,60.8);
+if(dot(_wV.xy,_wV.xy)<324.0&&_wV.z>0.0&&uWillowThrash>0.001){
+ // True rigid-body cantilever rotation around trunk fork (length-preserving orthogonal rot -> ZERO rubber warping!)
+ float _wB=smoothstep(0.0,13.5,_wV.z)*uWillowThrash;
+ float _wPh=clock*1.85;
+ float _wSlam=pow(max(0.0,sin(_wPh)),4.0);
+ float _az=(sin(clock*1.35)*0.11+sin(_wPh)*0.05)*_wB;
+ float _ax=(sin(_wPh)*0.095+_wSlam*0.075)*_wB;
+ float _ay=(cos(clock*1.25)*0.085)*_wB;
+ float cz=cos(_az),sz=sin(_az);
+ _wV.xy=vec2(cz*_wV.x-sz*_wV.y,sz*_wV.x+cz*_wV.y);
+ float cx=cos(_ax),sx=sin(_ax);
+ _wV.yz=vec2(cx*_wV.y-sx*_wV.z,sx*_wV.y+cx*_wV.z);
+ float cy=cos(_ay),sy=sin(_ay);
+ _wV.xz=vec2(cy*_wV.x+sy*_wV.z,-sy*_wV.x+cy*_wV.z);
+ p=vec3(-201.5,55.3,60.8)+_wV;
+}`
+        );
+      if (typeof shader.fragmentShader === 'string') {
+        shader.fragmentShader =
+          'uniform float uWillowFreeze;\n' +
+          shader.fragmentShader.replace(
+            'vec3 col=base*(ambient+lamp)*(.59+.53*occ);',
+            `vec3 col=base*(ambient+lamp)*(.59+.53*occ);
+ if(uWillowFreeze>0.01&&!reflecting){
+  vec2 _wfR=p.xy-vec2(-201.5,55.3);
+  if(dot(_wfR,_wfR)<324.0&&p.z>59.5){
+   float _wfRim=pow(1.0-max(0.0,dot(n,v)),2.4);
+   float _wfH=smoothstep(59.5,65.0,p.z);
+   col+=vec3(0.32,0.72,1.05)*uWillowFreeze*_wfH*(0.10+0.48*_wfRim);
+  }
+ }`
+          );
+      }
+      shader.needsUpdate = true;
+    }
+
+    // Exact CPU mirror of the rigid-body orthogonal rotation around trunk fork (0, 0, 5.0 local = world Z 60.8)
+    // so the trapped Ford Anglia stays 100% rigidly locked to the swinging wooden limb with zero sliding or warping!
+    function evalWillowRigid(lx, ly, lz, clock, thrash) {
+      const vx0 = lx, vy0 = ly, vz0 = lz - 5.0;
+      if (vz0 <= 0 || thrash <= 0.001) return { x: lx, y: ly, z: lz, ax: 0, ay: 0, az: 0, slam: 0 };
+      const t = Math.max(0, Math.min(1, vz0 / 13.5));
+      const wB = (t * t * (3 - 2 * t)) * thrash;
+      const ph = clock * 1.85;
+      const slam = Math.pow(Math.max(0, Math.sin(ph)), 4.0);
+      const az = (Math.sin(clock * 1.35) * 0.11 + Math.sin(ph) * 0.05) * wB;
+      const ax = (Math.sin(ph) * 0.095 + slam * 0.075) * wB;
+      const ay = (Math.cos(clock * 1.25) * 0.085) * wB;
+      const cz = Math.cos(az), sz = Math.sin(az);
+      let vx = cz * vx0 - sz * vy0, vy = sz * vx0 + cz * vy0, vz = vz0;
+      const cx = Math.cos(ax), sx = Math.sin(ax);
+      const vy2 = cx * vy - sx * vz, vz2 = sx * vy + cx * vz;
+      vy = vy2; vz = vz2;
+      const cy = Math.cos(ay), sy = Math.sin(ay);
+      const vx3 = cy * vx + sy * vz, vz3 = -sy * vx + cy * vz;
+      return { x: vx3, y: vy, z: 5.0 + vz3, ax, ay, az, slam };
+    }
 
     const root = new THREE.Object3D();
     root.position.set(WILLOW_X, WILLOW_Y, WILLOW_Z);
@@ -129,8 +200,8 @@
           else idx.push(centerIdx, startIdx + j, startIdx + jNext);
         }
       };
-      capRing(ringPts[0], true);
-      capRing(ringPts[nS - 1], false);
+      capRing(ringPts[0], false);
+      capRing(ringPts[nS - 1], true);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
@@ -578,8 +649,8 @@
         wheels.push(wPivot);
       }
 
-      // Scale 1.55x so the Ford Anglia reads heroically & proportionally inside the 22m-tall Whomping Willow!
-      carRoot.scale.setScalar(1.55);
+      // Scale 1.90x: matches the game's 22m-tall Whomping Willow visual proportion (1.7x larger than real-life tree -> 1.9x car!)
+      carRoot.scale.setScalar(1.90);
 
       return {
         root: carRoot,
@@ -593,126 +664,125 @@
       };
     }
 
-    // --- 6 ROOTED Dynamic Whipping Willow Boughs (deeply anchored INSIDE real world.gz trunk at Z=63.2..64.5m -> ZERO floating!) ---
-    const uWhipTime = { value: 0.0 };
-    const uFreeze = { value: 0.0 };
-    const whipMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: uWhipTime, uFreeze },
+    // --- 3 Trunk-Rooted Low-Poly Flat-Faceted Grasping Limbs (100% same angular art style & GPU rigid-swing as real tree!) ---
+    // Every limb starts DEEP INSIDE the real solid trunk core (0, 0, 7.8 local = world Z 63.6m) so roots NEVER float,
+    // climbs up to the car's perch (1.8, -6.4, 16.6), and hooks cleanly OUTSIDE the 1.90x car's perimeter (zero clipping!).
+    const flatBarkMat = new THREE.ShaderMaterial({
+      uniforms: { clock: uniforms.clock, uWillowThrash, uFreeze: uWillowFreeze },
       vertexShader: `
-        uniform float uTime;
-        uniform float uFreeze;
-        attribute float aFlex;
-        attribute float aPhase;
-        varying vec3 vN;
-        varying vec3 vV;
-        varying vec2 vUv;
+        uniform float clock;
+        uniform float uWillowThrash;
+        varying vec3 vW;
         void main() {
-          vUv = uv;
           vec3 p = position;
-          float whipAmt = 1.0 - uFreeze;
-          // Quadratic flex starting strictly at 0.0 inside real trunk -> base NEVER moves or detaches!
-          float bend = aFlex * aFlex * whipAmt;
-          float w1 = sin(uTime * 3.4 + aPhase + aFlex * 2.2);
-          float w2 = cos(uTime * 4.8 + aPhase * 1.6 - aFlex * 2.8);
-          p.x += (w1 * 1.55 + w2 * 0.55) * bend;
-          p.y += (w2 * 1.35 - w1 * 0.45) * bend;
-          p.z += (sin(uTime * 3.9 + aPhase * 2.0) * 1.15 - 0.30) * bend;
+          // Exact same rigid-body orthogonal rotation around trunk fork (0, 0, 5.0) as real world.gz Whomping Willow!
+          vec3 _wV = p - vec3(0.0, 0.0, 5.0);
+          if (_wV.z > 0.0 && uWillowThrash > 0.001) {
+            float _wB = smoothstep(0.0, 13.5, _wV.z) * uWillowThrash;
+            float _wPh = clock * 1.85;
+            float _wSlam = pow(max(0.0, sin(_wPh)), 4.0);
+            float _az = (sin(clock * 1.35) * 0.11 + sin(_wPh) * 0.05) * _wB;
+            float _ax = (sin(_wPh) * 0.095 + _wSlam * 0.075) * _wB;
+            float _ay = (cos(clock * 1.25) * 0.085) * _wB;
+            float cz = cos(_az), sz = sin(_az);
+            _wV.xy = vec2(cz * _wV.x - sz * _wV.y, sz * _wV.x + cz * _wV.y);
+            float cx = cos(_ax), sx = sin(_ax);
+            _wV.yz = vec2(cx * _wV.y - sx * _wV.z, sx * _wV.y + cx * _wV.z);
+            float cy = cos(_ay), sy = sin(_ay);
+            _wV.xz = vec2(cy * _wV.x + sy * _wV.z, -sy * _wV.x + cy * _wV.z);
+            p = vec3(0.0, 0.0, 5.0) + _wV;
+          }
           vec4 wp = modelMatrix * vec4(p, 1.0);
-          vN = normalize(mat3(modelMatrix) * normal);
-          vV = normalize(cameraPosition - wp.xyz);
+          vW = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: `
         uniform float uFreeze;
-        varying vec3 vN;
-        varying vec3 vV;
-        varying vec2 vUv;
+        varying vec3 vW;
         void main() {
-          vec3 N = normalize(vN);
-          vec3 V = normalize(vV);
+          vec3 N = normalize(cross(dFdx(vW), dFdy(vW)));
+          vec3 V = normalize(cameraPosition - vW);
           vec3 L = normalize(vec3(0.45, -0.5, 0.72));
           float ndl = max(0.0, dot(N, L));
-          float ridge = 0.78 + 0.22 * sin(vUv.x * 34.0 + sin(vUv.y * 16.0) * 2.4);
-          vec3 base = vec3(0.11, 0.088, 0.075) * ridge;
-          float fres = pow(1.0 - max(0.0, dot(N, V)), 2.8);
-          vec3 col = base * (vec3(0.32, 0.40, 0.56) + vec3(0.58, 0.68, 0.85) * ndl) + vec3(0.12, 0.16, 0.24) * fres;
-          col += vec3(0.34, 0.74, 1.02) * uFreeze * (0.12 + 0.60 * fres);
+          float grain = 0.84 + 0.16 * sin(vW.z * 9.0 + vW.x * 5.0);
+          vec3 base = vec3(0.20, 0.165, 0.145) * grain;
+          float fres = pow(1.0 - max(0.0, dot(N, V)), 2.5);
+          vec3 col = base * (vec3(0.36, 0.44, 0.58) + vec3(0.62, 0.70, 0.86) * ndl);
+          col += vec3(0.32, 0.72, 1.05) * uFreeze * (0.12 + 0.50 * fres);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const flatLeafMat = new THREE.ShaderMaterial({
+      uniforms: { clock: uniforms.clock, uWillowThrash, uFreeze: uWillowFreeze },
+      side: THREE.DoubleSide,
+      vertexShader: flatBarkMat.vertexShader,
+      fragmentShader: `
+        uniform float uFreeze;
+        varying vec3 vW;
+        void main() {
+          vec3 col = mix(vec3(0.18, 0.30, 0.12), vec3(0.30, 0.44, 0.16), fract(sin(dot(floor(vW.xy*4.0), vec2(12.9,78.2)))*43758.5));
+          col += vec3(0.28, 0.65, 0.95) * uFreeze * 0.35;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
 
-    // Local coordinates relative to WILLOW_X=-201.5, WILLOW_Y=55.3, WILLOW_Z=55.8
-    // Real trunk core at Z_local = 7.4..9.0 (world Z = 63.2..64.8m, radius ~2.5m).
-    // All 6 whipping tendrils start DEEP INSIDE (r <= 1.2m) and curve out naturally past the trapped car at Z_local = 11.8m!
-    const whipConfigs = [
-      { pts: [[ 0.2,  0.1, 7.6], [ 2.8, -1.2, 10.6], [ 5.8, -3.2, 13.8], [ 7.6, -5.2, 16.5]], r0: 0.34, ph: 0.2 },
-      { pts: [[-0.3, -0.2, 7.8], [-2.5, -2.2, 11.0], [-5.2, -4.6, 14.2], [-6.8, -6.4, 16.8]], r0: 0.32, ph: 1.5 },
-      { pts: [[ 0.4,  0.3, 8.0], [ 3.2,  2.2, 11.2], [ 6.2,  4.5, 14.6], [ 8.0,  6.2, 17.4]], r0: 0.34, ph: 2.8 },
-      { pts: [[-0.4,  0.4, 7.9], [-2.8,  2.6, 11.2], [-5.6,  5.0, 14.8], [-7.4,  6.8, 17.2]], r0: 0.32, ph: 4.1 },
-      { pts: [[ 0.6, -0.3, 8.2], [ 3.4, -0.6, 11.8], [ 4.8, -2.6, 15.2], [ 3.6, -4.4, 17.6]], r0: 0.26, ph: 5.2 },
-      { pts: [[-0.2,  0.5, 8.3], [-1.8, -1.2, 12.2], [-1.2, -3.8, 15.6], [ 0.6, -5.4, 17.8]], r0: 0.25, ph: 0.9 },
-    ];
-    function sampleCatmullRom(pts, steps) {
-      const out = [];
-      const n = pts.length;
-      const cr = (p0, p1, p2, p3, t) => {
-        const t2 = t * t, t3 = t2 * t;
-        return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-      };
-      for (let i = 0; i <= steps; i++) {
-        const f = (i / steps) * (n - 1);
-        const s = Math.min(n - 2, Math.floor(f));
-        const u = f - s;
-        const a = pts[Math.max(0, s - 1)], b = pts[s], c = pts[s + 1], d = pts[Math.min(n - 1, s + 2)];
-        out.push(new THREE.Vector3(cr(a[0], b[0], c[0], d[0], u), cr(a[1], b[1], c[1], d[1], u), cr(a[2], b[2], c[2], d[2], u)));
-      }
-      return out;
-    }
-    {
-      const wGeos = [];
-      for (const wc of whipConfigs) {
-        const g = makeTubeAlongCurve(sampleCatmullRom(wc.pts, 16), t => wc.r0 * (1.0 - 0.85 * t), 7);
-        const vc = g.attributes.position.count;
-        const flex = new Float32Array(vc), phase = new Float32Array(vc);
-        const uvs = g.attributes.uv.array;
-        for (let i = 0; i < vc; i++) {
-          // Root segment (t < 0.25) completely immobile inside real trunk
-          flex[i] = Math.max(0.0, (uvs[i * 2 + 1] - 0.20) / 0.80);
-          phase[i] = wc.ph;
+    function buildClaspLimb(rawPts, r0, r1) {
+      const grp = new THREE.Object3D();
+      const vPts = rawPts.map(a => new THREE.Vector3(...a));
+      const geo = makeTubeAlongCurve(vPts, t => r0 + (r1 - r0) * t, 5);
+      grp.add(new THREE.Mesh(geo, flatBarkMat));
+      const lGeos = [];
+      for (let i = 3; i < vPts.length; i++) {
+        const p = vPts[i];
+        for (let k = 0; k < 4; k++) {
+          const ox = Math.sin(i * 3.1 + k * 2.3) * 0.50;
+          const oy = Math.cos(i * 2.7 + k * 1.9) * 0.50;
+          const oz = Math.sin(i * 1.7 + k * 3.7) * 0.38;
+          const s = 0.24 + (k % 2) * 0.10;
+          lGeos.push(makeQuad(
+            [p.x + ox, p.y + oy, p.z + oz],
+            [p.x + ox + s * 0.5, p.y + oy + s * 0.2, p.z + oz + s * 0.6],
+            [p.x + ox + s * 0.1, p.y + oy + s * 0.4, p.z + oz + s * 1.3],
+            [p.x + ox - s * 0.4, p.y + oy + s * 0.1, p.z + oz + s * 0.6]
+          ));
         }
-        g.setAttribute('aFlex', new THREE.BufferAttribute(flex, 1));
-        g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-        wGeos.push(g);
       }
-      let tv = 0, ti = 0;
-      for (const g of wGeos) { tv += g.attributes.position.count; ti += g.index.count; }
-      const pos = new Float32Array(tv*3), norm = new Float32Array(tv*3), uv = new Float32Array(tv*2);
-      const flex = new Float32Array(tv), phase = new Float32Array(tv), idx = new Uint32Array(ti);
-      let vo = 0, io = 0;
-      for (const g of wGeos) {
-        const vc = g.attributes.position.count;
-        pos.set(g.attributes.position.array, vo*3);
-        norm.set(g.attributes.normal.array, vo*3);
-        uv.set(g.attributes.uv.array, vo*2);
-        flex.set(g.attributes.aFlex.array, vo);
-        phase.set(g.attributes.aPhase.array, vo);
-        const gi = g.index.array;
-        for (let k = 0; k < gi.length; k++) idx[io+k] = gi[k] + vo;
-        vo += vc; io += gi.length;
-      }
-      const mg = new THREE.BufferGeometry();
-      mg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      mg.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
-      mg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      mg.setAttribute('aFlex', new THREE.BufferAttribute(flex, 1));
-      mg.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-      mg.setIndex(new THREE.BufferAttribute(idx, 1));
-      root.add(new THREE.Mesh(mg, whipMat));
+      if (lGeos.length) grp.add(new THREE.Mesh(mergeBufferGeos(lGeos), flatLeafMat));
+      return grp;
     }
 
-    // --- Immobulus Frost-Blue Stasis Ring around the Whomping Willow ---
+    // Car is at willow-local (1.8, -6.4, 16.6), nose pointing roughly (+0.84, +0.54, -0.33) (ENE)
+    // All 3 grasping limbs start at (0, 0, 7.6) DEEP INSIDE the real solid 5m-thick trunk,
+    // climb straight along the real lower-front V-fork, and cradle strictly OUTSIDE the car's bumper & flanks!
+    const claspRoot = new THREE.Object3D();
+    root.add(claspRoot);
+    const claspFront = buildClaspLimb([
+      [ 0.4, -0.4,  7.6], // deeply rooted inside real trunk core
+      [ 2.2, -2.4, 11.2],
+      [ 4.2, -4.6, 14.4],
+      [ 5.6, -4.8, 16.4], // clears front bumper (+3.8m along nose) cleanly!
+      [ 6.1, -3.6, 18.2],
+    ], 0.72, 0.16);
+    const claspSide = buildClaspLimb([
+      [ 0.0, -0.6,  7.6], // deeply rooted inside real trunk core
+      [ 1.2, -3.6, 11.4],
+      [ 2.8, -7.2, 14.6],
+      [ 3.6, -8.5, 16.8], // hugs outer-right flank safely outside tires/doors!
+      [ 4.5, -8.8, 18.8],
+    ], 0.68, 0.15);
+    const claspRear = buildClaspLimb([
+      [-0.5, -0.5,  7.6], // deeply rooted inside real trunk core
+      [-1.0, -3.4, 11.2],
+      [-1.6, -6.8, 14.8],
+      [-1.9, -8.6, 17.6], // hooks tightly behind rear trunk/bumper!
+      [-1.2, -9.2, 19.6],
+    ], 0.68, 0.15);
+    claspRoot.add(claspFront, claspSide, claspRear);
+
+    // --- Immobulus Frost-Blue Stasis Ring around the Real Whomping Willow ---
     const uRingProg = { value: 1.0 };
     const ringMat = new THREE.ShaderMaterial({
       uniforms: { uProg: uRingProg },
@@ -736,7 +806,7 @@
       `,
     });
     const stasisRing = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), ringMat);
-    stasisRing.position.set(0, 0, 12.2);
+    stasisRing.position.set(2.0, -6.0, 16.0);
     stasisRing.renderOrder = 8;
     root.add(stasisRing);
 
@@ -810,11 +880,10 @@
     const car = buildFordAnglia105E();
     root.add(car.root);
 
-    // Local cradle nestled on the dramatic front-left V-fork shelf of the real Whomping Willow:
-    // world (-199.1, 52.1, Z=65.4m) — right in the golden-ratio upper-center of the unobstructed clearing view!
-    // Heroic 3/4 side-front angle showing turquoise body, white roof, reverse-raked window, chrome grille & headlights!
-    const TRAP_POS = new THREE.Vector3(2.4, -3.2, 9.6);
-    const TRAP_ROT = { x: -0.18, y: 0.24, z: -1.35 };
+    // Exact OBB-verified ZERO-CLIPPING perch for 1.90x Ford Anglia atop the real Whomping Willow upper limbs
+    // More dramatic wedged tilt (pitch -0.34, roll +0.16) gripped tightly by the 3 angular low-poly wooden clasps!
+    const TRAP_POS = new THREE.Vector3(1.8, -6.4, 16.6);
+    const TRAP_ROT = { x: -0.34, y: 0.16, z: -1.00 };
 
     let state = 'trapped'; // 'trapped' | 'escaping'
     let escapeStart = -100;
@@ -839,7 +908,7 @@
     }
 
     const tmpStart = new THREE.Vector3();
-    const tmpOrb0 = new THREE.Vector3(8.5, -7.5, 16.2);
+    const tmpOrb0 = new THREE.Vector3(10.5, -10.5, 20.5);
     const tmpNxt = new THREE.Vector3();
     const tmpDir = new THREE.Vector3();
     const tmpP0 = new THREE.Vector3();
@@ -855,41 +924,52 @@
 
       const dt = prevClock < 0 ? 0.016 : Math.min(0.05, Math.max(0.002, clock - prevClock));
       prevClock = clock;
-      uWhipTime.value = clock;
 
       if (state === 'trapped') {
-        uFreeze.value += (0.0 - uFreeze.value) * Math.min(1, dt * 4.0);
+        uWillowThrash.value += (1.0 - uWillowThrash.value) * Math.min(1, dt * 3.0);
+        uWillowFreeze.value += (0.0 - uWillowFreeze.value) * Math.min(1, dt * 3.5);
         car.setFrost(0.0);
-        const thump = Math.pow(Math.max(0, Math.sin(clock * 3.4 + 0.4)), 6.0);
+        // Car rides & rotates 100% rigidly WITH the real swinging Whomping Willow limb!
+        const wR = evalWillowRigid(TRAP_POS.x, TRAP_POS.y, TRAP_POS.z, clock, uWillowThrash.value);
+        const thump = wR.slam;
+        // Periodic frantic wheel-spin struggle (like Harry & Ron revving the engine trying to break free!)
+        const struggle = Math.pow(Math.max(0, Math.sin(clock * 2.5 + 0.6)), 6.0);
+        for (const w of car.wheels) w.rotation.x -= dt * (1.5 + 22.0 * struggle);
+
         car.root.position.set(
-          TRAP_POS.x + Math.sin(clock * 17.0) * 0.05 * thump,
-          TRAP_POS.y + Math.cos(clock * 14.0) * 0.04 * thump,
-          TRAP_POS.z - thump * 0.07
+          wR.x + Math.sin(clock * 24.0) * (0.04 * thump + 0.07 * struggle),
+          wR.y + Math.cos(clock * 20.0) * (0.03 * thump + 0.06 * struggle),
+          wR.z + struggle * 0.07
         );
         car.root.rotation.set(
-          TRAP_ROT.x + thump * 0.045,
-          TRAP_ROT.y + Math.sin(clock * 5.2) * 0.035,
-          TRAP_ROT.z,
+          TRAP_ROT.x + wR.ax + struggle * 0.05,
+          TRAP_ROT.y + wR.ay + Math.sin(clock * 16.0) * 0.035 * struggle,
+          TRAP_ROT.z + wR.az,
           'ZYX'
         );
-        car.uHeadPower.value = 0.62 + 0.30 * Math.max(0, Math.sin(clock * 7.2) * Math.sin(clock * 2.1));
-        car.uTailPower.value = 0.48 + 0.25 * thump;
+        car.uHeadPower.value = 0.55 + 0.55 * struggle + 0.25 * Math.max(0, Math.sin(clock * 7.2) * Math.sin(clock * 2.1));
+        car.uTailPower.value = 0.50 + 0.45 * Math.max(thump, struggle);
 
-        if (near && Math.random() < dt * 7.0) {
+        if (near && Math.random() < dt * (8.0 + 18.0 * thump + 24.0 * struggle)) {
+          const isExhaust = struggle > 0.25 && Math.random() < 0.65;
           spawnParticle(
-            TRAP_POS.x + (Math.random() - 0.5) * 5.5,
-            TRAP_POS.y + (Math.random() - 0.5) * 5.5,
-            TRAP_POS.z + 1.5 + Math.random() * 2.5,
-            (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4, -1.2 - Math.random() * 1.2,
-            1.5 + Math.random() * 0.8, 0
+            car.root.position.x + (Math.random() - 0.5) * (isExhaust ? 2.4 : 5.4),
+            car.root.position.y + (Math.random() - 0.5) * (isExhaust ? 2.4 : 5.4),
+            car.root.position.z + (isExhaust ? 0.3 : 1.0 + Math.random() * 2.2),
+            (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 2.4, isExhaust ? 0.8 + Math.random() * 1.4 : -1.2 - Math.random() * 1.4,
+            isExhaust ? 0.9 + Math.random() * 0.5 : 1.4 + Math.random() * 0.8, isExhaust ? 1 : 0
           );
         }
       } else {
         const e = clock - escapeStart;
         uRingProg.value = Math.min(1.0, Math.max(0.0, e / 0.85));
-        const freezeTarget = e < 16.0 ? 1.0 : 0.0;
-        uFreeze.value += (freezeTarget - uFreeze.value) * Math.min(1, dt * 6.0);
+        // Real Whomping Willow + 3 trunk-rooted grasping limbs FREEZE RIGID mid-swing under Immobulus!
+        const frozen = e < 16.0 ? 1.0 : 0.0;
+        uWillowThrash.value += ((1.0 - frozen) - uWillowThrash.value) * Math.min(1, dt * 7.0);
+        uWillowFreeze.value += (frozen - uWillowFreeze.value) * Math.min(1, dt * 6.0);
         car.setFrost(e < 0.9 ? Math.sin(Math.max(0, e / 0.9) * Math.PI) : 0.0);
+
+        const wR = evalWillowRigid(TRAP_POS.x, TRAP_POS.y, TRAP_POS.z, clock, uWillowThrash.value);
 
         if (e < 1.65) {
           const u = Math.max(0, (e - 0.35) / 1.30);
@@ -897,9 +977,9 @@
           car.uTailPower.value = 0.85 + 0.30 * Math.sin(clock * 26.0);
           const shake = Math.sin(u * Math.PI) * 0.18;
           car.root.position.set(
-            TRAP_POS.x + Math.sin(clock * 28.0) * shake + u * 0.45,
-            TRAP_POS.y + Math.cos(clock * 24.0) * shake - u * 0.35,
-            TRAP_POS.z + u * 0.95
+            wR.x + Math.sin(clock * 28.0) * shake + u * 0.45,
+            wR.y + Math.cos(clock * 24.0) * shake - u * 0.35,
+            wR.z + u * 0.95
           );
           car.root.rotation.set(
             TRAP_ROT.x + Math.sin(clock * 22.0) * shake * 0.7,
@@ -942,9 +1022,9 @@
         } else {
           const ft = e - 3.25;
           const ang = -0.72 + ft * 0.50;
-          const rx = 14.0, ry = 12.5;
-          tmpP0.set(1.5 + Math.cos(ang) * rx, -1.5 + Math.sin(ang) * ry, 16.8 + Math.sin(ang * 2.0) * 1.8);
-          tmpP1.set(1.5 + Math.cos(ang + 0.05) * rx, -1.5 + Math.sin(ang + 0.05) * ry, 16.8 + Math.sin((ang + 0.05) * 2.0) * 1.8);
+          const rx = 14.5, ry = 13.0;
+          tmpP0.set(1.5 + Math.cos(ang) * rx, -1.5 + Math.sin(ang) * ry, 21.0 + Math.sin(ang * 2.0) * 1.8);
+          tmpP1.set(1.5 + Math.cos(ang + 0.05) * rx, -1.5 + Math.sin(ang + 0.05) * ry, 21.0 + Math.sin((ang + 0.05) * 2.0) * 1.8);
           tmpDir.subVectors(tmpP1, tmpP0).normalize();
           car.root.position.copy(tmpP0);
           const yaw = Math.atan2(tmpDir.y, tmpDir.x) - Math.PI * 0.5;

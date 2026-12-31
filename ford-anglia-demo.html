@@ -185,8 +185,8 @@ function makeLoftedShell(stations, ringSegs = 28) {
       else idx.push(centerIdx, startIdx + j, startIdx + jNext);
     }
   };
-  capRing(ringPts[0], true);
-  capRing(ringPts[nS - 1], false);
+  capRing(ringPts[0], false);
+  capRing(ringPts[nS - 1], true);
 
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));

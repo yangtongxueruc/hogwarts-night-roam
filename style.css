@@ -74,6 +74,7 @@ h2{font:600 25px var(--serif);text-align:center;letter-spacing:6px;margin:9px 0 
 #tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 #tiles button{position:relative;aspect-ratio:1.66;border:1px solid #988562a1;background:#0c1220;overflow:hidden}
 #tiles button:before{content:"";position:absolute;inset:0;background-image:var(--views);background-size:400% 500%;background-position:var(--x) var(--y);transition:transform .35s}
+#tiles button.custom-thumb:before{background-size:cover;background-position:center}
 #tiles button:hover:before{transform:scale(1.08)}
 #tiles button:hover,#tiles button.here{border-color:var(--gold)}
 #tiles span{position:absolute;bottom:0;width:100%;background:linear-gradient(transparent,#020915ef);padding:27px 2px 10px;font:600 16px var(--serif);letter-spacing:2px;text-shadow:0 1px 4px #000}
