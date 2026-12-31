@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>魁地奇球场 · 金色飞贼 × 飞天扫帚 × 四院看台彩烟 — 3D 预览 Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#070a14;font-family:"Georgia","Songti SC","Noto Serif SC",serif;color:#ece0c8}
+#c{display:block;width:100vw;height:100vh}
+#hud{position:fixed;top:16px;left:20px;z-index:10;pointer-events:none;max-width:560px}
+#hud h1{font-size:19px;letter-spacing:2px;color:#f4d88c;text-shadow:0 2px 12px rgba(0,0,0,.92);font-weight:600}
+#hud p{margin-top:6px;font-size:12.5px;line-height:1.65;color:#cbbda0;text-shadow:0 1px 6px rgba(0,0,0,.92)}
+#legend{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;letter-spacing:.4px}
+.tag{padding:3px 9px;border-radius:4px;background:rgba(12,15,24,.78);border:1px solid rgba(255,255,255,.14)}
+.tag.snitch{border-color:rgba(246,208,108,.58);color:#ffe7a2}
+.tag.broom{border-color:rgba(186,142,96,.5);color:#ebd2b0}
+.tag.house{border-color:rgba(130,196,255,.45);color:#c7e6ff}
+#status{position:fixed;bottom:64px;right:20px;z-index:10;font-size:12px;color:#d8caa8;background:rgba(10,12,18,.78);border:1px solid rgba(218,178,96,.3);padding:6px 13px;border-radius:6px;backdrop-filter:blur(6px)}
+#controls{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:8px;flex-wrap:nowrap;justify-content:center;background:rgba(12,15,24,.82);border:1px solid rgba(218,178,96,.34);backdrop-filter:blur(8px);padding:8px 12px;border-radius:9px;white-space:nowrap}
+button{background:rgba(36,30,22,.88);color:#ebd7ad;border:1px solid rgba(218,178,96,.42);padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;transition:all .2s;font-family:inherit;letter-spacing:.4px}
+button:hover{background:rgba(76,58,30,.92);border-color:#f3d691;color:#fff5dc}
+button.active{background:linear-gradient(180deg,#b88935,#7d591b);color:#fff8e6;border-color:#ffe39e;box-shadow:0 0 14px rgba(235,185,84,.42)}
+button.accio{background:linear-gradient(180deg,#c28b2c,#7a5010);color:#fff8e2;border-color:#ffe292;box-shadow:0 0 16px rgba(244,195,88,.48)}
+button.freeze{background:linear-gradient(180deg,#4c749e,#233e5c);color:#eaf6ff;border-color:#a8d8ff;box-shadow:0 0 14px rgba(140,205,255,.42)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <h1>魁地奇球场 · GOLDEN SNITCH &amp; BROOMSTICKS</h1>
+  <p>精雕纹路金色飞贼（高速银翼 + 星光尾迹）× 6 把盘旋火弩箭 / 光轮 2000 飞天扫帚 × 四大学院看台彩烟<br>按 <b>J</b> 施放 <b>飞来咒 · Accio</b> 召飞贼俯冲悬停眼前并引爆四院庆典彩烟；按 <b>T</b> <b>减震止速</b> 半空定格赏析</p>
+  <div id="legend">
+    <span class="tag snitch">✦ 雕花金色飞贼 · 高速银翼</span>
+    <span class="tag broom">6 把火弩箭 / 光轮 2000 盘旋</span>
+    <span class="tag house">四院看台彩烟 · 狮/蛇/鹰/獾</span>
+  </div>
+</div>
+<div id="status">自由巡飞 · 金色飞贼与 6 把飞天扫帚绕球场盘旋</div>
+<div id="controls">
+  <button id="btnAccio" class="accio">J · 飞来咒 Accio（召至眼前）</button>
+  <button id="btnFreeze" class="freeze">T · 减震止速 Arresto</button>
+  <button id="btnCamPitch" class="active">球场全景</button>
+  <button id="btnCamSnitch">金色飞贼特写</button>
+  <button id="btnCamBroom">飞天扫帚特写</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.14;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070c18);
+scene.fog = new THREE.FogExp2(0x091020, 0.0068);
+
+// Z-UP matching main hogwarts-night-roam world!
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.08, 420);
+camera.up.set(0, 0, 1);
+camera.position.set(0, -46, 22);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.target.set(0, 4, 11);
+controls.update();
+
+// ---------------------------------------------------------------------------
+// Pure BufferGeometry Helpers (100% game.js THREE whitelist compatible)
+// ---------------------------------------------------------------------------
+function mergeBufferGeos(geos) {
+  let tv = 0, ti = 0;
+  for (const g of geos) {
+    tv += g.attributes.position.count;
+    ti += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(tv * 3), norm = new Float32Array(tv * 3), uv = new Float32Array(tv * 2);
+  const idx = new Uint32Array(ti);
+  let vo = 0, io = 0;
+  for (const g of geos) {
+    const vc = g.attributes.position.count;
+    pos.set(g.attributes.position.array, vo * 3);
+    norm.set(g.attributes.normal.array, vo * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, vo * 2);
+    if (g.index) {
+      const gi = g.index.array;
+      for (let k = 0; k < gi.length; k++) idx[io + k] = gi[k] + vo;
+      io += gi.length;
+    } else {
+      for (let k = 0; k < vc; k++) idx[io + k] = k + vo;
+      io += vc;
+    }
+    vo += vc;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+
+function makeTubeAlongCurve(pts, radFn, radialSegs = 12, capEnds = true) {
+  const n = pts.length;
+  const p = [], u = [], idx = [];
+  let prevSide = null;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const pt = pts[i];
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    const tang = new THREE.Vector3().subVectors(next, prev).normalize();
+    let side;
+    if (!prevSide) {
+      const ref = Math.abs(tang.z) < 0.92 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+      side = new THREE.Vector3().crossVectors(tang, ref).normalize();
+    } else {
+      side = prevSide.clone().addScaledVector(tang, -prevSide.dot(tang));
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+    }
+    prevSide = side;
+    const up = new THREE.Vector3().crossVectors(side, tang).normalize();
+    const r = radFn(t);
+    for (let j = 0; j <= radialSegs; j++) {
+      const th = (j / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(th) * r, sa = Math.sin(th) * r;
+      p.push(pt.x + side.x * ca + up.x * sa, pt.y + side.y * ca + up.y * sa, pt.z + side.z * ca + up.z * sa);
+      u.push(j / radialSegs, t);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j, b = a + 1, c = (i + 1) * stride + j, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  if (capEnds) {
+    for (const endIdx of [0, n - 1]) {
+      const pt = pts[endIdx];
+      const cIdx = p.length / 3;
+      p.push(pt.x, pt.y, pt.z); u.push(0.5, endIdx === 0 ? 0 : 1);
+      const ringStart = endIdx * stride;
+      for (let j = 0; j < radialSegs; j++) {
+        if (endIdx === 0) idx.push(cIdx, ringStart + j, ringStart + j + 1);
+        else idx.push(cIdx, ringStart + j + 1, ringStart + j);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function makeTorusRing(R, r, segs = 32, tubeSegs = 10, axis = 'y') {
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    if (axis === 'y') pts.push(new THREE.Vector3(Math.cos(a) * R, 0, Math.sin(a) * R));
+    else pts.push(new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, 0));
+  }
+  return makeTubeAlongCurve(pts, () => r, tubeSegs, false);
+}
+
+// ---------------------------------------------------------------------------
+// 1. HERO GOLDEN SNITCH (Etched Antique Gold Sphere + Filigree Silver Wings + Starlight Trail)
+// ---------------------------------------------------------------------------
+function buildHeroGoldenSnitch() {
+  const snitchRoot = new THREE.Object3D();
+
+  // Etched walnut-sized gold sphere (custom procedural filigree normal & gold PBR shader!)
+  const bodyGeo = new THREE.SphereGeometry(0.42, 36, 28);
+  const goldMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uFreeze: { value: 0 } },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vP;
+      void main() {
+        vP = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uFreeze;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vP;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(vV);
+        vec3 pn = normalize(vP);
+        // Canon Golden Snitch etched swirling grooves (interlocking S-scrolls & equatorial seam!)
+        float lat = asin(clamp(pn.z, -1.0, 1.0));
+        float lon = atan(pn.y, pn.x);
+        float eqSeam = exp(-abs(lat) * 24.0);
+        float swirl1 = abs(sin(lon * 3.0 + sin(lat * 4.5) * 2.2));
+        float swirl2 = abs(cos(lon * 6.0 - lat * 5.0));
+        float groove = smoothstep(0.06, 0.24, min(swirl1, swirl2)) * (1.0 - eqSeam * 0.55);
+
+        vec3 L1 = normalize(vec3(0.55, -0.45, 0.70));
+        vec3 L2 = normalize(vec3(-0.60, 0.50, 0.40));
+        float nd1 = max(0.0, dot(N, L1));
+        float nd2 = max(0.0, dot(N, L2));
+        float sp1 = pow(max(0.0, dot(N, normalize(L1 + V))), 64.0);
+        float sp2 = pow(max(0.0, dot(N, normalize(L2 + V))), 28.0);
+        float fres = pow(1.0 - max(0.0, dot(N, V)), 2.8);
+
+        vec3 darkGold = vec3(0.42, 0.27, 0.06);
+        vec3 richGold = vec3(0.98, 0.78, 0.26);
+        vec3 base = mix(darkGold, richGold, 0.35 + 0.65 * groove);
+        vec3 col = base * (vec3(0.32, 0.28, 0.24) + vec3(1.05, 0.92, 0.68) * nd1 * 0.95 + vec3(0.55, 0.68, 0.95) * nd2 * 0.35)
+                 + vec3(1.18, 1.06, 0.72) * sp1 * 1.15
+                 + vec3(0.95, 0.85, 0.55) * sp2 * 0.35
+                 + vec3(1.05, 0.86, 0.38) * fres * 0.55;
+        col = mix(col, vec3(0.68, 0.88, 1.10), uFreeze * (0.20 + 0.55 * fres));
+        col = 1.0 - exp(-col * 1.15);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  snitchRoot.add(new THREE.Mesh(bodyGeo, goldMat));
+
+  // Decorative raised equatorial gold bezel + wing hinge sockets
+  const bezelGeo = makeTorusRing(0.425, 0.024, 32, 8, 'z');
+  snitchRoot.add(new THREE.Mesh(bezelGeo, goldMat));
+
+  // Twin Articulated Silver-Filigree Feathered Wings (built from tapered feather-blade geometry + shimmer shader!)
+  function buildSnitchWing(side) {
+    const pivot = new THREE.Object3D();
+    pivot.position.set(side * 0.36, -0.05, 0.08);
+    // Feather-blade profile along +X (scaled by side)
+    const p = [], u = [], idx = [];
+    const segs = 14;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const x = side * (t * 1.85);
+      // Graceful curved leading edge & scalloped feathered trailing edge
+      const sweepY = -Math.pow(t, 1.4) * 0.42 + Math.sin(t * Math.PI) * 0.14;
+      const archZ  = Math.sin(t * Math.PI * 0.85) * 0.16;
+      const chord  = Math.sin(Math.pow(t, 0.65) * Math.PI) * 0.44 + (1.0 - t) * 0.08;
+      // Top leading edge & bottom trailing edge
+      p.push(x, sweepY + chord * 0.32, archZ + chord * 0.18); u.push(t, 1.0);
+      p.push(x, sweepY - chord * 0.68, archZ - chord * 0.14); u.push(t, 0.0);
+    }
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      idx.push(a, b, c, b, d, c);
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    wg.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+    wg.setIndex(idx);
+    wg.computeVertexNormals();
+
+    const wingMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: goldMat.uniforms.uTime, uFreeze: goldMat.uniforms.uFreeze },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-wp.xyz); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uFreeze;
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          // Fine silver feather barbs & filigree ribs
+          float spine = exp(-pow((vUv.y - 0.82) * 14.0, 2.0));
+          float barbs = 0.55 + 0.45 * sin((vUv.x * 26.0 - vUv.y * 8.0) * 3.14159);
+          float notch = smoothstep(0.02, 0.22, vUv.y + sin(vUv.x * 24.0) * 0.08);
+          float tipFade = 1.0 - smoothstep(0.92, 1.0, vUv.x);
+          float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.8);
+          float shimmer = 0.85 + 0.15 * sin(uTime * 18.0 + vUv.x * 10.0);
+          vec3 col = mix(vec3(0.76, 0.84, 0.96), vec3(1.12, 1.02, 0.78), spine * 0.75 + fres * 0.45) * shimmer;
+          col = mix(col, vec3(0.65, 0.90, 1.15), uFreeze * 0.45);
+          float a = clamp((spine * 0.95 + barbs * 0.58 * notch) * tipFade * (0.72 + 0.28 * fres), 0.0, 0.94);
+          if (a < 0.05) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    pivot.add(new THREE.Mesh(wg, wingMat));
+    // Slim metallic leading-edge wing spar
+    const sparPts = [
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(side * 0.85, 0.06, 0.18),
+      new THREE.Vector3(side * 1.78, -0.34, 0.06),
+    ];
+    pivot.add(new THREE.Mesh(makeTubeAlongCurve(sparPts, t => 0.026 * (1.0 - 0.75 * t), 6), goldMat));
+    return pivot;
+  }
+
+  const wingL = buildSnitchWing(-1);
+  const wingR = buildSnitchWing(1);
+  snitchRoot.add(wingL, wingR);
+
+  // Soft golden aura halo around the Snitch
+  const haloGeo = new THREE.BufferGeometry();
+  haloGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+  const haloMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `void main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(2400.0/max(1.0,-mv.z), 18.0, 130.0); }`,
+    fragmentShader: `void main(){ vec2 q=gl_PointCoord-0.5; float r2=dot(q,q); float g=exp(-r2*14.0)*0.42+exp(-r2*4.5)*0.16; if(g<0.005) discard; gl_FragColor=vec4(vec3(1.05,0.84,0.34)*g, g); }`,
+  });
+  snitchRoot.add(new THREE.Points(haloGeo, haloMat));
+
+  return { root: snitchRoot, wingL, wingR, uTime: goldMat.uniforms.uTime, uFreeze: goldMat.uniforms.uFreeze };
+}
+
+// ---------------------------------------------------------------------------
+// 2. RACING BROOMSTICKS (Firebolt & Nimbus 2000 — Curved Ash Handle + Bound Birch Bristle Tail + Brass Bands!)
+// ---------------------------------------------------------------------------
+function buildRacingBroomstick(style = 'firebolt') {
+  const broom = new THREE.Object3D();
+  const isFirebolt = style === 'firebolt';
+
+  function makeWoodMat(hexA, hexB, specPow = 42.0) {
+    return new THREE.ShaderMaterial({
+      uniforms: { uA: { value: new THREE.Color(hexA) }, uB: { value: new THREE.Color(hexB) }, uSp: { value: specPow } },
+      vertexShader: `varying vec3 vN; varying vec3 vV; varying vec2 vUv; void main(){ vUv=uv; vec4 wp=modelMatrix*vec4(position,1.0); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-wp.xyz); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `
+        uniform vec3 uA; uniform vec3 uB; uniform float uSp;
+        varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+        void main() {
+          vec3 N = normalize(vN); vec3 V = normalize(vV);
+          vec3 L = normalize(vec3(0.45, -0.5, 0.72));
+          float grain = 0.5 + 0.5 * sin(vUv.x * 28.0 + sin(vUv.y * 22.0) * 1.4);
+          vec3 base = mix(uA, uB, grain);
+          float ndl = max(0.0, dot(N, L));
+          float spec = pow(max(0.0, dot(N, normalize(L + V))), uSp);
+          float fres = pow(1.0 - max(0.0, dot(N, V)), 2.8);
+          vec3 col = base * (vec3(0.32, 0.38, 0.52) + vec3(0.75, 0.78, 0.88) * ndl) + vec3(0.95, 0.86, 0.65) * spec * 0.42 + vec3(0.35, 0.45, 0.62) * fres * 0.22;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+  }
+
+  const handleMat     = makeWoodMat(isFirebolt ? 0x4a2412 : 0x623418, isFirebolt ? 0x804422 : 0x9e5c2c, 64.0);
+  const twigDarkMat   = makeWoodMat(isFirebolt ? 0x4a3118 : 0x5c3e1e, isFirebolt ? 0x734f28 : 0x8c6232, 14.0);
+  const twigLightMat  = makeWoodMat(isFirebolt ? 0x6b4b24 : 0x825d2d, isFirebolt ? 0xa87c40 : 0xc49652, 16.0);
+  const brassMat      = makeWoodMat(0xba8e2e, 0xffe084, 76.0);
+
+  // Smoothly interpolated S-curved ash/mahogany handle (18 smooth Catmull-Rom samples -> zero sharp kinks!)
+  const ctrl = [
+    [0, -0.70, -0.02],
+    [0, -0.05,  0.05],
+    [0,  0.72, -0.03],
+    [0,  1.52,  0.06],
+    [0,  2.28,  0.14],
+  ];
+  const cr = (p0, p1, p2, p3, t) => {
+    const t2 = t * t, t3 = t2 * t;
+    return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  };
+  const handlePts = [];
+  for (let i = 0; i <= 18; i++) {
+    const f = (i / 18) * (ctrl.length - 1);
+    const s = Math.min(ctrl.length - 2, Math.floor(f));
+    const u = f - s;
+    const a = ctrl[Math.max(0, s - 1)], b = ctrl[s], c = ctrl[s + 1], d = ctrl[Math.min(ctrl.length - 1, s + 2)];
+    handlePts.push(new THREE.Vector3(cr(a[0], b[0], c[0], d[0], u), cr(a[1], b[1], c[1], d[1], u), cr(a[2], b[2], c[2], d[2], u)));
+  }
+  broom.add(new THREE.Mesh(makeTubeAlongCurve(handlePts, t => 0.052 * (1.0 - 0.42 * t) + Math.sin(t * Math.PI) * 0.010, 12), handleMat));
+
+  // REAL MULTI-LAYERED BIRCH TWIG BUNDLE (72 individual tapered wooden twigs in 3 concentric layers — ZERO smooth sausage!)
+  const innerTwigs = [];
+  const outerTwigs = [];
+  const layers = [
+    { count: 16, rBase: 0.035, rMid: 0.095, rTip: 0.048, lenMin: 1.55, lenMax: 1.72, rTwig: 0.019, target: innerTwigs },
+    { count: 26, rBase: 0.048, rMid: 0.145, rTip: 0.088, lenMin: 1.48, lenMax: 1.68, rTwig: 0.016, target: innerTwigs },
+    { count: 32, rBase: 0.058, rMid: 0.185, rTip: 0.125, lenMin: 1.38, lenMax: 1.64, rTwig: 0.013, target: outerTwigs },
+  ];
+  let seed = isFirebolt ? 1337 : 4242;
+  const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (const ly of layers) {
+    for (let i = 0; i < ly.count; i++) {
+      const a0 = (i / ly.count) * Math.PI * 2 + (rng() - 0.5) * 0.18;
+      const aMid = a0 + (rng() - 0.5) * 0.14;
+      const aTip = aMid + (rng() - 0.5) * 0.16;
+      const len = ly.lenMin + rng() * (ly.lenMax - ly.lenMin);
+      const y0 = -0.58 - rng() * 0.06;
+      const rB = ly.rBase * (0.9 + rng() * 0.2);
+      const rM = ly.rMid * (0.88 + rng() * 0.24);
+      const rT = ly.rTip * (0.82 + rng() * 0.36);
+      const pts = [
+        new THREE.Vector3(Math.cos(a0) * rB, y0, -0.02 + Math.sin(a0) * rB),
+        new THREE.Vector3(Math.cos(a0) * (rB * 0.55 + rM * 0.45), y0 - len * 0.22, -0.025 + Math.sin(a0) * (rB * 0.55 + rM * 0.45)),
+        new THREE.Vector3(Math.cos(aMid) * rM, y0 - len * 0.52, -0.035 + Math.sin(aMid) * rM),
+        new THREE.Vector3(Math.cos(aTip) * (rM * 0.45 + rT * 0.55), y0 - len * 0.80, -0.045 + Math.sin(aTip) * (rM * 0.45 + rT * 0.55)),
+        new THREE.Vector3(Math.cos(aTip) * rT, y0 - len, -0.05 + Math.sin(aTip) * rT),
+      ];
+      ly.target.push(makeTubeAlongCurve(pts, t => ly.rTwig * (1.0 - 0.58 * t), 5, true));
+    }
+  }
+  broom.add(new THREE.Mesh(mergeBufferGeos(innerTwigs), twigDarkMat));
+  broom.add(new THREE.Mesh(mergeBufferGeos(outerTwigs), twigLightMat));
+
+  // Twin gleaming brass binding bands + footrest stirrup bracket!
+  const brassGeos = [
+    makeTorusRing(0.072, 0.017, 20, 7, 'y').translate(0, -0.65, -0.02),
+    makeTorusRing(0.118, 0.016, 20, 7, 'y').translate(0, -0.88, -0.026),
+    makeTubeAlongCurve([
+      new THREE.Vector3(0, -0.58, -0.04),
+      new THREE.Vector3(0.13, -0.55, -0.25),
+      new THREE.Vector3(0, -0.52, -0.33),
+      new THREE.Vector3(-0.13, -0.55, -0.25),
+      new THREE.Vector3(0, -0.58, -0.04),
+    ], () => 0.011, 6, false),
+  ];
+  broom.add(new THREE.Mesh(mergeBufferGeos(brassGeos), brassMat));
+
+  return broom;
+}
+
+// ---------------------------------------------------------------------------
+// 3. QUIDDITCH STADIUM MOCKUP (6 Golden Goal Hoops + 4 House Spectator Towers & Colored Smoke!)
+// ---------------------------------------------------------------------------
+const hoopMat = new THREE.ShaderMaterial({
+  vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-wp.xyz); gl_Position=projectionMatrix*viewMatrix*wp; }`,
+  fragmentShader: `
+    varying vec3 vN; varying vec3 vV;
+    void main() {
+      vec3 N = normalize(vN); vec3 V = normalize(vV);
+      vec3 L = normalize(vec3(0.45, -0.5, 0.72));
+      float sp = pow(max(0.0, dot(N, normalize(L + V))), 48.0);
+      vec3 col = vec3(0.84, 0.66, 0.24) * (0.40 + 0.65 * max(0.0, dot(N, L))) + vec3(1.05, 0.94, 0.62) * sp * 0.85;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+
+// Pitch ground oval
+const pitchMat = new THREE.ShaderMaterial({
+  vertexShader: `varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `
+    varying vec2 vP;
+    void main() {
+      float oval = length(vec2(vP.x / 26.0, vP.y / 42.0));
+      float field = 1.0 - smoothstep(0.95, 1.05, oval);
+      float ring = exp(-pow((oval - 0.96) * 28.0, 2.0));
+      float center = exp(-pow((length(vP) - 4.5) * 3.5, 2.0));
+      vec3 snow = vec3(0.14, 0.19, 0.28);
+      vec3 turf = vec3(0.08, 0.16, 0.14);
+      vec3 col = mix(snow, turf, field * 0.75) + vec3(0.45, 0.52, 0.62) * (ring + center) * 0.28;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(160, 160), pitchMat));
+
+// 3 Golden Goal Hoops on North & South ends
+const hoopGeos = [];
+for (const sideY of [-32, 32]) {
+  for (const [hx, hh] of [[-5.2, 11.5], [0, 15.0], [5.2, 11.5]]) {
+    hoopGeos.push(makeTubeAlongCurve([new THREE.Vector3(hx, sideY, 0), new THREE.Vector3(hx, sideY, hh)], () => 0.16, 8));
+    const ring = makeTorusRing(1.75, 0.13, 28, 8, 'y');
+    ring.translate(hx, sideY, hh + 1.75);
+    hoopGeos.push(ring);
+  }
+}
+scene.add(new THREE.Mesh(mergeBufferGeos(hoopGeos), hoopMat));
+
+// 4 House Spectator Towers + Volumetric Colored House Smoke Plumes!
+// Gryffindor (Crimson/Gold), Slytherin (Emerald/Silver), Ravenclaw (Sapphire/Bronze), Hufflepuff (Canary/Gold)
+const HOUSES = [
+  { name: 'Gryffindor', pos: [-28, -16, 15.5], c1: [0.95, 0.18, 0.14], c2: [1.00, 0.76, 0.20] },
+  { name: 'Slytherin',  pos: [ 28, -16, 15.5], c1: [0.12, 0.82, 0.42], c2: [0.76, 0.88, 0.96] },
+  { name: 'Ravenclaw',  pos: [-28,  18, 15.5], c1: [0.16, 0.48, 1.00], c2: [0.88, 0.64, 0.34] },
+  { name: 'Hufflepuff', pos: [ 28,  18, 15.5], c1: [1.00, 0.80, 0.16], c2: [0.95, 0.56, 0.14] },
+];
+
+for (const h of HOUSES) {
+  const tMat = new THREE.ShaderMaterial({
+    uniforms: { uC: { value: new THREE.Color(...h.c1) } },
+    vertexShader: `varying vec3 vN; varying float vZ; void main(){ vZ=position.z; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `uniform vec3 uC; varying vec3 vN; varying float vZ; void main(){ float b=smoothstep(6.0,14.0,vZ); vec3 col=mix(vec3(0.14,0.16,0.22), uC*0.58, b)*(0.55+0.45*max(0.0,dot(normalize(vN),normalize(vec3(0.4,-0.5,0.7))))); gl_FragColor=vec4(col,1.0); }`,
+  });
+  const towerGeo = makeTubeAlongCurve([
+    new THREE.Vector3(h.pos[0], h.pos[1], 0),
+    new THREE.Vector3(h.pos[0], h.pos[1], h.pos[2] - 2.0),
+    new THREE.Vector3(h.pos[0], h.pos[1], h.pos[2] + 1.2),
+  ], t => t < 0.8 ? 2.4 : 2.9 * (1.0 - (t - 0.8) * 4.5), 8);
+  scene.add(new THREE.Mesh(towerGeo, tMat));
+}
+
+// 3D Volumetric FBM Rising House Smoke Plumes (Continuous Billowing Velvet Smoke — ZERO dotty circles!)
+const uPlumeTime = { value: 0 };
+const uPlumeBoost = { value: 0 };
+const plumeGeo = makeTubeAlongCurve([
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(0, 0, 4.5),
+  new THREE.Vector3(0, 0, 10.5),
+  new THREE.Vector3(0, 0, 18.0),
+  new THREE.Vector3(0, 0, 26.0),
+], t => 1.05 + Math.pow(t, 0.85) * 4.4, 24, false);
+
+for (let hi = 0; hi < HOUSES.length; hi++) {
+  const h = HOUSES[hi];
+  for (let layer = 0; layer < 2; layer++) {
+    const pMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: uPlumeTime,
+        uBoost: uPlumeBoost,
+        uCol1: { value: new THREE.Color(...h.c1) },
+        uCol2: { value: new THREE.Color(...h.c2) },
+        uSeed: { value: hi * 3.7 + layer * 1.9 },
+        uLayer: { value: layer },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: layer === 0 ? THREE.NormalBlending : THREE.AdditiveBlending,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uBoost;
+        uniform float uSeed;
+        uniform float uLayer;
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float h = uv.y;
+          // Billowing upward curl & flare when Accio celebration fires!
+          p.z *= (1.0 + uBoost * 0.45);
+          p.xy *= (1.0 + uLayer * 0.22 + uBoost * 0.20 * h);
+          float sway = h * h * (1.8 + uBoost * 1.0);
+          p.x += sin(uTime * 1.2 + h * 3.2 + uSeed) * sway;
+          p.y += cos(uTime * 0.95 + h * 2.8 + uSeed * 1.3) * sway;
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vN = normalize(mat3(modelMatrix) * normal);
+          vV = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uBoost;
+        uniform vec3 uCol1;
+        uniform vec3 uCol2;
+        uniform float uSeed;
+        uniform float uLayer;
+        varying vec2 vUv;
+        varying vec3 vN;
+        varying vec3 vV;
+
+        float hash2(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+        float noise2(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1,0)), f.x), mix(hash2(i + vec2(0,1)), hash2(i + vec2(1,1)), f.x), f.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0, a = 0.52;
+          for (int k = 0; k < 4; k++) { v += a * noise2(p); p *= 2.06; a *= 0.5; }
+          return v;
+        }
+
+        void main() {
+          float h = vUv.y;
+          // Seamless cylindrical U wrapping for billowing rising smoke
+          float ang = vUv.x * 6.28318;
+          vec2 flow = vec2(cos(ang) * 1.35 + sin(ang) * 0.65, h * 3.8 - uTime * (0.95 + uBoost * 0.55));
+          float n1 = fbm(flow * 1.4 + uSeed);
+          float n2 = fbm(flow * 2.8 - vec2(uTime * 0.35, uTime * 1.45) + uSeed * 2.1);
+          float billow = smoothstep(0.24, 0.78, n1 * 0.62 + n2 * 0.38);
+
+          float baseIn = smoothstep(0.0, 0.14, h);
+          float topOut = pow(clamp(1.0 - h, 0.0, 1.0), 1.35);
+          float edgeSoft = pow(abs(dot(normalize(vN), normalize(vV))), 1.15);
+
+          vec3 col = mix(uCol1, uCol2, clamp(n2 * 0.75 + (1.0 - h) * 0.35, 0.0, 1.0));
+          float intensity = (0.62 + uBoost * 0.55) * (uLayer > 0.5 ? 0.75 : 1.0);
+          float a = billow * baseIn * topOut * edgeSoft * (uLayer > 0.5 ? 0.52 : 0.66) * (0.85 + uBoost * 0.35);
+          if (a < 0.008) discard;
+          gl_FragColor = vec4(col * intensity, clamp(a, 0.0, 0.85));
+        }
+      `,
+    });
+    const m = new THREE.Mesh(plumeGeo, pMat);
+    m.position.set(h.pos[0], h.pos[1], h.pos[2] + 0.4);
+    m.renderOrder = 4 + layer;
+    scene.add(m);
+  }
+}
+
+// Fine rising House-color celebration sparks inside the volumetric smoke plumes
+const SMOKE_N = 140;
+const sPos = new Float32Array(SMOKE_N * 3);
+const sVel = new Float32Array(SMOKE_N * 3);
+const sCol = new Float32Array(SMOKE_N * 3);
+const sAge = new Float32Array(SMOKE_N);
+const sLife = new Float32Array(SMOKE_N);
+const sSize = new Float32Array(SMOKE_N);
+for (let i = 0; i < SMOKE_N; i++) sAge[i] = 1.0;
+let sCur = 0;
+const sGeo = new THREE.BufferGeometry();
+const sPosAttr = new THREE.BufferAttribute(sPos, 3);
+const sColAttr = new THREE.BufferAttribute(sCol, 3);
+const sAgeAttr = new THREE.BufferAttribute(sAge, 1);
+const sSizeAttr = new THREE.BufferAttribute(sSize, 1);
+sGeo.setAttribute('position', sPosAttr);
+sGeo.setAttribute('aColor', sColAttr);
+sGeo.setAttribute('aAge', sAgeAttr);
+sGeo.setAttribute('aSize', sSizeAttr);
+
+const sMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute vec3 aColor;
+    attribute float aAge;
+    attribute float aSize;
+    varying vec3 vColor;
+    varying float vAge;
+    void main() {
+      vColor = aColor; vAge = aAge;
+      if (aAge >= 0.995) { gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp((aSize * (1.0 - aAge * 0.5) * 220.0) / max(1.5, -mv.z), 2.0, 12.0);
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vColor;
+    varying float vAge;
+    void main() {
+      if (vAge >= 0.995) discard;
+      vec2 q = gl_PointCoord - 0.5;
+      float g = exp(-dot(q, q) * 24.0);
+      float a = g * sin(vAge * 3.14159) * 0.92;
+      if (a < 0.006) discard;
+      gl_FragColor = vec4(mix(vColor, vec3(1.1, 1.0, 0.85), 0.35) * a, a);
+    }
+  `,
+});
+const smokePoints = new THREE.Points(sGeo, sMat);
+smokePoints.frustumCulled = false;
+smokePoints.renderOrder = 6;
+scene.add(smokePoints);
+
+function spawnSmoke(x, y, z, vx, vy, vz, c, life, sz) {
+  const i = sCur; sCur = (sCur + 1) % SMOKE_N;
+  sPos[i*3] = x; sPos[i*3+1] = y; sPos[i*3+2] = z;
+  sVel[i*3] = vx; sVel[i*3+1] = vy; sVel[i*3+2] = vz;
+  sCol[i*3] = c[0]; sCol[i*3+1] = c[1]; sCol[i*3+2] = c[2];
+  sAge[i] = 0.0; sLife[i] = life; sSize[i] = sz;
+}
+
+// Golden Snitch Starlight Ribbon Trail
+const TRAIL_N = 90;
+const tPos = new Float32Array(TRAIL_N * 3);
+const tAge = new Float32Array(TRAIL_N);
+for (let i = 0; i < TRAIL_N; i++) tAge[i] = 1.0;
+let tCur = 0;
+const tGeo = new THREE.BufferGeometry();
+const tPosAttr = new THREE.BufferAttribute(tPos, 3);
+const tAgeAttr = new THREE.BufferAttribute(tAge, 1);
+tGeo.setAttribute('position', tPosAttr);
+tGeo.setAttribute('aAge', tAgeAttr);
+const tMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute float aAge;
+    varying float vAge;
+    void main() {
+      vAge = aAge;
+      if (aAge >= 0.995) { gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp((1.0 - aAge * 0.65) * 320.0 / max(1.0, -mv.z), 2.0, 26.0);
+    }
+  `,
+  fragmentShader: `
+    varying float vAge;
+    void main() {
+      if (vAge >= 0.995) discard;
+      vec2 q = gl_PointCoord - 0.5;
+      float g = exp(-dot(q, q) * 18.0);
+      float a = g * pow(clamp(1.0 - vAge, 0.0, 1.0), 1.4) * 0.85;
+      if (a < 0.005) discard;
+      gl_FragColor = vec4(vec3(1.12, 0.88, 0.36) * a, a);
+    }
+  `,
+});
+const trailPoints = new THREE.Points(tGeo, tMat);
+trailPoints.frustumCulled = false;
+trailPoints.renderOrder = 7;
+scene.add(trailPoints);
+
+// ---------------------------------------------------------------------------
+// Assemble Hero Golden Snitch & 6 Racing Broomsticks
+// ---------------------------------------------------------------------------
+const snitch = buildHeroGoldenSnitch();
+scene.add(snitch.root);
+
+const brooms = [];
+const BROOM_CFG = [
+  { style: 'firebolt', rx: 19, ry: 28, z0: 14.5, ampZ: 3.5, spd: 0.62, ph: 0.0, dir: 1 },
+  { style: 'nimbus',   rx: 15, ry: 24, z0: 17.5, ampZ: 4.2, spd: 0.70, ph: 1.4, dir: -1 },
+  { style: 'firebolt', rx: 22, ry: 31, z0: 12.0, ampZ: 2.8, spd: 0.55, ph: 2.6, dir: 1 },
+  { style: 'nimbus',   rx: 12, ry: 20, z0: 20.0, ampZ: 3.8, spd: 0.78, ph: 3.9, dir: 1 },
+  { style: 'firebolt', rx: 17, ry: 26, z0: 15.5, ampZ: 3.2, spd: 0.66, ph: 5.0, dir: -1 },
+  { style: 'nimbus',   rx: 20, ry: 29, z0: 18.5, ampZ: 4.0, spd: 0.58, ph: 0.8, dir: -1 },
+];
+for (const bc of BROOM_CFG) {
+  const b = buildRacingBroomstick(bc.style);
+  b.scale.setScalar(1.35);
+  scene.add(b);
+  brooms.push({ obj: b, cfg: bc });
+}
+
+// Starfield
+{
+  const N = 400, p = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.45, r = 185;
+    p[i*3] = Math.cos(th)*Math.cos(ph)*r; p[i*3+1] = Math.sin(th)*Math.cos(ph)*r; p[i*3+2] = Math.sin(ph)*r + 12;
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xc8dcff, size: 0.9, transparent: true, opacity: 0.75 })));
+}
+
+// ---------------------------------------------------------------------------
+// State Machine & Camera Controls
+// ---------------------------------------------------------------------------
+let summoned = false;
+let frozen = false;
+let simTime = 0;
+let camMode = 'pitch'; // 'pitch' | 'snitch' | 'broom'
+let celebrationEnd = -10;
+
+const statusEl = document.getElementById('status');
+function toggleAccio() {
+  summoned = !summoned;
+  if (summoned) {
+    frozen = false;
+    celebrationEnd = simTime + 8.0;
+    statusEl.textContent = '✦ Accio · 金色飞贼俯冲悬停眼前，四院看台庆典彩烟冲天绽放！';
+  } else {
+    statusEl.textContent = '自由巡飞 · 金色飞贼重返球场高速穿梭';
+  }
+}
+function toggleFreeze() {
+  frozen = !frozen;
+  statusEl.textContent = frozen ? '✦ Arresto Momentum · 金色飞贼与飞天扫帚半空凝滞定格！' : '✦ 时间恢复流转，魁地奇球场再度苏醒';
+}
+
+function setCam(mode, btnId) {
+  camMode = mode;
+  for (const id of ['btnCamPitch', 'btnCamSnitch', 'btnCamBroom']) {
+    document.getElementById(id).classList.toggle('active', id === btnId);
+  }
+  if (mode === 'pitch') {
+    camera.position.set(0, -46, 22);
+    controls.target.set(0, 4, 11);
+    controls.update();
+  } else if (mode === 'snitch') {
+    summoned = true;
+    const sp = snitch.root.position;
+    camera.position.set(sp.x + 2.6, sp.y - 3.6, sp.z + 1.0);
+    controls.target.copy(sp);
+    controls.update();
+  } else if (mode === 'broom') {
+    const bp = brooms[0].obj.position;
+    camera.position.set(bp.x + 4.5, bp.y - 4.5, bp.z + 1.6);
+    controls.target.copy(bp);
+    controls.update();
+  }
+}
+
+document.getElementById('btnAccio').onclick = toggleAccio;
+document.getElementById('btnFreeze').onclick = toggleFreeze;
+document.getElementById('btnCamPitch').onclick = () => setCam('pitch', 'btnCamPitch');
+document.getElementById('btnCamSnitch').onclick = () => setCam('snitch', 'btnCamSnitch');
+document.getElementById('btnCamBroom').onclick = () => setCam('broom', 'btnCamBroom');
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyJ') toggleAccio();
+  else if (e.code === 'KeyT') toggleFreeze();
+});
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const clock = new THREE.Clock();
+let prevT = 0;
+const tmpTarget = new THREE.Vector3();
+const tmpFwd = new THREE.Vector3();
+const tmpB0 = new THREE.Vector3();
+const tmpB1 = new THREE.Vector3();
+const tmpDir = new THREE.Vector3();
+
+function evalSnitchRoam(t) {
+  return new THREE.Vector3(
+    Math.sin(t * 0.95) * 16.0 + Math.cos(t * 2.15) * 4.5,
+    Math.cos(t * 0.72) * 24.0 + Math.sin(t * 1.85) * 5.0,
+    13.5 + Math.sin(t * 1.65) * 4.2 + Math.cos(t * 3.1) * 1.4
+  );
+}
+
+snitch.root.position.copy(evalSnitchRoam(0));
+
+function animate() {
+  requestAnimationFrame(animate);
+  const now = clock.getElapsedTime();
+  const dt = Math.min(0.05, Math.max(0.001, now - prevT));
+  prevT = now;
+
+  const targetFreeze = frozen ? 1.0 : 0.0;
+  snitch.uFreeze.value += (targetFreeze - snitch.uFreeze.value) * Math.min(1, dt * 7.0);
+  const timeScale = 1.0 - snitch.uFreeze.value;
+  simTime += dt * timeScale;
+  snitch.uTime.value = simTime;
+
+  // 1. Update Golden Snitch (darting aerobatics OR dynamic Accio hover right in front of YOUR CURRENT CAMERA VIEW!)
+  if (summoned) {
+    camera.getWorldDirection(tmpFwd);
+    tmpTarget.copy(camera.position).addScaledVector(tmpFwd, camMode === 'snitch' ? 4.2 : 6.8);
+    tmpTarget.x += Math.sin(simTime * 2.4) * 0.25;
+    tmpTarget.y += Math.cos(simTime * 1.9) * 0.22;
+    tmpTarget.z += Math.sin(simTime * 3.1) * 0.22;
+  } else {
+    tmpTarget.copy(evalSnitchRoam(simTime));
+  }
+  const lerpRate = Math.min(1, dt * (summoned ? 4.8 : 6.0) * (0.15 + 0.85 * timeScale));
+  const prevSnitch = snitch.root.position.clone();
+  snitch.root.position.lerp(tmpTarget, lerpRate);
+
+  // Face flight velocity (or face camera playfully when summoned!)
+  if (summoned) {
+    snitch.root.rotation.set(0.10, Math.sin(simTime * 2.2) * 0.14, Math.sin(simTime * 1.4) * 0.28);
+  } else {
+    tmpDir.subVectors(snitch.root.position, prevSnitch);
+    if (tmpDir.lengthSq() > 1e-6) {
+      tmpDir.normalize();
+      snitch.root.rotation.set(Math.asin(Math.max(-0.6, Math.min(0.6, tmpDir.z))), 0, Math.atan2(tmpDir.y, tmpDir.x) - Math.PI * 0.5);
+    }
+  }
+
+  // Ultra-fast hummingbird silver wingbeat (freezes cleanly on T!)
+  const flap = Math.sin(simTime * (summoned ? 34.0 : 46.0)) * 0.88;
+  snitch.wingL.rotation.set(0, -flap, 0.18 + flap * 0.15);
+  snitch.wingR.rotation.set(0,  flap, -0.18 - flap * 0.15);
+
+  // Snitch starlight trail
+  if (!frozen && Math.random() < dt * 42.0) {
+    const i = tCur; tCur = (tCur + 1) % TRAIL_N;
+    tPos[i*3] = snitch.root.position.x + (Math.random()-0.5)*0.12;
+    tPos[i*3+1] = snitch.root.position.y + (Math.random()-0.5)*0.12;
+    tPos[i*3+2] = snitch.root.position.z + (Math.random()-0.5)*0.12;
+    tAge[i] = 0.0;
+  }
+  for (let i = 0; i < TRAIL_N; i++) {
+    if (tAge[i] < 1.0) tAge[i] = Math.min(1.0, tAge[i] + dt * 0.85 * timeScale);
+  }
+  tPosAttr.needsUpdate = true;
+  tAgeAttr.needsUpdate = true;
+
+  // 2. Update 6 Racing Broomsticks banking through the Quidditch stadium!
+  for (const b of brooms) {
+    const c = b.cfg;
+    const a0 = simTime * c.spd * c.dir + c.ph;
+    const a1 = a0 + 0.06 * c.dir;
+    tmpB0.set(Math.cos(a0) * c.rx, Math.sin(a0) * c.ry, c.z0 + Math.sin(a0 * 2.0 + c.ph) * c.ampZ);
+    tmpB1.set(Math.cos(a1) * c.rx, Math.sin(a1) * c.ry, c.z0 + Math.sin(a1 * 2.0 + c.ph) * c.ampZ);
+    tmpDir.subVectors(tmpB1, tmpB0).normalize();
+    b.obj.position.copy(tmpB0);
+    const yaw = Math.atan2(tmpDir.y, tmpDir.x) - Math.PI * 0.5;
+    const pitch = Math.asin(Math.max(-0.55, Math.min(0.55, tmpDir.z)));
+    b.obj.rotation.set(pitch, -0.42 * c.dir, yaw, 'ZYX');
+  }
+
+  // Track broom if broom cam active
+  if (camMode === 'broom') {
+    const bp = brooms[0].obj.position;
+    controls.target.lerp(bp, 0.12);
+    camera.position.lerp(new THREE.Vector3(bp.x + 4.8, bp.y - 4.8, bp.z + 1.8), 0.08);
+  } else if (camMode === 'snitch') {
+    const sp = snitch.root.position;
+    controls.target.lerp(sp, 0.14);
+    camera.position.lerp(new THREE.Vector3(sp.x + 2.4, sp.y - 3.4, sp.z + 0.9), 0.10);
+  }
+
+  // 3. Four-House Volumetric FBM Smoke Plumes + Celebration Sparks!
+  uPlumeTime.value = simTime;
+  const celeb = simTime < celebrationEnd ? 1.0 : 0.0;
+  uPlumeBoost.value += (celeb - uPlumeBoost.value) * Math.min(1, dt * 3.2);
+  const spawnRate = celeb > 0.5 ? 55.0 : 22.0;
+  if (!frozen && Math.random() < dt * spawnRate) {
+    const h = HOUSES[Math.floor(Math.random() * HOUSES.length)];
+    const c = Math.random() < 0.65 ? h.c1 : h.c2;
+    spawnSmoke(
+      h.pos[0] + (Math.random() - 0.5) * 2.2,
+      h.pos[1] + (Math.random() - 0.5) * 2.2,
+      h.pos[2] + 0.8,
+      (Math.random() - 0.5) * (1.5 + celeb * 1.6),
+      (Math.random() - 0.5) * (1.5 + celeb * 1.6),
+      3.8 + Math.random() * (3.2 + celeb * 4.5),
+      c,
+      2.8 + Math.random() * 1.8,
+      2.6 + Math.random() * (1.6 + celeb * 1.4)
+    );
+  }
+  for (let i = 0; i < SMOKE_N; i++) {
+    if (sAge[i] < 1.0) {
+      sAge[i] = Math.min(1.0, sAge[i] + (dt / sLife[i]) * timeScale);
+      sPos[i*3]   += sVel[i*3] * dt * timeScale;
+      sPos[i*3+1] += sVel[i*3+1] * dt * timeScale;
+      sPos[i*3+2] += sVel[i*3+2] * dt * timeScale;
+    }
+  }
+  sPosAttr.needsUpdate = true;
+  sColAttr.needsUpdate = true;
+  sAgeAttr.needsUpdate = true;
+  sSizeAttr.needsUpdate = true;
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

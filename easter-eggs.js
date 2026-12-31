@@ -12264,7 +12264,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       ],
       snitch: [
         { key: 'J', label: '飞来咒 · Accio', action: () => lumos.castAccio() },
-        { note: '✦ 留意空中的金色微光' },
+        { key: 'T', label: '减震止速 · Arresto', action: () => lumos.castArresto() },
       ],
       greathall: [
         { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
@@ -12346,10 +12346,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const greatHall = createGreatHallEasterEgg(THREE, scene, shader, chunks, flames, uniforms);
       const aurora = createAstronomyAuroraEasterEgg(THREE, scene, uniforms);
       const patronus = createBlackLakePatronusEasterEgg(THREE, scene, uniforms, stagAssets);
-      const snitch = createQuidditchSnitchEasterEgg(THREE, scene, uniforms, () => {
-        notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
-        window.__HOGWARTS_UI__?.toast('✦ 捕获金色飞贼！格兰芬多加 150 分！');
-      });
+      const snitch = window.__HOGWARTS_EGGS__?.createQuidditchPitchEasterEgg?.(THREE, scene, uniforms)
+        || createQuidditchSnitchEasterEgg(THREE, scene, uniforms, () => {
+          notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
+          window.__HOGWARTS_UI__?.toast('✦ 捕获金色飞贼！格兰芬多加 150 分！');
+        });
       const fireflies = createForestHutFirefliesEasterEgg(THREE, scene, uniforms);
       const libraryBooks = createLibraryFlyingBooksEasterEgg(THREE, scene, uniforms);
       const marauder = createMaraudersMapFootprintsEasterEgg(THREE, scene, chunks, uniforms);
@@ -12462,6 +12463,16 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             }
             return true;
           }
+          if (snitch?.isNear?.(camPos) && snitch.triggerFreeze) {
+            const frozen = snitch.triggerFreeze();
+            notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
+            if (frozen) {
+              window.__HOGWARTS_UI__?.toast('✦ Arresto Momentum · 减震止速！金色飞贼与 6 把飞天扫帚半空凝滞定格！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 时间恢复流转，魁地奇球场再度苏醒！');
+            }
+            return true;
+          }
           if (clockTower.isNear(camPos)) {
             clockTower.triggerTimeTurn(clock, camPos, latestCamForward);
             notifyDiscovery('clocktower', '钟楼廊桥 · 时间转换器与大雪倒流', onAllSecretsFound);
@@ -12513,9 +12524,14 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒！霍格沃茨火漆录取信飞旋升空，海德薇灵动追视！');
             return true;
           }
-          if (latestAtPitch) {
+          if (latestAtPitch || snitch?.isNear?.(camPos)) {
+            const summoned = snitch?.triggerAccio?.();
             notifyDiscovery('snitch', '魁地奇 · 金色飞贼', onAllSecretsFound);
-            window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒划破球场夜空，金色飞贼在远方拖出耀眼金尾掠过！');
+            if (summoned) {
+              window.__HOGWARTS_UI__?.toast('✦ Accio · 飞来咒！金色飞贼俯冲悬停眼前展翼，四院看台庆典彩烟冲天绽放！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 金色飞贼轻巧振翅，重返魁地奇球场上空穿梭！');
+            }
             return true;
           }
           return false;
@@ -12696,7 +12712,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const inHall = greatHall.update(clock, camPos, reflecting, enabled);
           const atTower = aurora.update(clock, camPos, reflecting, outdoorEnabled);
           const atLake = patronus.update(clock, camPos, reflecting, outdoorEnabled);
-          const atPitch = snitch.update(clock, camPos, reflecting, outdoorEnabled);
+          const atPitch = snitch.update(clock, camPos, camForward, reflecting, outdoorEnabled);
           const atHut = fireflies.update(clock, camPos, reflecting, outdoorEnabled);
           const inLibrary = libraryBooks.update(clock, camPos, reflecting, enabled);
           const atWestWing = marauder.update(clock, camPos, reflecting, enabled);
