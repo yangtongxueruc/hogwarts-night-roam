@@ -2670,6 +2670,18 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const [x, y] = evalPolylineSmooth(iPts, t);
         return { dx: x, dy: y, dz: -0.065 * env, rx: y * 2.1, ry: -x * 2.4 };
       }
+      if (name === 'immobulus') {
+        // Official Immobulus (Freezing Charm) gesture: crisp upward sweep + firm downward pin locking the target in place
+        const imPts = [
+          [-0.120, -0.090],
+          [-0.045,  0.135],
+          [ 0.065,  0.155],
+          [ 0.015, -0.125],
+          [ 0.005, -0.115],
+        ];
+        const [x, y] = evalPolylineSmooth(imPts, t);
+        return { dx: x, dy: y, dz: -0.07 * env, rx: y * 2.2, ry: -x * 2.4 };
+      }
       return { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
     }
 
@@ -2683,6 +2695,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         accio: 0.95,
         locomotor: 1.05,
         incendio: 1.00,
+        immobulus: 1.05,
         revelio: 0.95,
         leviosa: 0.90,
         lumos: 0.72,
@@ -2860,6 +2873,18 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       }
     }
 
+    function castImmobulus() {
+      startGesture('immobulus', 0.92, [0.42, 0.86, 1.0]);
+      if (spellHooks?.onImmobulus?.(lastClock, lastCamPos)) {
+        return;
+      }
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      burstUniforms.uDir.value.copy(lastCamFwd);
+      burstUniforms.uMode.value = 0.0;
+      burstAnim = { start: lastClock + 0.30, duration: 2.2 };
+      window.__HOGWARTS_UI__?.toast('✦ Immobulus · 定身咒！冰蓝定身魔力扩散而出！');
+    }
+
     function setWandStyle(nextStyle, silent = false) {
       if (nextStyle !== 'none' && !WAND_PALETTES[nextStyle]) return;
       wandStyle = nextStyle;
@@ -2911,6 +2936,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       castAccio,
       castLocomotor,
       castIncendio,
+      castImmobulus,
       setWandStyle,
       syncButton,
       isOn: () => lumosOn,
@@ -11979,6 +12005,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'erised', name: '双钟楼门厅 · 厄里斯魔镜', place: 19 },
     { id: 'hourglasses', name: '魔法史前厅 · 四大学院星仪沙漏', place: 7 },
     { id: 'wingedkeys', name: '塔内环廊 · 飞天钥匙群', place: 18 },
+    { id: 'whompingwillow', name: '打人柳 · 飞天福特安格利亚', place: 20 },
     { id: 'lumos', name: '咒语 · Lumos 荧光闪烁', place: null },
     { id: 'fireworks', name: '咒语 · 城堡庆典烟花', place: null },
   ];
@@ -12077,7 +12104,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         } catch {}
         window.__HOGWARTS_UI__?.resetVisits?.();
         const vEl = document.getElementById('visited');
-        if (vEl) vEl.textContent = '已到访 0 / 20';
+        if (vEl) vEl.textContent = '已到访 0 / 21';
         renderSecretsUI();
         window.__HOGWARTS_UI__?.toast(`✦ 已重置霍格沃茨探索与秘密进度（0 / ${SECRETS.length}）`);
       };
@@ -12101,6 +12128,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       else if (e.code === 'KeyJ') lumos.castAccio();
       else if (e.code === 'KeyO') lumos.castLocomotor();
       else if (e.code === 'KeyI') lumos.castIncendio();
+      else if (e.code === 'KeyZ') lumos.castImmobulus();
       else if (e.code === 'KeyB') {
         fireworks.triggerGrandFinale();
         onFireworksCast?.();
@@ -12259,6 +12287,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       erised: [
         { key: 'K', label: '原形立现 · Revelio', action: () => lumos.castRevelio() },
       ],
+      whompingwillow: [
+        { key: 'Z', label: '定身咒 · Immobulus', action: () => lumos.castImmobulus() },
+      ],
       hourglasses: [
         { key: 'K', label: '原形立现 · Revelio', action: () => lumos.castRevelio() },
         { key: 'T', label: '减震止速 · Arresto Momentum', action: () => lumos.castArresto() },
@@ -12336,6 +12367,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const hourglasses = window.HogwartsEggModules?.createHouseHourglassesEasterEgg?.(THREE, scene, camera);
       const wingedKeys = window.HogwartsEggModules?.createWingedKeysEasterEgg?.(THREE, scene);
       const forestHutDragon = window.HogwartsEggModules?.createForestHutDragonEasterEgg?.(THREE, scene);
+      const whompingWillow = window.__HOGWARTS_EGGS__?.createWhompingWillowAnglia?.(THREE, scene, uniforms);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -12500,6 +12532,19 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             return forestHutDragon.getBrazierPos();
           }
           return null;
+        },
+        onImmobulus(clock, camPos) {
+          if (whompingWillow?.isNear(camPos)) {
+            const freed = whompingWillow.triggerImmobulus(clock);
+            notifyDiscovery('whompingwillow', '打人柳 · 飞天福特安格利亚', onAllSecretsFound);
+            if (freed) {
+              window.__HOGWARTS_UI__?.toast('✦ Immobulus · 定身咒冻住打人柳！韦斯莱先生的浅蓝色飞天老爷车轰鸣挣脱、亮灯冲向夜空！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ 飞天福特安格利亚重返打人柳枝桠，柳枝恢复狂暴挥舞。');
+            }
+            return true;
+          }
+          return false;
         },
         onLocomotor(clock, camPos) {
           if (grandStaircase.isNear(camPos)) {
@@ -12669,6 +12714,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atHourglasses = hourglasses ? hourglasses.update(clock, camPos, reflecting, enabled) : false;
           const atWingedKeys = wingedKeys ? wingedKeys.update(clock, camPos, camForward, reflecting, enabled) : false;
           const atForestDragon = forestHutDragon ? forestHutDragon.update(clock, camPos, reflecting, enabled) : false;
+          const atWhompingWillow = whompingWillow ? whompingWillow.update(clock, camPos, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12682,6 +12728,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
               const hintId = atErised ? 'erised'
                 : atHourglasses ? 'hourglasses'
                 : atWingedKeys ? 'wingedkeys'
+                : atWhompingWillow ? 'whompingwillow'
                 : atPalmHouse ? 'palmhouse'
                 : atGreenhouse ? 'greenhouse'
                 : atHistory ? 'history'

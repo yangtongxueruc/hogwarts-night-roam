@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>打人柳 × 飞天福特安格利亚 105E — 3D 预览 Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#070a12;font-family:"Georgia","Songti SC","Noto Serif SC",serif;color:#ece0c8}
+#c{display:block;width:100vw;height:100vh}
+#hud{position:fixed;top:16px;left:20px;z-index:10;pointer-events:none;max-width:540px}
+#hud h1{font-size:19px;letter-spacing:2px;color:#f3d691;text-shadow:0 2px 12px rgba(0,0,0,.92);font-weight:600}
+#hud p{margin-top:6px;font-size:12.5px;line-height:1.65;color:#cbbda0;text-shadow:0 1px 6px rgba(0,0,0,.92)}
+#legend{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;letter-spacing:.4px}
+.tag{padding:3px 9px;border-radius:4px;background:rgba(12,15,24,.78);border:1px solid rgba(255,255,255,.14)}
+.tag.car{border-color:rgba(116,204,238,.55);color:#b7ecff}
+.tag.spell{border-color:rgba(130,210,255,.45);color:#cdeeff}
+#status{position:fixed;bottom:64px;right:20px;z-index:10;font-size:12px;color:#d8caa8;background:rgba(10,12,18,.78);border:1px solid rgba(218,178,96,.3);padding:6px 13px;border-radius:6px;backdrop-filter:blur(6px)}
+#controls{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:8px;flex-wrap:nowrap;justify-content:center;background:rgba(12,15,24,.82);border:1px solid rgba(218,178,96,.34);backdrop-filter:blur(8px);padding:8px 12px;border-radius:9px;white-space:nowrap}
+button{background:rgba(36,30,22,.88);color:#ebd7ad;border:1px solid rgba(218,178,96,.42);padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;transition:all .2s;font-family:inherit;letter-spacing:.4px}
+button:hover{background:rgba(76,58,30,.92);border-color:#f3d691;color:#fff5dc}
+button.active{background:linear-gradient(180deg,#b88935,#7d591b);color:#fff8e6;border-color:#ffe39e;box-shadow:0 0 14px rgba(235,185,84,.42)}
+button.spellBtn{background:linear-gradient(180deg,#2c6fa8,#183f66);color:#e9f7ff;border-color:#8ed4ff;box-shadow:0 0 16px rgba(100,195,255,.48)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <h1>打人柳 · 飞天福特安格利亚 105E</h1>
+  <p>1962 款浅天蓝福特安格利亚（白车顶 · 经典倒斜后窗 · 车牌 <b>7990 TD</b>）斜卡于打人柳枝桠间<br>按 <b>C</b> 施放 <b>定身咒 · Immobulus</b> 冻住抽打的柳枝，看老爷车轰鸣挣脱、亮灯腾空盘旋</p>
+  <div id="legend">
+    <span class="tag car">✦ 1962 Ford Anglia 105E · 7990 TD</span>
+    <span class="tag spell">C · 定身咒 Immobulus（冻柳脱困）</span>
+  </div>
+</div>
+<div id="status">常态 · 卡于打人柳枝桠间（柳枝挥舞抽打）</div>
+<div id="controls">
+  <button id="btnCast" class="spellBtn">C · 定身咒 Immobulus（挣脱起飞）</button>
+  <button id="btnReset">重置卡树</button>
+  <button id="btnCamFull" class="active">打人柳全景</button>
+  <button id="btnCamCar">老爷车 3/4 特写</button>
+  <button id="btnCamRear">经典倒斜后窗</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x09101d);
+scene.fog = new THREE.FogExp2(0x0b1322, 0.0115);
+
+// Z-UP camera matching main hogwarts-night-roam world!
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 300);
+camera.up.set(0, 0, 1);
+camera.position.set(17.5, -20.0, 10.5);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.target.set(0, 0, 8.2);
+controls.update();
+
+// ---------------------------------------------------------------------------
+// Geometry Helpers (strictly game.js THREE whitelist compatible: BufferGeometry only)
+// ---------------------------------------------------------------------------
+function mergeBufferGeos(geos) {
+  let totalV = 0, totalI = 0;
+  for (const g of geos) {
+    totalV += g.attributes.position.count;
+    totalI += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(totalV * 3);
+  const norm = new Float32Array(totalV * 3);
+  const uv = new Float32Array(totalV * 2);
+  const idx = new Uint32Array(totalI);
+  let vOff = 0, iOff = 0;
+  for (const g of geos) {
+    const p = g.attributes.position.array;
+    const n = g.attributes.normal.array;
+    const u = g.attributes.uv ? g.attributes.uv.array : null;
+    const vc = g.attributes.position.count;
+    pos.set(p, vOff * 3);
+    norm.set(n, vOff * 3);
+    if (u) uv.set(u, vOff * 2);
+    if (g.index) {
+      const gi = g.index.array;
+      for (let k = 0; k < gi.length; k++) idx[iOff + k] = gi[k] + vOff;
+      iOff += gi.length;
+    } else {
+      for (let k = 0; k < vc; k++) idx[iOff + k] = k + vOff;
+      iOff += vc;
+    }
+    vOff += vc;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+
+function makeBoxGeo(sx, sy, sz, cx = 0, cy = 0, cz = 0) {
+  const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+  const faces = [
+    { n: [1,0,0],  v: [[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz],[hx,-hy,hz]] },
+    { n: [-1,0,0], v: [[-hx,hy,-hz],[-hx,-hy,-hz],[-hx,-hy,hz],[-hx,hy,hz]] },
+    { n: [0,1,0],  v: [[hx,hy,-hz],[-hx,hy,-hz],[-hx,hy,hz],[hx,hy,hz]] },
+    { n: [0,-1,0], v: [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz],[-hx,-hy,hz]] },
+    { n: [0,0,1],  v: [[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]] },
+    { n: [0,0,-1], v: [[-hx,hy,-hz],[hx,hy,-hz],[hx,-hy,-hz],[-hx,-hy,-hz]] },
+  ];
+  const p = [], n = [], u = [], idx = [];
+  let base = 0;
+  for (const f of faces) {
+    for (let i = 0; i < 4; i++) {
+      p.push(f.v[i][0] + cx, f.v[i][1] + cy, f.v[i][2] + cz);
+      n.push(f.n[0], f.n[1], f.n[2]);
+    }
+    u.push(0,0, 1,0, 1,1, 0,1);
+    idx.push(base, base+1, base+2, base, base+2, base+3);
+    base += 4;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// Lofted closed cross-section shell along Y axis (car length) with welded smooth normals & end caps
+function makeLoftedShell(stations, ringSegs = 28) {
+  const nS = stations.length;
+  const ringPts = stations.map(st => st(ringSegs)); // each returns array of [x, y, z] of length ringSegs
+  const p = [], u = [], idx = [];
+  for (let i = 0; i < nS; i++) {
+    const vCoord = i / (nS - 1);
+    for (let j = 0; j <= ringSegs; j++) {
+      const pt = ringPts[i][j % ringSegs];
+      p.push(pt[0], pt[1], pt[2]);
+      u.push(j / ringSegs, vCoord);
+    }
+  }
+  const stride = ringSegs + 1;
+  for (let i = 0; i < nS - 1; i++) {
+    for (let j = 0; j < ringSegs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = (i + 1) * stride + j;
+      const d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  // Cap front & back
+  const capRing = (ring, flip) => {
+    let cx = 0, cy = 0, cz = 0;
+    for (const pt of ring) { cx += pt[0]; cy += pt[1]; cz += pt[2]; }
+    cx /= ring.length; cy /= ring.length; cz /= ring.length;
+    const centerIdx = p.length / 3;
+    p.push(cx, cy, cz); u.push(0.5, 0.5);
+    const startIdx = p.length / 3;
+    for (let j = 0; j < ring.length; j++) {
+      p.push(ring[j][0], ring[j][1], ring[j][2]);
+      u.push(0.5, 0.5);
+    }
+    for (let j = 0; j < ring.length; j++) {
+      const jNext = (j + 1) % ring.length;
+      if (flip) idx.push(centerIdx, startIdx + jNext, startIdx + j);
+      else idx.push(centerIdx, startIdx + j, startIdx + jNext);
+    }
+  };
+  capRing(ringPts[0], true);
+  capRing(ringPts[nS - 1], false);
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Cylinder / Tube along any axis ('x', 'y', 'z')
+function makeCylGeo(rTop, rBot, len, segs = 20, axis = 'x', cx = 0, cy = 0, cz = 0, cap = true) {
+  const p = [], n = [], u = [], idx = [];
+  const half = len * 0.5;
+  const toXYZ = (a, b, l) => axis === 'x' ? [l+cx, a+cy, b+cz] : axis === 'y' ? [a+cx, l+cy, b+cz] : [a+cx, b+cy, l+cz];
+  const toN   = (a, b, l) => axis === 'x' ? [l, a, b] : axis === 'y' ? [a, l, b] : [a, b, l];
+  const slope = (rBot - rTop) / Math.max(0.0001, len);
+  const nLen = Math.hypot(1, slope);
+  for (let row = 0; row <= 1; row++) {
+    const r = row === 0 ? rBot : rTop;
+    const l = row === 0 ? -half : half;
+    for (let j = 0; j <= segs; j++) {
+      const th = (j / segs) * Math.PI * 2;
+      const ca = Math.cos(th), sa = Math.sin(th);
+      const v = toXYZ(ca * r, sa * r, l);
+      const nv = toN(ca / nLen, sa / nLen, slope / nLen);
+      p.push(v[0], v[1], v[2]);
+      n.push(nv[0], nv[1], nv[2]);
+      u.push(j / segs, row);
+    }
+  }
+  const stride = segs + 1;
+  for (let j = 0; j < segs; j++) {
+    const a = j, b = j + 1, c = stride + j, d = stride + j + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  if (cap) {
+    for (const end of [-1, 1]) {
+      const r = end < 0 ? rBot : rTop;
+      if (r < 1e-4) continue;
+      const l = end * half;
+      const cIdx = p.length / 3;
+      const cv = toXYZ(0, 0, l);
+      const cn = toN(0, 0, end);
+      p.push(cv[0], cv[1], cv[2]); n.push(cn[0], cn[1], cn[2]); u.push(0.5, 0.5);
+      const sIdx = p.length / 3;
+      for (let j = 0; j <= segs; j++) {
+        const th = (j / segs) * Math.PI * 2;
+        const v = toXYZ(Math.cos(th) * r, Math.sin(th) * r, l);
+        p.push(v[0], v[1], v[2]); n.push(cn[0], cn[1], cn[2]);
+        u.push(0.5 + 0.5 * Math.cos(th), 0.5 + 0.5 * Math.sin(th));
+      }
+      for (let j = 0; j < segs; j++) {
+        if (end > 0) idx.push(cIdx, sIdx + j, sIdx + j + 1);
+        else idx.push(cIdx, sIdx + j + 1, sIdx + j);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+function makeTubeAlongCurve(pts, radFn, radialSegs = 10) {
+  const n = pts.length;
+  const p = [], u = [], idx = [];
+  let prevSide = null;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const pt = pts[i];
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    const tang = new THREE.Vector3().subVectors(next, prev).normalize();
+    let side;
+    if (!prevSide) {
+      const ref = Math.abs(tang.z) < 0.92 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+      side = new THREE.Vector3().crossVectors(tang, ref).normalize();
+    } else {
+      // Parallel transport: project previous side perpendicular to new tangent (zero pinch/twist!)
+      side = prevSide.clone().addScaledVector(tang, -prevSide.dot(tang));
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+    }
+    prevSide = side;
+    const up = new THREE.Vector3().crossVectors(side, tang).normalize();
+    const r = radFn(t);
+    for (let j = 0; j <= radialSegs; j++) {
+      const th = (j / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(th) * r, sa = Math.sin(th) * r;
+      p.push(
+        pt.x + side.x * ca + up.x * sa,
+        pt.y + side.y * ca + up.y * sa,
+        pt.z + side.z * ca + up.z * sa
+      );
+      u.push(j / radialSegs, t);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j, b = a + 1, c = (i + 1) * stride + j, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// Custom Moonlit Automotive Shaders (NO THREE.Light dependency!)
+// ---------------------------------------------------------------------------
+function makeCarPaintMat(baseHex, rimHex, clearcoat = 1.0, metallic = 0.25) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uBase: { value: new THREE.Color(baseHex) },
+      uRim: { value: new THREE.Color(rimHex) },
+      uClear: { value: clearcoat },
+      uMetal: { value: metallic },
+      uFrost: { value: 0.0 },
+    },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vW;
+      varying vec3 vV;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vW = wp.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uBase;
+      uniform vec3 uRim;
+      uniform float uClear;
+      uniform float uMetal;
+      uniform float uFrost;
+      varying vec3 vN;
+      varying vec3 vW;
+      varying vec3 vV;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(vV);
+        vec3 Lmoon = normalize(vec3(0.45, -0.52, 0.72));
+        vec3 Lwarm = normalize(vec3(-0.62, 0.40, 0.35));
+        float ndm = max(0.0, dot(N, Lmoon));
+        float ndw = max(0.0, dot(N, Lwarm));
+        float hemi = N.z * 0.5 + 0.5;
+        vec3 amb = mix(vec3(0.11, 0.14, 0.21), vec3(0.28, 0.37, 0.52), hemi);
+        vec3 diff = amb + vec3(0.68, 0.80, 0.96) * ndm * 0.78 + vec3(0.48, 0.36, 0.22) * ndw * 0.28;
+
+        vec3 H1 = normalize(Lmoon + V);
+        vec3 H2 = normalize(Lwarm + V);
+        float spec1 = pow(max(0.0, dot(N, H1)), mix(24.0, 96.0, uClear));
+        float spec2 = pow(max(0.0, dot(N, H2)), 32.0);
+        float fres = pow(1.0 - max(0.0, dot(N, V)), 3.2);
+
+        // Sky reflection band for glossy clearcoat / chrome
+        vec3 R = reflect(-V, N);
+        float skyBand = smoothstep(-0.15, 0.45, R.z);
+        vec3 envRefl = mix(vec3(0.08, 0.11, 0.16), vec3(0.56, 0.72, 0.92), skyBand);
+
+        vec3 col = uBase * diff * (1.0 - uMetal * 0.35)
+                 + mix(uBase, envRefl, 0.65) * uMetal * (0.45 + 0.55 * fres)
+                 + envRefl * fres * 0.55 * uClear
+                 + vec3(0.95, 0.98, 1.05) * spec1 * (0.55 + 0.65 * uClear)
+                 + vec3(1.0, 0.86, 0.62) * spec2 * 0.18 * uClear
+                 + uRim * fres * 0.22;
+        col = mix(col, vec3(0.58, 0.86, 1.05), uFrost * (0.25 + 0.55 * fres));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+function makeGlassMat() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(vV);
+        float fres = pow(1.0 - abs(dot(N, V)), 2.4);
+        vec3 Lmoon = normalize(vec3(0.45, -0.52, 0.72));
+        vec3 H = normalize(Lmoon + V);
+        float spec = pow(max(0.0, dot(N, H)), 90.0);
+        vec3 col = mix(vec3(0.07, 0.12, 0.19), vec3(0.62, 0.78, 0.96), fres * 0.85)
+                 + vec3(0.95, 0.98, 1.05) * spec * 0.9;
+        float alpha = clamp(0.48 + fres * 0.42 + spec * 0.35, 0.0, 0.92);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+function makePlateTexture(text = '7990 TD') {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#111317';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.strokeStyle = '#c8cdd4';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 56);
+  ctx.fillStyle = '#e8edf2';
+  ctx.font = 'bold 40px "Arial Narrow", "Impact", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 34);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------
+// Build High-Precision 1962 Ford Anglia 105E (Z-up: +Y nose, +X right, +Z up)
+// ---------------------------------------------------------------------------
+function buildFordAnglia105E() {
+  const root = new THREE.Object3D();
+
+  // Iconic Ambassador Turquoise Blue + Ermine White roof + Chrome + Dark Rubber
+  const matBlue    = makeCarPaintMat(0x5fa9cb, 0x9ad8f2, 1.0, 0.24);
+  const matWhite   = makeCarPaintMat(0xe6e5dc, 0xffffff, 0.92, 0.14);
+  const matChrome  = makeCarPaintMat(0xd4dce4, 0xffffff, 1.0, 0.88);
+  const matDark    = makeCarPaintMat(0x161920, 0x3a4658, 0.25, 0.08);
+  const matRubber  = makeCarPaintMat(0x14161a, 0x2a303a, 0.12, 0.04);
+  const matInterior = makeCarPaintMat(0x5c4a3a, 0x8a725a, 0.15, 0.05);
+  const matGlass   = makeGlassMat();
+
+  const uHeadPower = { value: 0.45 };
+  const uTailPower = { value: 0.55 };
+
+  const matHeadLamp = new THREE.ShaderMaterial({
+    uniforms: { uPower: uHeadPower },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uPower;
+      varying vec2 vUv;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        float core = exp(-r * r * 2.8);
+        vec3 col = mix(vec3(0.42, 0.40, 0.36), vec3(1.18, 1.06, 0.82), clamp(uPower * (0.55 + 0.65 * core), 0.0, 1.25));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  const matTailLamp = new THREE.ShaderMaterial({
+    uniforms: { uPower: uTailPower },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uPower;
+      varying vec2 vUv;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        float core = exp(-r * r * 2.2);
+        vec3 col = mix(vec3(0.35, 0.04, 0.04), vec3(1.25, 0.16, 0.08), clamp(uPower * (0.65 + 0.55 * core), 0.0, 1.2));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  // 1. LOWER BODY SHELL (18 longitudinal stations: rear tailfins -> doors -> sloped Anglia hood -> headlight pods)
+  // Helper builds a super-smooth automotive cross-section at y with half-width hw, bottom z0, beltline zB, center hood/deck crown zC, fender shoulder rise zF
+  function carStation(y, hw, z0, zB, zC, zF = 0.0, roundness = 0.22) {
+    return (segs) => {
+      const pts = [];
+      for (let j = 0; j < segs; j++) {
+        const th = (j / segs) * Math.PI * 2; // 0=+X right belt, PI/2=+Z top center, PI=-X left belt, 3PI/2=-Z bottom
+        const ca = Math.cos(th);
+        const sa = Math.sin(th);
+        // Squircle horizontal shaping for crisp automotive sides
+        const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.72);
+        const x = sx * hw;
+        let z;
+        if (sa >= 0) {
+          // Upper half: from beltline zB up to deck/hood center zC, plus fender shoulder bump near |x| ~ 0.8*hw
+          const shoulder = Math.pow(Math.sin(Math.min(Math.PI, Math.abs(ca) * Math.PI)), 2.0) * zF;
+          const crown = Math.pow(sa, 0.65) * (zC - zB);
+          z = zB + crown + shoulder;
+        } else {
+          // Lower half: tumblehome from beltline down to rocker sill z0
+          const low = Math.pow(-sa, 0.62);
+          z = zB - low * (zB - z0);
+        }
+        // Subtle inward taper at very bottom rocker sill
+        const rockerTuck = sa < -0.35 ? (1.0 - (-sa - 0.35) * roundness) : 1.0;
+        pts.push([x * rockerTuck, y, z]);
+      }
+      return pts;
+    };
+  }
+
+  const lowerStations = [
+    // Rear tailfin valance (y = -1.92 .. -1.65): subtle Anglia pointed tailfins!
+    carStation(-1.92, 0.64, 0.36, 0.70, 0.72, 0.09, 0.16),
+    carStation(-1.82, 0.70, 0.30, 0.78, 0.81, 0.11, 0.14),
+    carStation(-1.52, 0.73, 0.25, 0.81, 0.85, 0.09, 0.12),
+    carStation(-1.12, 0.74, 0.24, 0.82, 0.86, 0.06, 0.12), // rear axle
+    carStation(-0.68, 0.74, 0.23, 0.83, 0.87, 0.03, 0.11), // rear window deck
+    carStation(-0.10, 0.74, 0.23, 0.83, 0.87, 0.02, 0.11), // mid door
+    carStation( 0.52, 0.74, 0.23, 0.83, 0.88, 0.03, 0.11), // cowl / windshield base
+    carStation( 0.95, 0.73, 0.24, 0.81, 0.87, 0.05, 0.12), // mid hood
+    carStation( 1.38, 0.72, 0.25, 0.78, 0.84, 0.07, 0.13), // front axle / headlight fender crest
+    carStation( 1.74, 0.69, 0.28, 0.73, 0.77, 0.09, 0.15), // sloped front hood
+    carStation( 1.90, 0.63, 0.34, 0.65, 0.66, 0.07, 0.18), // nose & recessed grille surround
+  ];
+  const lowerBodyMesh = new THREE.Mesh(makeLoftedShell(lowerStations, 32), matBlue);
+  root.add(lowerBodyMesh);
+
+  // 2. ICONIC ERMINE WHITE ROOF + OVERHANGING REVERSE-RAKED C-PILLAR CANOPY
+  // Anglia 105E hallmark: roof extends BACK to y = -0.78 at z = 1.42, while rear window base sits FORWARD at y = -0.58!
+  const roofStations = [
+    carStation(-0.79, 0.52, 1.33, 1.37, 1.40, 0.0, 0.05), // crisp rear roof overhang lip
+    carStation(-0.62, 0.58, 1.34, 1.39, 1.44, 0.0, 0.04),
+    carStation(-0.18, 0.60, 1.35, 1.40, 1.46, 0.0, 0.04), // roof crown peak
+    carStation( 0.24, 0.58, 1.34, 1.39, 1.43, 0.0, 0.04),
+    carStation( 0.36, 0.53, 1.32, 1.36, 1.39, 0.0, 0.05), // front windshield header
+  ];
+  const roofMesh = new THREE.Mesh(makeLoftedShell(roofStations, 24), matWhite);
+  root.add(roofMesh);
+
+  // 3. GREENHOUSE PILLARS (Ermine White A-pillars, B-pillars, and Reverse-Raked C-pillars!)
+  const pillarGeos = [];
+  for (const s of [-1, 1]) {
+    // A-pillar (slanted back from cowl y=0.52 to roof front y=0.31)
+    pillarGeos.push(makeTubeAlongCurve([
+      new THREE.Vector3(s * 0.65, 0.52, 0.84),
+      new THREE.Vector3(s * 0.57, 0.32, 1.35),
+    ], () => 0.028, 8));
+    // B-pillar (vertical door post)
+    pillarGeos.push(makeTubeAlongCurve([
+      new THREE.Vector3(s * 0.66, -0.14, 0.84),
+      new THREE.Vector3(s * 0.59, -0.14, 1.36),
+    ], () => 0.026, 8));
+    // Iconic Reverse-Raked C-pillar (base FORWARD at y=-0.58, top BACKWARD at y=-0.76!)
+    pillarGeos.push(makeTubeAlongCurve([
+      new THREE.Vector3(s * 0.64, -0.58, 0.84),
+      new THREE.Vector3(s * 0.55, -0.76, 1.35),
+    ], () => 0.042, 8));
+    // Upper rain drip rail along roof edge
+    pillarGeos.push(makeTubeAlongCurve([
+      new THREE.Vector3(s * 0.57,  0.34, 1.35),
+      new THREE.Vector3(s * 0.60, -0.18, 1.37),
+      new THREE.Vector3(s * 0.55, -0.77, 1.35),
+    ], () => 0.016, 6));
+  }
+  root.add(new THREE.Mesh(mergeBufferGeos(pillarGeos), matWhite));
+
+  // 4. GLAZED WINDOWS (Front Windshield, Iconic Reverse-Raked Rear Window, Left & Right Side Windows)
+  function makeQuad(p0, p1, p2, p3) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...p0, ...p1, ...p2, ...p3], 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0,0, 1,0, 1,1, 0,1], 2));
+    g.setIndex([0,1,2, 0,2,3]);
+    g.computeVertexNormals();
+    return g;
+  }
+  const glassGeos = [
+    // Front windshield (raked back)
+    makeQuad([-0.63, 0.51, 0.86], [0.63, 0.51, 0.86], [0.55, 0.31, 1.35], [-0.55, 0.31, 1.35]),
+    // Iconic REVERSE-RAKED rear window (bottom FORWARD at -0.58, top BACKWARD at -0.75!)
+    makeQuad([0.61, -0.58, 0.86], [-0.61, -0.58, 0.86], [-0.53, -0.75, 1.35], [0.53, -0.75, 1.35]),
+    // Right side window
+    makeQuad([0.64, -0.56, 0.86], [0.64, 0.50, 0.86], [0.57, 0.31, 1.35], [0.55, -0.74, 1.35]),
+    // Left side window
+    makeQuad([-0.64, 0.50, 0.86], [-0.64, -0.56, 0.86], [-0.55, -0.74, 1.35], [-0.57, 0.31, 1.35]),
+  ];
+  const glassMesh = new THREE.Mesh(mergeBufferGeos(glassGeos), matGlass);
+  glassMesh.renderOrder = 3;
+  root.add(glassMesh);
+
+  // Subtle dark cabin interior + two vintage front seats + steering wheel
+  const interiorGeos = [
+    makeBoxGeo(1.12, 0.96, 0.44, 0, -0.08, 0.94), // dark cabin tub
+    makeBoxGeo(0.42, 0.14, 0.42, -0.28, -0.18, 1.02), // driver seatback
+    makeBoxGeo(0.42, 0.14, 0.42,  0.28, -0.18, 1.02), // passenger seatback
+    makeCylGeo(0.14, 0.14, 0.03, 14, 'y', 0.28, 0.26, 1.04, true), // RHD UK steering wheel!
+  ];
+  root.add(new THREE.Mesh(mergeBufferGeos(interiorGeos), matInterior));
+
+  // 5. CHROME TRIM: Side Spear Moldings, Recessed Grille, Bumpers + Overriders, Headlight & Taillight Bezels, Door Handles, Side Mirrors
+  const chromeGeos = [];
+  // Iconic horizontal chrome side spear + white flash trim along both flanks
+  for (const s of [-1, 1]) {
+    chromeGeos.push(makeTubeAlongCurve([
+      new THREE.Vector3(s * 0.72, -1.86, 0.73),
+      new THREE.Vector3(s * 0.75, -0.60, 0.75),
+      new THREE.Vector3(s * 0.75,  0.65, 0.74),
+      new THREE.Vector3(s * 0.71,  1.80, 0.70),
+    ], () => 0.015, 6));
+    // Chrome door handle
+    chromeGeos.push(makeBoxGeo(0.035, 0.13, 0.025, s * 0.75, -0.05, 0.79));
+    // Vintage round chrome fender mirror
+    chromeGeos.push(makeCylGeo(0.012, 0.014, 0.10, 8, 'z', s * 0.68, 0.76, 0.90, true));
+    chromeGeos.push(makeCylGeo(0.052, 0.048, 0.022, 14, 'y', s * 0.71, 0.76, 0.95, true));
+    // Front headlight chrome bezel pod
+    chromeGeos.push(makeCylGeo(0.125, 0.135, 0.16, 20, 'y', s * 0.54, 1.84, 0.69, false));
+    // Rear tailfin vertical chrome taillight housing
+    chromeGeos.push(makeCylGeo(0.068, 0.074, 0.14, 16, 'y', s * 0.59, -1.89, 0.74, false));
+  }
+  // Full-width recessed Ford Anglia chrome egg-crate grille bars (crisp slats over dark radiator!)
+  for (let gz = 0; gz < 4; gz++) {
+    chromeGeos.push(makeBoxGeo(1.06, 0.025, 0.016, 0, 1.90, 0.42 + gz * 0.06));
+  }
+  for (let gi = -4; gi <= 4; gi++) {
+    chromeGeos.push(makeBoxGeo(0.016, 0.028, 0.21, gi * 0.115, 1.90, 0.51));
+  }
+  // Outer chrome grille frame
+  chromeGeos.push(makeBoxGeo(0.022, 0.032, 0.22, -0.53, 1.90, 0.51));
+  chromeGeos.push(makeBoxGeo(0.022, 0.032, 0.22,  0.53, 1.90, 0.51));
+  // Front & Rear curved chrome bumpers + vertical overriders
+  chromeGeos.push(makeTubeAlongCurve([
+    new THREE.Vector3(-0.74, 1.80, 0.35),
+    new THREE.Vector3(-0.62, 1.98, 0.35),
+    new THREE.Vector3( 0.00, 2.02, 0.35),
+    new THREE.Vector3( 0.62, 1.98, 0.35),
+    new THREE.Vector3( 0.74, 1.80, 0.35),
+  ], () => 0.044, 10));
+  chromeGeos.push(makeTubeAlongCurve([
+    new THREE.Vector3(-0.73, -1.78, 0.36),
+    new THREE.Vector3(-0.60, -1.98, 0.36),
+    new THREE.Vector3( 0.00, -2.01, 0.36),
+    new THREE.Vector3( 0.60, -1.98, 0.36),
+    new THREE.Vector3( 0.73, -1.78, 0.36),
+  ], () => 0.044, 10));
+  for (const s of [-1, 1]) {
+    chromeGeos.push(makeBoxGeo(0.05, 0.07, 0.17, s * 0.38,  2.01, 0.37));
+    chromeGeos.push(makeBoxGeo(0.05, 0.07, 0.17, s * 0.38, -2.00, 0.38));
+  }
+  // Exhaust tailpipe (rear left)
+  chromeGeos.push(makeCylGeo(0.028, 0.028, 0.26, 10, 'y', -0.44, -1.92, 0.23, false));
+  root.add(new THREE.Mesh(mergeBufferGeos(chromeGeos), matChrome));
+
+  // Dark radiator backing behind grille + recessed dark wheel-well arches
+  const darkGeos = [
+    makeBoxGeo(1.06, 0.04, 0.22, 0, 1.875, 0.51),
+    makeBoxGeo(1.22, 3.30, 0.06, 0, 0.0, 0.23), // underbody chassis pan
+  ];
+  for (const wy of [1.18, -1.12]) {
+    for (const s of [-1, 1]) {
+      darkGeos.push(makeCylGeo(0.32, 0.32, 0.18, 16, 'x', s * 0.63, wy, 0.30, true));
+    }
+  }
+  root.add(new THREE.Mesh(mergeBufferGeos(darkGeos), matDark));
+
+  // 6. GLOWING ROUND HEADLIGHTS + VOLUMETRIC LIGHT CONES + RUBY TAILLIGHTS
+  const headBeams = [];
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { uPower: uHeadPower },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uPower;
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        float distFade = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.65);
+        float nearSoft = smoothstep(0.0, 0.06, vUv.y);
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.15);
+        float a = distFade * nearSoft * edge * uPower * 0.44;
+        if (a < 0.004) discard;
+        vec3 col = mix(vec3(0.86, 0.90, 1.0), vec3(1.08, 0.96, 0.72), 1.0 - vUv.y * 0.5);
+        gl_FragColor = vec4(col * a, a);
+      }
+    `,
+  });
+
+  for (const s of [-1, 1]) {
+    const lens = new THREE.Mesh(makeCylGeo(0.112, 0.112, 0.03, 20, 'y', s * 0.54, 1.91, 0.69, true), matHeadLamp);
+    root.add(lens);
+    const tail = new THREE.Mesh(makeCylGeo(0.056, 0.056, 0.04, 16, 'y', s * 0.59, -1.94, 0.74, true), matTailLamp);
+    root.add(tail);
+
+    // Volumetric headlight cone shooting forward (+Y)
+    const cone = new THREE.Mesh(makeCylGeo(1.15, 0.10, 7.8, 18, 'y', s * 0.54, 1.92 + 3.9, 0.69, false), beamMat);
+    cone.renderOrder = 6;
+    root.add(cone);
+    headBeams.push(cone);
+  }
+
+  // 7. AUTHENTIC UK LICENSE PLATES "7990 TD" (Front & Rear)
+  const plateTex = makePlateTexture('7990 TD');
+  const plateMat = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: plateTex } },
+    side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(uMap, vUv).rgb * 1.05;
+        gl_FragColor = vec4(c, 1.0);
+      }
+    `,
+  });
+  const frontPlate = new THREE.Mesh(makeQuad([0.24, 2.055, 0.24], [-0.24, 2.055, 0.24], [-0.24, 2.055, 0.37], [0.24, 2.055, 0.37]), plateMat);
+  const rearPlate  = new THREE.Mesh(makeQuad([-0.24, -1.965, 0.49], [0.24, -1.965, 0.49], [0.24, -1.965, 0.62], [-0.24, -1.965, 0.62]), plateMat);
+  root.add(frontPlate, rearPlate);
+
+  // 8. FOUR DETAILED SPINNING VINTAGE WHEELS (Rubber tire + Cream Whitewall + Blue Rim + Chrome Hubcap)
+  const wheels = [];
+  function buildWheel(side) {
+    const wPivot = new THREE.Object3D();
+    // Black tire
+    wPivot.add(new THREE.Mesh(makeCylGeo(0.29, 0.29, 0.165, 24, 'x', 0, 0, 0, true), matRubber));
+    // Whitewall ring on outer face
+    wPivot.add(new THREE.Mesh(makeCylGeo(0.225, 0.225, 0.014, 22, 'x', side * 0.082, 0, 0, true), matWhite));
+    // Turquoise steel wheel rim
+    wPivot.add(new THREE.Mesh(makeCylGeo(0.165, 0.165, 0.018, 20, 'x', side * 0.086, 0, 0, true), matBlue));
+    // Domed chrome hubcap
+    wPivot.add(new THREE.Mesh(makeCylGeo(0.095, 0.115, 0.028, 18, 'x', side * 0.095, 0, 0, true), matChrome));
+    return wPivot;
+  }
+  const wheelCoords = [
+    [-0.68,  1.18, 0.29, -1],
+    [ 0.68,  1.18, 0.29,  1],
+    [-0.68, -1.12, 0.29, -1],
+    [ 0.68, -1.12, 0.29,  1],
+  ];
+  for (const [wx, wy, wz, s] of wheelCoords) {
+    const w = buildWheel(s);
+    w.position.set(wx, wy, wz);
+    root.add(w);
+    wheels.push(w);
+  }
+
+  return {
+    root,
+    wheels,
+    headBeams,
+    uHeadPower,
+    uTailPower,
+    setFrost(v) {
+      matBlue.uniforms.uFrost.value = v * 0.35;
+      matWhite.uniforms.uFrost.value = v * 0.35;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Build Whomping Willow Mockup + 8 Articulated Whipping Boughs (GPU-animated!)
+// ---------------------------------------------------------------------------
+function buildWhompingWillowWithWhipBoughs() {
+  const group = new THREE.Object3D();
+  const uTime = { value: 0 };
+  const uFreeze = { value: 0 }; // 0 = thrashing wildly, 1 = frozen by Immobulus!
+
+  // Static gnarled bark shader (matches game's dark willow bark)
+  const barkMat = new THREE.ShaderMaterial({
+    uniforms: { uFreeze },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uFreeze;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec2 vUv;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(vV);
+        vec3 L = normalize(vec3(0.45, -0.5, 0.72));
+        float ndl = max(0.0, dot(N, L));
+        float ridge = 0.78 + 0.22 * sin(vUv.x * 38.0 + sin(vUv.y * 14.0) * 2.5);
+        vec3 base = vec3(0.14, 0.11, 0.095) * ridge;
+        float fres = pow(1.0 - max(0.0, dot(N, V)), 2.8);
+        vec3 col = base * (vec3(0.32, 0.40, 0.56) + vec3(0.65, 0.75, 0.90) * ndl) + vec3(0.14, 0.19, 0.28) * fres;
+        // Immobulus frost-blue shimmer rim when frozen!
+        col += vec3(0.38, 0.78, 1.05) * uFreeze * (0.14 + 0.65 * fres);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  // Main static gnarled trunk + 5 thick V-cradle boughs (representing the world.gz willow)
+  const staticGeos = [];
+  staticGeos.push(makeTubeAlongCurve([
+    new THREE.Vector3( 0.0,  0.0, 0.0),
+    new THREE.Vector3( 0.2, -0.1, 2.2),
+    new THREE.Vector3(-0.3,  0.2, 4.6),
+    new THREE.Vector3( 0.0,  0.0, 6.2),
+  ], t => 1.55 * (1.0 - 0.35 * t) + 0.35 * Math.pow(1.0 - t, 3.0), 14));
+
+  const mainForks = [
+    [[0,0,5.6], [-2.2,-1.6,7.4], [-5.2,-3.4,10.2], [-7.8,-4.8,13.6]],
+    [[0,0,5.8], [ 2.4,-1.4,7.6], [ 5.4,-2.8,10.8], [ 7.6,-3.8,14.2]],
+    [[0,0,5.7], [-2.0, 2.2,7.8], [-4.8, 4.8,11.2], [-7.0, 6.8,14.6]],
+    [[0,0,5.9], [ 2.2, 2.0,8.0], [ 5.0, 4.2,11.6], [ 7.4, 6.0,15.0]],
+    [[0,0,6.0], [ 0.4, 2.8,8.8], [ 0.8, 5.4,12.8], [ 1.2, 7.2,16.2]],
+  ];
+  for (const fk of mainForks) {
+    const curve = new THREE.CatmullRomCurve3(fk.map(a => new THREE.Vector3(...a)));
+    staticGeos.push(makeTubeAlongCurve(curve.getPoints(16), t => 0.72 * (1.0 - 0.76 * t), 10));
+  }
+  group.add(new THREE.Mesh(mergeBufferGeos(staticGeos), barkMat));
+
+  // 8 DYNAMIC WHIPPING WILLOW BOUGHS (animated around the trapped Ford Anglia!)
+  const whipMat = new THREE.ShaderMaterial({
+    uniforms: { uTime, uFreeze },
+    vertexShader: `
+      uniform float uTime;
+      uniform float uFreeze;
+      attribute float aFlex;
+      attribute float aPhase;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        float whipAmt = 1.0 - uFreeze;
+        float w1 = sin(uTime * 3.8 + aPhase + aFlex * 2.4);
+        float w2 = cos(uTime * 5.6 + aPhase * 1.7 - aFlex * 3.1);
+        float bend = aFlex * aFlex * whipAmt;
+        p.x += (w1 * 1.25 + w2 * 0.45) * bend;
+        p.y += (w2 * 1.05 - w1 * 0.35) * bend;
+        p.z += (sin(uTime * 4.4 + aPhase * 2.1) * 0.95 - 0.25) * bend;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: barkMat.fragmentShader,
+  });
+
+  const whipConfigs = [
+    { base: [-1.8,-1.2, 6.8], dir: [-0.45, -0.55, 0.70], len: 5.8, ph: 0.2 },
+    { base: [ 2.0,-1.0, 7.0], dir: [ 0.50, -0.45, 0.72], len: 5.6, ph: 1.4 },
+    { base: [-1.6, 1.8, 7.2], dir: [-0.40,  0.55, 0.72], len: 6.0, ph: 2.7 },
+    { base: [ 1.8, 1.6, 7.4], dir: [ 0.42,  0.50, 0.75], len: 5.9, ph: 3.9 },
+    { base: [-2.8,-0.2, 8.0], dir: [ 0.35, -0.15, 0.65], len: 4.6, ph: 5.1 }, // lashes right across car hood!
+    { base: [ 2.9, 0.3, 8.2], dir: [-0.35,  0.10, 0.62], len: 4.8, ph: 0.9 }, // lashes across car roof!
+    { base: [-0.6,-2.2, 7.5], dir: [ 0.20,  0.40, 0.68], len: 4.5, ph: 2.1 },
+    { base: [ 0.5, 2.5, 7.8], dir: [-0.15, -0.35, 0.66], len: 4.7, ph: 4.4 },
+  ];
+
+  const whipGeos = [];
+  for (const wc of whipConfigs) {
+    const b = new THREE.Vector3(...wc.base);
+    const d = new THREE.Vector3(...wc.dir).normalize();
+    const pts = [];
+    for (let k = 0; k <= 12; k++) {
+      const t = k / 12;
+      const arch = Math.sin(t * Math.PI) * 0.65;
+      pts.push(new THREE.Vector3(
+        b.x + d.x * wc.len * t + Math.sin(t * 4.0 + wc.ph) * 0.35 * t,
+        b.y + d.y * wc.len * t + Math.cos(t * 3.5 + wc.ph) * 0.35 * t,
+        b.z + d.z * wc.len * t + arch
+      ));
+    }
+    const g = makeTubeAlongCurve(pts, t => 0.22 * (1.0 - 0.84 * t), 7);
+    const vc = g.attributes.position.count;
+    const flex = new Float32Array(vc);
+    const phase = new Float32Array(vc);
+    const uvs = g.attributes.uv.array;
+    for (let i = 0; i < vc; i++) {
+      flex[i] = uvs[i * 2 + 1];
+      phase[i] = wc.ph;
+    }
+    g.setAttribute('aFlex', new THREE.BufferAttribute(flex, 1));
+    g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+    whipGeos.push(g);
+  }
+  // Merge whip geos preserving custom attributes
+  {
+    let tv = 0, ti = 0;
+    for (const g of whipGeos) { tv += g.attributes.position.count; ti += g.index.count; }
+    const pos = new Float32Array(tv*3), norm = new Float32Array(tv*3), uv = new Float32Array(tv*2);
+    const flex = new Float32Array(tv), phase = new Float32Array(tv), idx = new Uint32Array(ti);
+    let vo = 0, io = 0;
+    for (const g of whipGeos) {
+      const vc = g.attributes.position.count;
+      pos.set(g.attributes.position.array, vo*3);
+      norm.set(g.attributes.normal.array, vo*3);
+      uv.set(g.attributes.uv.array, vo*2);
+      flex.set(g.attributes.aFlex.array, vo);
+      phase.set(g.attributes.aPhase.array, vo);
+      const gi = g.index.array;
+      for (let k = 0; k < gi.length; k++) idx[io+k] = gi[k] + vo;
+      vo += vc; io += gi.length;
+    }
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    mg.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    mg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    mg.setAttribute('aFlex', new THREE.BufferAttribute(flex, 1));
+    mg.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+    mg.setIndex(new THREE.BufferAttribute(idx, 1));
+    group.add(new THREE.Mesh(mg, whipMat));
+  }
+
+  return { group, uTime, uFreeze };
+}
+
+// ---------------------------------------------------------------------------
+// Snow Ground, Starfield, Immobulus Stasis Ring & Burst Debris/Leaves/Exhaust
+// ---------------------------------------------------------------------------
+const groundMat = new THREE.ShaderMaterial({
+  vertexShader: `varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `
+    varying vec2 vP;
+    void main() {
+      float d = length(vP);
+      float grid = exp(-d * d * 0.0022);
+      vec3 col = mix(vec3(0.05, 0.08, 0.14), vec3(0.24, 0.30, 0.42), grid);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+const groundGeo = new THREE.PlaneGeometry(140, 140);
+scene.add(new THREE.Mesh(groundGeo, groundMat));
+
+// Starry winter night sky dots
+{
+  const N = 420;
+  const p = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.random() * Math.PI * 0.44;
+    const r = 115;
+    p[i*3] = Math.cos(th)*Math.cos(ph)*r;
+    p[i*3+1] = Math.sin(th)*Math.cos(ph)*r;
+    p[i*3+2] = Math.sin(ph)*r + 8;
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xc8dcff, size: 0.7, transparent: true, opacity: 0.75 })));
+}
+
+// Immobulus Frost-Blue Shockwave Ring expanding around the Whomping Willow
+const uRingProg = { value: 1.0 };
+const ringMat = new THREE.ShaderMaterial({
+  uniforms: { uProg: uRingProg },
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform float uProg;
+    varying vec2 vUv;
+    void main() {
+      if (uProg >= 0.99 || uProg <= 0.001) discard;
+      float r = length(vUv - 0.5) * 2.0;
+      float band = exp(-pow((r - uProg) * 14.0, 2.0));
+      float fade = (1.0 - uProg) * smoothstep(0.0, 0.08, uProg);
+      float a = band * fade * 0.85;
+      if (a < 0.005) discard;
+      gl_FragColor = vec4(vec3(0.42, 0.86, 1.15) * a, a);
+    }
+  `,
+});
+const stasisRing = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), ringMat);
+stasisRing.position.set(0, 0, 7.6);
+stasisRing.renderOrder = 8;
+scene.add(stasisRing);
+
+// Particle system for flying leaves, twigs, snow spray & exhaust sparks
+const PART_N = 160;
+const pPos = new Float32Array(PART_N * 3);
+const pVel = new Float32Array(PART_N * 3);
+const pAge = new Float32Array(PART_N);
+const pLife = new Float32Array(PART_N);
+const pKind = new Float32Array(PART_N); // 0=leaf/snow, 1=exhaust spark/smoke
+for (let i = 0; i < PART_N; i++) pAge[i] = 1.0;
+let pCur = 0;
+const pGeo = new THREE.BufferGeometry();
+const pPosAttr = new THREE.BufferAttribute(pPos, 3);
+const pAgeAttr = new THREE.BufferAttribute(pAge, 1);
+const pKindAttr = new THREE.BufferAttribute(pKind, 1);
+pGeo.setAttribute('position', pPosAttr);
+pGeo.setAttribute('aAge', pAgeAttr);
+pGeo.setAttribute('aKind', pKindAttr);
+const pMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute float aAge;
+    attribute float aKind;
+    varying float vAge;
+    varying float vKind;
+    void main() {
+      vAge = aAge; vKind = aKind;
+      if (aAge >= 0.995) { gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float sz = aKind > 0.5 ? (1.0 - aAge * 0.4) * 90.0 : (0.7 + aAge * 0.5) * 62.0;
+      gl_PointSize = clamp(sz / max(1.0, -mv.z), 2.0, 22.0);
+    }
+  `,
+  fragmentShader: `
+    varying float vAge;
+    varying float vKind;
+    void main() {
+      if (vAge >= 0.995) discard;
+      vec2 q = gl_PointCoord - 0.5;
+      float r2 = dot(q, q);
+      float soft = exp(-r2 * (vKind > 0.5 ? 14.0 : 10.0));
+      float fade = sin(vAge * 3.14159) * (1.0 - vAge * 0.4);
+      vec3 col = vKind > 0.5
+        ? mix(vec3(1.1, 0.72, 0.28), vec3(0.62, 0.76, 0.95), vAge)
+        : mix(vec3(0.42, 0.64, 0.34), vec3(0.76, 0.88, 1.0), 0.45);
+      float a = soft * fade * (vKind > 0.5 ? 0.82 : 0.65);
+      if (a < 0.006) discard;
+      gl_FragColor = vec4(col * a, a);
+    }
+  `,
+});
+const partPoints = new THREE.Points(pGeo, pMat);
+partPoints.frustumCulled = false;
+partPoints.renderOrder = 9;
+scene.add(partPoints);
+
+function spawnParticle(x, y, z, vx, vy, vz, life, kind) {
+  const i = pCur; pCur = (pCur + 1) % PART_N;
+  pPos[i*3] = x; pPos[i*3+1] = y; pPos[i*3+2] = z;
+  pVel[i*3] = vx; pVel[i*3+1] = vy; pVel[i*3+2] = vz;
+  pAge[i] = 0.0; pLife[i] = life; pKind[i] = kind;
+}
+
+// ---------------------------------------------------------------------------
+// Assemble Scene & State Machine
+// ---------------------------------------------------------------------------
+const willow = buildWhompingWillowWithWhipBoughs();
+scene.add(willow.group);
+
+const car = buildFordAnglia105E();
+scene.add(car.root);
+
+// Trapped cradle pose inside Whomping Willow V-fork (nose angled outward toward viewer so grille, headlights & 7990 TD shine cleanly!)
+const TRAP_POS = new THREE.Vector3(0.25, -0.55, 7.65);
+const TRAP_ROT = new THREE.Euler(0.24, -0.22, -2.55, 'ZYX');
+
+let state = 'trapped'; // 'trapped' | 'escaping'
+let escapeStart = -100;
+let lastT = 0;
+
+const statusEl = document.getElementById('status');
+function triggerImmobulus() {
+  state = 'escaping';
+  escapeStart = lastT;
+  statusEl.textContent = '✦ Immobulus · 定身咒冻住打人柳！老爷车轰鸣挣脱起飞！';
+}
+function resetTrapped() {
+  state = 'trapped';
+  uRingProg.value = 1.0;
+  statusEl.textContent = '常态 · 卡于打人柳枝桠间（柳枝挥舞抽打）';
+}
+
+// Camera presets
+function setCamPreset(pos, tgt, btnId) {
+  camera.position.set(...pos);
+  controls.target.set(...tgt);
+  controls.update();
+  for (const id of ['btnCamFull', 'btnCamCar', 'btnCamRear']) {
+    document.getElementById(id).classList.toggle('active', id === btnId);
+  }
+}
+
+document.getElementById('btnCast').onclick = triggerImmobulus;
+document.getElementById('btnReset').onclick = resetTrapped;
+document.getElementById('btnCamFull').onclick = () => setCamPreset([17.5, -20.0, 10.5], [0, 0, 8.2], 'btnCamFull');
+document.getElementById('btnCamCar').onclick  = () => setCamPreset([4.5, -5.8, 9.2], [0.25, -0.55, 8.1], 'btnCamCar');
+document.getElementById('btnCamRear').onclick = () => setCamPreset([-2.2, 5.2, 11.4], [0.25, -0.55, 8.1], 'btnCamRear');
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyC') triggerImmobulus();
+  else if (e.code === 'KeyR') resetTrapped();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Animation Loop
+const clock = new THREE.Clock();
+let prevTime = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  const dt = Math.min(0.05, Math.max(0.001, t - prevTime));
+  prevTime = t;
+  lastT = t;
+
+  willow.uTime.value = t;
+
+  if (state === 'trapped') {
+    willow.uFreeze.value += (0.0 - willow.uFreeze.value) * Math.min(1, dt * 4.0);
+    car.setFrost(0.0);
+    // Nervous thumping shudder as willow boughs slap the Ford Anglia
+    const thump = Math.pow(Math.max(0, Math.sin(t * 3.8 + 0.4)), 6.0);
+    car.root.position.set(
+      TRAP_POS.x + Math.sin(t * 17.0) * 0.04 * thump,
+      TRAP_POS.y + Math.cos(t * 14.0) * 0.03 * thump,
+      TRAP_POS.z - thump * 0.06
+    );
+    car.root.rotation.set(
+      TRAP_ROT.x + thump * 0.045,
+      TRAP_ROT.y + Math.sin(t * 5.2) * 0.035,
+      TRAP_ROT.z,
+      'ZYX'
+    );
+    // Nervous flickering headlights & brake lights
+    const flick = 0.62 + 0.32 * Math.max(0, Math.sin(t * 7.5) * Math.sin(t * 2.1));
+    car.uHeadPower.value = flick;
+    car.uTailPower.value = 0.45 + 0.25 * thump;
+
+    if (Math.random() < dt * 8.0) {
+      spawnParticle(
+        TRAP_POS.x + (Math.random() - 0.5) * 3.2,
+        TRAP_POS.y + (Math.random() - 0.5) * 3.2,
+        TRAP_POS.z + 1.2 + Math.random() * 2.0,
+        (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4, -1.2 - Math.random() * 1.2,
+        1.4 + Math.random() * 0.8, 0
+      );
+    }
+  } else {
+    const e = t - escapeStart;
+    // Phase 1 (0..0.7s): Immobulus stasis ring freezes the Whomping Willow!
+    uRingProg.value = Math.min(1.0, e / 0.85);
+    const freezeTarget = e < 13.5 ? 1.0 : 0.0;
+    willow.uFreeze.value += (freezeTarget - willow.uFreeze.value) * Math.min(1, dt * 6.0);
+    car.setFrost(e < 0.9 ? Math.sin((e / 0.9) * Math.PI) : 0.0);
+
+    if (e < 1.65) {
+      // Phase 2: Engine roars to life, headlights flare 100%, violent rocking frees the Anglia from branches!
+      const u = Math.max(0, (e - 0.35) / 1.30);
+      car.uHeadPower.value = 0.45 + 0.75 * u;
+      car.uTailPower.value = 0.85 + 0.30 * Math.sin(t * 26.0);
+      const shake = Math.sin(u * Math.PI) * 0.14;
+      car.root.position.set(
+        TRAP_POS.x + Math.sin(t * 28.0) * shake,
+        TRAP_POS.y + Math.cos(t * 24.0) * shake - u * 0.35,
+        TRAP_POS.z + u * 0.65
+      );
+      car.root.rotation.set(
+        TRAP_ROT.x + Math.sin(t * 22.0) * shake * 0.8,
+        TRAP_ROT.y + Math.cos(t * 19.0) * shake * 1.2,
+        TRAP_ROT.z,
+        'ZYX'
+      );
+      for (const w of car.wheels) w.rotation.x -= dt * 18.0 * u;
+      if (u > 0.1 && Math.random() < dt * 45.0) {
+        // Shower of leaves & exhaust sparks!
+        spawnParticle(
+          car.root.position.x + (Math.random() - 0.5) * 2.8,
+          car.root.position.y + (Math.random() - 0.5) * 2.8,
+          car.root.position.z + (Math.random() - 0.5) * 1.2,
+          (Math.random() - 0.5) * 4.5, (Math.random() - 0.5) * 4.5, 1.5 + Math.random() * 2.5,
+          1.1 + Math.random() * 0.7, Math.random() < 0.45 ? 1 : 0
+        );
+      }
+      if (u > 0.2) statusEl.textContent = '✦ 引擎轰鸣 · 剧烈摇晃震落枯枝，正在挣脱打人柳！';
+    } else if (e < 3.15) {
+      // Phase 3: Wrench free & rocket nose-up into the moonlit sky!
+      const u = (e - 1.65) / 1.50;
+      const ease = u * u * (3 - 2 * u);
+      car.uHeadPower.value = 1.15;
+      car.uTailPower.value = 1.0;
+      const pStart = new THREE.Vector3(TRAP_POS.x, TRAP_POS.y - 0.35, TRAP_POS.z + 0.65);
+      const pOrb0  = new THREE.Vector3(11.5, -2.5, 14.5);
+      car.root.position.lerpVectors(pStart, pOrb0, ease);
+      car.root.position.z += Math.sin(ease * Math.PI) * 2.4;
+      // Compute tangent heading
+      const nxt = new THREE.Vector3().lerpVectors(pStart, pOrb0, Math.min(1, ease + 0.04));
+      nxt.z += Math.sin(Math.min(1, ease + 0.04) * Math.PI) * 2.4;
+      const dir = nxt.clone().sub(car.root.position).normalize();
+      const yaw = Math.atan2(dir.y, dir.x) - Math.PI * 0.5;
+      const pitch = Math.asin(Math.max(-0.8, Math.min(0.8, dir.z)));
+      car.root.rotation.set(pitch, -0.28 * Math.sin(ease * Math.PI), yaw, 'ZYX');
+      for (const w of car.wheels) w.rotation.x -= dt * 22.0;
+      if (Math.random() < dt * 40.0) {
+        spawnParticle(
+          car.root.position.x - dir.x * 1.8, car.root.position.y - dir.y * 1.8, car.root.position.z - dir.z * 1.8,
+          -dir.x * 2.5 + (Math.random()-0.5)*1.2, -dir.y * 2.5 + (Math.random()-0.5)*1.2, -0.4,
+          0.95, 1
+        );
+      }
+      statusEl.textContent = '✦ 破枝腾空！浅蓝色飞天老爷车冲向霍格沃茨夜空！';
+    } else {
+      // Phase 4: Graceful banking flight orbit around the Whomping Willow!
+      const ft = e - 3.15;
+      const ang = -0.22 + ft * 0.58;
+      const rx = 12.2, ry = 10.5;
+      const evalFlight = (a) => new THREE.Vector3(
+        Math.cos(a) * rx,
+        Math.sin(a) * ry,
+        14.5 + Math.sin(a * 2.0) * 1.6
+      );
+      const p0 = evalFlight(ang);
+      const p1 = evalFlight(ang + 0.05);
+      const dir = p1.clone().sub(p0).normalize();
+      car.root.position.copy(p0);
+      const yaw = Math.atan2(dir.y, dir.x) - Math.PI * 0.5;
+      const pitch = Math.asin(Math.max(-0.5, Math.min(0.5, dir.z)));
+      car.root.rotation.set(pitch, -0.34, yaw, 'ZYX');
+      car.uHeadPower.value = 1.05;
+      car.uTailPower.value = 0.95;
+      for (const w of car.wheels) w.rotation.x -= dt * 12.0;
+      if (Math.random() < dt * 28.0) {
+        spawnParticle(
+          p0.x - dir.x * 1.9, p0.y - dir.y * 1.9, p0.z - dir.z * 1.9,
+          -dir.x * 1.5 + (Math.random()-0.5)*0.6, -dir.y * 1.5 + (Math.random()-0.5)*0.6, 0.2,
+          0.85, 1
+        );
+      }
+      statusEl.textContent = '✦ 自由翱翔 · 飞天福特安格利亚绕打人柳夜空盘旋（按 R 重置）';
+    }
+  }
+
+  // Update particles
+  for (let i = 0; i < PART_N; i++) {
+    if (pAge[i] < 1.0) {
+      pAge[i] = Math.min(1.0, pAge[i] + dt / pLife[i]);
+      pPos[i*3]   += pVel[i*3] * dt;
+      pPos[i*3+1] += pVel[i*3+1] * dt;
+      pPos[i*3+2] += pVel[i*3+2] * dt;
+      if (pKind[i] < 0.5) pVel[i*3+2] -= 1.8 * dt;
+    }
+  }
+  pPosAttr.needsUpdate = true;
+  pAgeAttr.needsUpdate = true;
+  pKindAttr.needsUpdate = true;
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
