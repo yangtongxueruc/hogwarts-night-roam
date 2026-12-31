@@ -2184,6 +2184,263 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     burstPoints.renderOrder = 22;
     spellWorldGroup.add(burstPoints);
 
+    // B2. Volumetric 3D Incendio Flame Jet (Slim Style A: 3-Shell FBM Fire Cone + 2 Helical Ribbons + 3 Expanding Shock Rings + Impact Splash)
+    const incUniforms = {
+      uTime: uniforms.clock,
+      uProg: { value: 1.0 },
+      pixels: uniforms.pixels,
+    };
+    const incendioGroup = new THREE.Object3D();
+    incendioGroup.visible = false;
+    incendioGroup.frustumCulled = false;
+
+    function buildIncFlameShell(rStart, rEnd, segsU, segsV, layer) {
+      const pos = [], uv = [], idx = [];
+      for (let iu = 0; iu <= segsU; iu++) {
+        const t = iu / segsU;
+        const rad = rStart + (rEnd - rStart) * Math.pow(t, 0.72);
+        const archY = Math.sin(t * Math.PI) * 0.16;
+        for (let iv = 0; iv <= segsV; iv++) {
+          const v = iv / segsV;
+          const a = v * Math.PI * 2;
+          pos.push(Math.cos(a) * rad, Math.sin(a) * rad + archY, t);
+          uv.push(t, v);
+        }
+      }
+      const stride = segsV + 1;
+      for (let iu = 0; iu < segsU; iu++) {
+        for (let iv = 0; iv < segsV; iv++) {
+          const a = iu * stride + iv;
+          idx.push(a, a + stride, a + stride + 1, a, a + stride + 1, a + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime: incUniforms.uTime, uProg: incUniforms.uProg, uLayer: { value: layer } },
+        transparent: true, depthTest: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: `
+          uniform float uTime; uniform float uLayer;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            float t = uv.x;
+            float a = uv.y * 6.283185;
+            float swayX = sin(t * 7.5 - uTime * 14.0) * 0.085 * sin(t * 3.14159);
+            float swayY = cos(t * 6.2 - uTime * 12.5) * 0.065 * sin(t * 3.14159);
+            float turb = sin(t * 18.0 - uTime * 22.0 + a * 3.0) * 0.048 * (0.3 + 0.7 * t) * (1.0 + uLayer * 0.45);
+            p.x += swayX + cos(a) * turb;
+            p.y += swayY + sin(a) * turb;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime; uniform float uProg; uniform float uLayer;
+          varying vec2 vUv;
+          float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float noise(vec2 p){
+            vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+            return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+          }
+          float fbm(vec2 p){
+            float s = 0.0, a = 0.5;
+            for (int i = 0; i < 4; i++) { s += a * noise(p); p *= 2.05; a *= 0.5; }
+            return s;
+          }
+          void main() {
+            float t = vUv.x;
+            float head = smoothstep(0.0, 0.28, uProg);
+            float tail = smoothstep(0.62, 0.96, uProg);
+            float beamMask = smoothstep(tail - 0.08, tail + 0.10, t) * (1.0 - smoothstep(head - 0.06, head + 0.04, t));
+            if (beamMask < 0.005) discard;
+            vec2 q = vec2(vUv.y * 5.0 + t * 1.4, t * 6.5 - uTime * 9.0);
+            float n = fbm(q) * 0.72 + fbm(q * 2.1 + vec2(3.1, -uTime * 4.0)) * 0.28;
+            float thresh = uLayer > 0.5 ? (0.34 + 0.22 * t) : 0.18;
+            float flame = smoothstep(thresh, thresh + 0.42, n);
+            float tipFade = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.92, 1.0, t));
+            vec3 cWhite = vec3(1.0, 0.97, 0.78);
+            vec3 cGold  = vec3(1.0, 0.60, 0.12);
+            vec3 cRed   = vec3(0.92, 0.16, 0.02);
+            vec3 col = mix(cRed, cGold, smoothstep(0.15, 0.65, flame));
+            col = mix(col, cWhite, smoothstep(0.55, 0.95, flame) * (1.0 - uLayer * 0.55));
+            float inten = uLayer < 0.5 ? 0.88 : 0.48;
+            float alpha = flame * beamMask * tipFade * inten;
+            if (alpha < 0.005) discard;
+            gl_FragColor = vec4(col * alpha * 1.12, alpha);
+          }
+        `
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 23;
+      return mesh;
+    }
+    // Slimmer, razor-focused 3-shell flame jet!
+    incendioGroup.add(buildIncFlameShell(0.015, 0.11, 40, 14, 0.0));
+    incendioGroup.add(buildIncFlameShell(0.032, 0.25, 40, 16, 0.5));
+    incendioGroup.add(buildIncFlameShell(0.052, 0.42, 40, 16, 1.0));
+
+    function buildIncHelix(phaseOff, turns, rMult) {
+      const segs = 56, pos = [], uv = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const ang = t * Math.PI * 2 * turns + phaseOff;
+        const r = (0.035 + Math.pow(t, 0.7) * 0.28) * rMult;
+        const archY = Math.sin(t * Math.PI) * 0.16;
+        const cx = Math.cos(ang) * r, cy = Math.sin(ang) * r + archY;
+        const w = 0.032 + 0.048 * Math.sin(t * Math.PI);
+        const px = -Math.sin(ang) * w, py = Math.cos(ang) * w;
+        pos.push(cx - px, cy - py, t, cx + px, cy + py, t);
+        uv.push(t, 0, t, 1);
+        if (i < segs) { const b = i * 2; idx.push(b, b + 2, b + 3, b, b + 3, b + 1); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime: incUniforms.uTime, uProg: incUniforms.uProg },
+        transparent: true, depthTest: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform float uTime; uniform float uProg;
+          varying vec2 vUv;
+          void main() {
+            float t = vUv.x;
+            float head = smoothstep(0.0, 0.30, uProg);
+            float tail = smoothstep(0.60, 0.94, uProg);
+            float mask = smoothstep(tail - 0.06, tail + 0.08, t) * (1.0 - smoothstep(head - 0.06, head + 0.04, t));
+            float edge = 1.0 - abs(vUv.y - 0.5) * 2.0;
+            float streak = 0.55 + 0.45 * sin(t * 28.0 - uTime * 22.0);
+            float a = pow(edge, 1.8) * mask * streak * 0.78;
+            if (a < 0.005) discard;
+            vec3 col = mix(vec3(1.0, 0.42, 0.06), vec3(1.0, 0.94, 0.62), edge);
+            gl_FragColor = vec4(col * a * 1.2, a);
+          }
+        `
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.frustumCulled = false;
+      m.renderOrder = 24;
+      return m;
+    }
+    incendioGroup.add(buildIncHelix(0.0, 2.6, 1.0));
+    incendioGroup.add(buildIncHelix(Math.PI, 2.6, 1.12));
+
+    function buildIncShockRing(delay) {
+      const segs = 32, pos = [], uv = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pos.push(Math.cos(a) * 0.68, Math.sin(a) * 0.68, 0);
+        pos.push(Math.cos(a) * 1.00, Math.sin(a) * 1.00, 0);
+        uv.push(i / segs, 0, i / segs, 1);
+        if (i < segs) { const b = i * 2; idx.push(b, b + 2, b + 3, b, b + 3, b + 1); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime: incUniforms.uTime, uProg: incUniforms.uProg, uDelay: { value: delay } },
+        transparent: true, depthTest: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform float uTime; uniform float uProg; uniform float uDelay;
+          varying vec2 vUv;
+          void main() {
+            float p = clamp((uProg - uDelay) / 0.42, 0.0, 1.0);
+            if (p <= 0.001 || p >= 0.999) discard;
+            float band = 1.0 - abs(vUv.y - 0.5) * 2.0;
+            float flick = 0.65 + 0.35 * sin(vUv.x * 32.0 + uTime * 16.0);
+            float a = pow(band, 1.6) * sin(p * 3.14159) * flick * 0.85;
+            vec3 col = mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.92, 0.56), band);
+            gl_FragColor = vec4(col * a * 1.15, a);
+          }
+        `
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.userData.delay = delay;
+      m.frustumCulled = false;
+      m.renderOrder = 25;
+      return m;
+    }
+    const incShockRings = [buildIncShockRing(0.05), buildIncShockRing(0.16), buildIncShockRing(0.28)];
+    incShockRings.forEach((r) => incendioGroup.add(r));
+
+    const INC_SP_N = 220;
+    const incSpPos = new Float32Array(INC_SP_N * 3);
+    const incSpMeta = new Float32Array(INC_SP_N * 4);
+    for (let i = 0; i < INC_SP_N; i++) {
+      incSpMeta[i * 4] = Math.random();
+      incSpMeta[i * 4 + 1] = Math.random() * Math.PI * 2;
+      incSpMeta[i * 4 + 2] = 0.5 + Math.random() * 1.3;
+      incSpMeta[i * 4 + 3] = i < 110 ? 1.0 : 0.0;
+    }
+    const incSpGeo = new THREE.BufferGeometry();
+    incSpGeo.setAttribute('position', new THREE.BufferAttribute(incSpPos, 3));
+    incSpGeo.setAttribute('aMeta', new THREE.BufferAttribute(incSpMeta, 4));
+    const incSpMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: incUniforms.uTime, uProg: incUniforms.uProg, pixels: incUniforms.pixels },
+      transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec4 aMeta;
+        uniform float uTime; uniform float uProg; uniform float pixels;
+        varying float vAlpha; varying float vHot;
+        void main() {
+          float isImp = aMeta.w;
+          vec3 p;
+          if (isImp > 0.5) {
+            float pImp = clamp((uProg - 0.24) / 0.72, 0.0, 1.0);
+            float ang = aMeta.y + pImp * 2.4 * aMeta.z;
+            float rad = 0.12 + pow(pImp, 0.62) * (1.25 + 1.15 * aMeta.z);
+            float up = sin(pImp * 3.14159) * (0.95 + 1.35 * aMeta.x) + pImp * 0.35;
+            p = vec3(cos(ang) * rad, up, 1.0 + sin(ang) * rad * 0.08);
+            vAlpha = sin(pImp * 3.14159) * (1.0 - smoothstep(0.65, 1.0, pImp));
+            vHot = 1.0 - pImp * 0.7;
+          } else {
+            float t = fract(aMeta.x + uTime * 1.45 * aMeta.z);
+            float head = smoothstep(0.0, 0.28, uProg);
+            float tail = smoothstep(0.62, 0.96, uProg);
+            float mask = smoothstep(tail - 0.05, tail + 0.08, t) * (1.0 - smoothstep(head - 0.05, head + 0.04, t));
+            float ang = aMeta.y + t * 9.0 + uTime * 6.0;
+            float r = (0.05 + t * 0.45) * aMeta.z;
+            p = vec3(cos(ang) * r, sin(ang) * r + sin(t * 3.14159) * 0.16 + t * 0.22, t);
+            vAlpha = mask * (0.55 + 0.45 * aMeta.x);
+            vHot = aMeta.x;
+          }
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float dist = max(0.8, -mv.z);
+          float baseSz = isImp > 0.5 ? (0.34 + 0.38 * aMeta.x) : (0.14 + 0.14 * aMeta.x);
+          gl_PointSize = vAlpha < 0.01 ? 0.0 : clamp(projectionMatrix[1][1] * pixels * baseSz / dist, 2.0, 56.0);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha; varying float vHot;
+        void main() {
+          if (vAlpha < 0.01) discard;
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          float g = exp(-d * d * 4.5) * (1.0 - smoothstep(0.55, 1.0, d));
+          vec3 col = mix(vec3(1.0, 0.30, 0.03), vec3(1.0, 0.92, 0.48), vHot);
+          gl_FragColor = vec4(col * 1.15, g * vAlpha * 0.90);
+        }
+      `
+    });
+    const incSpPts = new THREE.Points(incSpGeo, incSpMat);
+    incSpPts.frustumCulled = false;
+    incSpPts.renderOrder = 26;
+    incendioGroup.add(incSpPts);
+    spellWorldGroup.add(incendioGroup);
+    let incendioAnim = null;
+    const incRightTmp = new THREE.Vector3();
+    const incUpTmp = new THREE.Vector3();
+    const incOrigTmp = new THREE.Vector3();
+    const incTargetTmp = new THREE.Vector3();
+
     // C. Summoned 3D Galloping Stag Patronus when casting P (Expecto Patronum) anywhere in Hogwarts!
     const summonedStagRoot = new THREE.Object3D();
     summonedStagRoot.visible = false;
@@ -2528,15 +2785,27 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
     function castIncendio() {
       startGesture('incendio', 0.96, [1.0, 0.44, 0.10]);
-      burstUniforms.uOrigin.value.copy(lastCamPos);
       const targetPos = spellHooks?.onIncendio?.(lastClock, lastCamPos);
+      // Launch Slim Style A 3D Volumetric Flame Jet directly from foreground wand tip!
+      incRightTmp.set(lastCamFwd.y, -lastCamFwd.x, 0);
+      if (incRightTmp.lengthSq() < 1e-4) incRightTmp.set(1, 0, 0);
+      else incRightTmp.normalize();
+      incUpTmp.crossVectors(incRightTmp, lastCamFwd).normalize();
+      incOrigTmp.copy(lastCamPos)
+        .addScaledVector(lastCamFwd, 0.88)
+        .addScaledVector(incRightTmp, 0.24)
+        .addScaledVector(incUpTmp, -0.18);
       if (targetPos && targetPos.isVector3) {
-        burstUniforms.uDir.value.subVectors(targetPos, lastCamPos).normalize();
+        incTargetTmp.copy(targetPos);
       } else {
-        burstUniforms.uDir.value.copy(lastCamFwd);
+        incTargetTmp.copy(lastCamPos).addScaledVector(lastCamFwd, 11.5);
       }
-      burstUniforms.uMode.value = 2.0;
-      burstAnim = { start: lastClock + 0.28, duration: 2.1 };
+      const jetLen = Math.max(2.5, incOrigTmp.distanceTo(incTargetTmp));
+      incendioGroup.position.copy(incOrigTmp);
+      incendioGroup.up.set(0, 0, 1);
+      incendioGroup.lookAt(incTargetTmp);
+      incendioGroup.scale.set(1, 1, jetLen);
+      incendioAnim = { start: lastClock + 0.26, duration: 2.05 };
       if (!targetPos) {
         window.__HOGWARTS_UI__?.toast('✦ Incendio · 火焰熊熊！炽热火焰流自魔杖尖端喷涌而出！');
       }
@@ -2827,6 +3096,25 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           } else if (bt >= 0) {
             burstPoints.visible = !reflecting;
             burstUniforms.uProgress.value = bt;
+          }
+        }
+
+        if (incendioAnim) {
+          const it = (clock - incendioAnim.start) / incendioAnim.duration;
+          if (it >= 1.0) {
+            incendioAnim = null;
+            incendioGroup.visible = false;
+            incUniforms.uProg.value = 1.0;
+          } else if (it >= 0) {
+            incendioGroup.visible = !reflecting;
+            incUniforms.uProg.value = it;
+            for (let ri = 0; ri < incShockRings.length; ri++) {
+              const r = incShockRings[ri];
+              const rp = Math.max(0, Math.min(1, (it - r.userData.delay) / 0.42));
+              r.position.set(0, Math.sin(rp * Math.PI) * 0.16, rp);
+              const sc = 0.14 + rp * 0.64;
+              r.scale.set(sc, sc, 1);
+            }
           }
         }
 
