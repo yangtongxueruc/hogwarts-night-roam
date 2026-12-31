@@ -2126,7 +2126,15 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           vec3 locUp = normalize(cross(rightV, fwd));
 
           vec3 p;
-          if (uMode < 0.5) {
+          if (uMode > 1.5) {
+            // Incendio blazing flame-jet stream shooting straight from the wand tip!
+            float travel = uProgress * (10.5 + 14.0 * sp);
+            float cone = (0.12 + pow(uProgress, 0.78) * (0.95 + 1.35 * aSeed.w));
+            float swirl = ang + uProgress * 8.5 * sp;
+            p = uOrigin + fwd * (1.2 + travel)
+              + rightV * (cos(swirl) * cone)
+              + locUp * (sin(swirl) * cone + pow(uProgress, 1.3) * 1.15);
+          } else if (uMode < 0.5) {
             float travel = uProgress * (9.0 + 17.0 * sp);
             float spread = (0.35 + pow(uProgress, 0.72) * (3.2 + 3.8 * aSeed.w));
             float swirl = ang + uProgress * 4.5 * sp;
@@ -2145,9 +2153,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           float dist = max(1.0, -mv.z);
           gl_Position = projectionMatrix * mv;
           float env = sin(uProgress * 3.14159) * (1.0 - smoothstep(0.65, 1.0, uProgress));
-          vAlpha = env * (uMode < 0.5 ? 0.52 : 0.72);
-          float baseSz = uMode < 0.5 ? (1.15 * sz * (0.6 + 0.9 * uProgress)) : (0.28 * sz);
-          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * baseSz / dist, 3.0, 56.0);
+          vAlpha = env * (uMode > 1.5 ? 0.85 : (uMode < 0.5 ? 0.52 : 0.72));
+          float baseSz = uMode > 1.5 ? (0.68 * sz * (0.55 + 1.1 * uProgress)) : (uMode < 0.5 ? (1.15 * sz * (0.6 + 0.9 * uProgress)) : (0.28 * sz));
+          gl_PointSize = clamp(projectionMatrix[1][1] * pixels * baseSz / dist, 3.0, 64.0);
         }
       `,
       fragmentShader: `
@@ -2162,8 +2170,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           float halo = exp(-r2 * 5.0) * 0.45;
           vec3 cPat = mix(vec3(0.46, 0.82, 1.0), vec3(0.76, 0.92, 1.0), vTint * 0.5);
           vec3 cLev = mix(vec3(1.0, 0.82, 0.32), vec3(1.0, 0.94, 0.62), vTint);
-          vec3 col = vMode < 0.5 ? cPat : cLev;
-          float a = clamp((core + halo) * vAlpha, 0.0, 0.56);
+          vec3 cFire = mix(vec3(1.0, 0.28, 0.03), vec3(1.0, 0.88, 0.32), vTint);
+          vec3 col = vMode > 1.5 ? cFire : (vMode < 0.5 ? cPat : cLev);
+          float a = clamp((core + halo) * vAlpha, 0.0, vMode > 1.5 ? 0.78 : 0.56);
           if (a < 0.006) discard;
           gl_FragColor = vec4(col * a * 1.12, a);
         }
@@ -2342,6 +2351,21 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         const [x, y] = evalPolylineSmooth(lPts, t);
         return { dx: x, dy: y, dz: -0.055 * env, rx: y * 2.0, ry: -x * 2.3 };
       }
+      if (name === 'incendio') {
+        // Official Wizarding World / Universal Studios Incendio gesture: sharp upward flame triangle (△) + decisive downward flick
+        const iPts = [
+          [-0.140, -0.110],
+          [-0.070,  0.035],
+          [ 0.000,  0.165],
+          [ 0.075,  0.030],
+          [ 0.140, -0.105],
+          [ 0.010, -0.110],
+          [-0.105, -0.105],
+          [ 0.035, -0.165],
+        ];
+        const [x, y] = evalPolylineSmooth(iPts, t);
+        return { dx: x, dy: y, dz: -0.065 * env, rx: y * 2.1, ry: -x * 2.4 };
+      }
       return { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0 };
     }
 
@@ -2354,6 +2378,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         aguamenti: 1.05,
         accio: 0.95,
         locomotor: 1.05,
+        incendio: 1.00,
         revelio: 0.95,
         leviosa: 0.90,
         lumos: 0.72,
@@ -2501,6 +2526,22 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       window.__HOGWARTS_UI__?.toast('✦ Locomotor · 移动咒！');
     }
 
+    function castIncendio() {
+      startGesture('incendio', 0.96, [1.0, 0.44, 0.10]);
+      burstUniforms.uOrigin.value.copy(lastCamPos);
+      const targetPos = spellHooks?.onIncendio?.(lastClock, lastCamPos);
+      if (targetPos && targetPos.isVector3) {
+        burstUniforms.uDir.value.subVectors(targetPos, lastCamPos).normalize();
+      } else {
+        burstUniforms.uDir.value.copy(lastCamFwd);
+      }
+      burstUniforms.uMode.value = 2.0;
+      burstAnim = { start: lastClock + 0.28, duration: 2.1 };
+      if (!targetPos) {
+        window.__HOGWARTS_UI__?.toast('✦ Incendio · 火焰熊熊！炽热火焰流自魔杖尖端喷涌而出！');
+      }
+    }
+
     function setWandStyle(nextStyle, silent = false) {
       if (nextStyle !== 'none' && !WAND_PALETTES[nextStyle]) return;
       wandStyle = nextStyle;
@@ -2551,6 +2592,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       castAguamenti,
       castAccio,
       castLocomotor,
+      castIncendio,
       setWandStyle,
       syncButton,
       isOn: () => lumosOn,
@@ -11562,7 +11604,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     { id: 'aurora', name: '天文塔 · 极光流星雨', place: 4 },
     { id: 'patronus', name: '黑湖 · 守护神光雾', place: 0 },
     { id: 'snitch', name: '魁地奇 · 金色飞贼', place: 5 },
-    { id: 'fireflies', name: '林边小屋 · 森林萤火虫', place: 14 },
+    { id: 'fireflies', name: '林边小屋 · 挪威脊背龙诺伯与萤火虫', place: 14 },
     { id: 'library', name: '图书馆 · 飞舞魔法书', place: 2 },
     { id: 'grandstaircase', name: '大阶梯 · 旋转阶梯与活肖像', place: 3 },
     { id: 'clocktower', name: '钟楼廊桥 · 时间转换器与大雪倒流', place: 13 },
@@ -11699,6 +11741,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       else if (e.code === 'KeyU') lumos.castAguamenti();
       else if (e.code === 'KeyJ') lumos.castAccio();
       else if (e.code === 'KeyO') lumos.castLocomotor();
+      else if (e.code === 'KeyI') lumos.castIncendio();
       else if (e.code === 'KeyB') {
         fireworks.triggerGrandFinale();
         onFireworksCast?.();
@@ -11841,7 +11884,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
       ],
       fireflies: [
-        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+        { key: 'I', label: '火焰熊熊 · Incendio', action: () => lumos.castIncendio() },
+        { key: 'U', label: '清水如泉 · Aguamenti', action: () => lumos.castAguamenti() },
       ],
       viaduct: [
         { key: 'P', label: '统统加护 · Protego Maxima', action: () => lumos.castPatronus() },
@@ -11932,6 +11976,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const erised = window.HogwartsEggModules?.createMirrorOfErisedEasterEgg?.(THREE, scene, camera);
       const hourglasses = window.HogwartsEggModules?.createHouseHourglassesEasterEgg?.(THREE, scene, camera);
       const wingedKeys = window.HogwartsEggModules?.createWingedKeysEasterEgg?.(THREE, scene);
+      const forestHutDragon = window.HogwartsEggModules?.createForestHutDragonEasterEgg?.(THREE, scene);
       const fireworks = createCastleFireworksEasterEgg(THREE, scene, uniforms);
       const onAllSecretsFound = () => {
         fireworks.triggerGrandFinale();
@@ -12035,6 +12080,13 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onAguamenti(clock, camPos) {
+          if (forestHutDragon?.isNear(camPos)) {
+            const cooled = forestHutDragon.triggerAguamenti();
+            if (cooled) {
+              window.__HOGWARTS_UI__?.toast('✦ Aguamenti · 清水如泉洒向炭火盆腾起阵阵白雾，小诺伯乖乖收翼落回温暖巢中。');
+              return true;
+            }
+          }
           if (harbour?.isNear(camPos)) {
             const opened = harbour.triggerSong();
             if (opened) {
@@ -12076,6 +12128,19 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             return true;
           }
           return false;
+        },
+        onIncendio(clock, camPos) {
+          if (forestHutDragon?.isNear(camPos)) {
+            const mode = forestHutDragon.triggerIncendio();
+            notifyDiscovery('fireflies', '林边小屋 · 挪威脊背龙诺伯与萤火虫', onAllSecretsFound);
+            if (mode === 'hatch') {
+              window.__HOGWARTS_UI__?.toast('✦ Incendio · 火焰熊熊点燃炭火盆！黑曜石龙蛋龟裂破壳，挪威脊背龙「诺伯」振翅腾空！');
+            } else {
+              window.__HOGWARTS_UI__?.toast('✦ Incendio · 诺伯在海格小屋夜空中仰首喷吐炽热龙息！');
+            }
+            return forestHutDragon.getBrazierPos();
+          }
+          return null;
         },
         onLocomotor(clock, camPos) {
           if (grandStaircase.isNear(camPos)) {
@@ -12243,6 +12308,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           const atErised = erised ? erised.update(clock, camPos, reflecting, enabled) : false;
           const atHourglasses = hourglasses ? hourglasses.update(clock, camPos, reflecting, enabled) : false;
           const atWingedKeys = wingedKeys ? wingedKeys.update(clock, camPos, camForward, reflecting, enabled) : false;
+          const atForestDragon = forestHutDragon ? forestHutDragon.update(clock, camPos, reflecting, enabled) : false;
           fireworks.update(clock, camPos, camForward, reflecting, enabled);
           lumos.update(clock, camPos, camForward, reflecting);
 
@@ -12251,7 +12317,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             latestAtTower = atTower;
             latestAtLake = atLake;
             latestAtPitch = atPitch;
-            latestAtHut = atHut;
+            latestAtHut = atHut || atForestDragon;
             if (enabled) {
               const hintId = atErised ? 'erised'
                 : atHourglasses ? 'hourglasses'
