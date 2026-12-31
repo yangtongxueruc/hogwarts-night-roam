@@ -2517,6 +2517,44 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     let lastCamPos = new THREE.Vector3();
     let lastCamFwd = new THREE.Vector3(0, 1, 0);
     const tipWorldTmp = new THREE.Vector3();
+    const tipNdcTmp = new THREE.Vector3();
+
+    // Pinpoint warm fiery ember right on the wand tip during Incendio so the overlay wand & world flame fuse seamlessly
+    const incTipMat = new THREE.ShaderMaterial({
+      uniforms: { uPower: { value: 0.0 }, uTime: uniforms.clock },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        uniform float uPower;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vec3 p = position * (0.4 + 0.9 * uPower);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform float uPower;
+        uniform float uTime;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          if (uPower < 0.01) discard;
+          float ndv = max(0.0, dot(normalize(vN), normalize(vV)));
+          float flick = 0.85 + 0.15 * sin(uTime * 36.0);
+          vec3 col = mix(vec3(1.0, 0.32, 0.04), vec3(1.15, 0.92, 0.55), pow(ndv, 1.5)) * flick;
+          gl_FragColor = vec4(col * uPower, uPower * 0.95);
+        }
+      `,
+    });
+    const incTipMesh = new THREE.Mesh(tipCoreGeo, incTipMat);
+    incTipMesh.position.set(0, 0, -0.422);
+    incTipMesh.visible = false;
+    wandPivot.add(incTipMesh);
 
     let prevFwd = null;
     let swayYaw = 0;
@@ -3116,9 +3154,14 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             incendioAnim = null;
             incendioGroup.visible = false;
             incUniforms.uProg.value = 1.0;
+            incTipMesh.visible = false;
+            incTipMat.uniforms.uPower.value = 0.0;
           } else if (it >= 0) {
             incendioGroup.visible = !reflecting;
             incUniforms.uProg.value = it;
+            const tipEnv = Math.min(1.0, it / 0.07) * (1.0 - Math.max(0.0, (it - 0.68) / 0.32));
+            incTipMesh.visible = !reflecting && tipEnv > 0.01;
+            incTipMat.uniforms.uPower.value = tipEnv;
             for (let ri = 0; ri < incShockRings.length; ri++) {
               const r = incShockRings[ri];
               const rp = Math.max(0, Math.min(1, (it - r.userData.delay) / 0.42));
@@ -3192,6 +3235,23 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         tipCore.visible = showVfx;
         coronaPoints.visible = showVfx;
         wispPoints.visible = showVfx;
+      },
+      syncMainCamera(mainCam) {
+        if (!mainCam) return;
+        wandCamera.aspect = mainCam.aspect;
+        wandCamera.updateProjectionMatrix();
+        if (incendioAnim && incendioGroup.visible && wandStyle !== 'none') {
+          // Project live wand-tip position through wandCamera -> exact screen NDC, then unproject through mainCam!
+          // This guarantees sub-pixel alignment across ANY landmark FOV, aspect ratio, or wand animation frame.
+          tipNdcTmp.copy(tipWorldTmp).project(wandCamera);
+          incOrigTmp.set(tipNdcTmp.x, tipNdcTmp.y, 0.5).unproject(mainCam);
+          incOrigTmp.sub(mainCam.position).normalize().multiplyScalar(0.85).add(mainCam.position);
+          const jetLen = Math.max(1.8, incOrigTmp.distanceTo(incTargetTmp));
+          incendioGroup.position.copy(incOrigTmp);
+          incendioGroup.up.set(0, 0, 1);
+          incendioGroup.lookAt(incTargetTmp);
+          incendioGroup.scale.set(1, 1, jetLen);
+        }
       },
       renderOverlay(renderer, aspect) {
         if (wandStyle === 'none') return;
@@ -12573,6 +12633,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
 
       return {
         preRender(renderer, mainCam) {
+          lumos.syncMainCamera(mainCam);
           if (erised) erised.preRender(renderer, mainCam);
         },
         renderOverlay(renderer, aspect) {
