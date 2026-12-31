@@ -2198,8 +2198,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       const pos = [], uv = [], idx = [];
       for (let iu = 0; iu <= segsU; iu++) {
         const t = iu / segsU;
-        const rad = rStart + (rEnd - rStart) * Math.pow(t, 0.72);
-        const archY = Math.sin(t * Math.PI) * 0.16;
+        // True wand-tip pinpoint -> convex trumpet expansion (pow(t, 1.55))!
+        const rad = rStart + (rEnd - rStart) * Math.pow(t, 1.55);
+        const archY = Math.sin(t * Math.PI) * 0.14 * Math.pow(t, 0.8);
         for (let iv = 0; iv <= segsV; iv++) {
           const v = iv / segsV;
           const a = v * Math.PI * 2;
@@ -2231,9 +2232,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             vec3 p = position;
             float t = uv.x;
             float a = uv.y * 6.283185;
-            float swayX = sin(t * 9.5 - uTime * 14.0) * 0.08 * sin(t * 3.14159);
-            float swayY = cos(t * 8.0 - uTime * 12.5) * 0.06 * sin(t * 3.14159);
-            float turb = sin(t * 24.0 - uTime * 24.0 + a * 3.0) * 0.052 * (0.25 + 0.75 * t) * (1.0 + uLayer * 0.45);
+            // Pinpoint stability at wand tip (t=0), furious turbulent bloom in mid-to-far cone!
+            float expand = pow(t, 1.35);
+            float swayX = sin(t * 9.5 - uTime * 14.0) * 0.08 * expand;
+            float swayY = cos(t * 8.0 - uTime * 12.5) * 0.06 * expand;
+            float turb = sin(t * 24.0 - uTime * 24.0 + a * 3.0) * 0.065 * expand * (1.0 + uLayer * 0.45);
             p.x += swayX + cos(a) * turb;
             p.y += swayY + sin(a) * turb;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -2258,20 +2261,21 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             float tail = smoothstep(0.62, 0.96, uProg);
             float beamMask = smoothstep(tail - 0.08, tail + 0.10, t) * (1.0 - smoothstep(head - 0.06, head + 0.04, t));
             if (beamMask < 0.005) discard;
-            // High-frequency crisp FBM flame tongues across full 12m cast distance
             vec2 q = vec2(vUv.y * 6.0 + t * 2.4, t * 13.5 - uTime * 12.0);
             float n = fbm(q) * 0.68 + fbm(q * 2.2 + vec2(3.1, -uTime * 5.0)) * 0.32;
-            float thresh = uLayer > 0.75 ? (0.36 + 0.18 * t) : (uLayer > 0.25 ? 0.28 : 0.20);
-            float flame = smoothstep(thresh, thresh + 0.36, n);
-            float tipFade = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.92, 1.0, t));
-            // Bloom-safe rich blackbody palette (preserves deep crimson/orange detail without white-out!)
-            vec3 cWhite = vec3(1.0, 0.90, 0.58);
-            vec3 cGold  = vec3(0.98, 0.46, 0.06);
-            vec3 cRed   = vec3(0.68, 0.10, 0.015);
-            vec3 col = mix(cRed, cGold, smoothstep(0.12, 0.62, flame));
-            col = mix(col, cWhite, smoothstep(0.62, 0.96, flame) * (1.0 - uLayer * 0.72));
-            col = 1.0 - exp(-col * 0.95);
-            float inten = uLayer > 0.75 ? 0.72 : (uLayer > 0.25 ? 0.32 : 0.44);
+            float thresh = uLayer > 0.75 ? (0.30 + 0.18 * t) : (uLayer > 0.25 ? 0.26 : 0.18);
+            float flame = smoothstep(thresh, thresh + 0.38, n);
+            float tipFade = smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.92, 1.0, t));
+            // Cinematic blackbody ramp with dark smoky-soot outer rim on the NormalBlending shell!
+            vec3 cSoot  = vec3(0.14, 0.03, 0.015);
+            vec3 cRed   = vec3(0.76, 0.12, 0.015);
+            vec3 cGold  = vec3(0.98, 0.48, 0.06);
+            vec3 cWhite = vec3(1.0, 0.92, 0.62);
+            vec3 col = mix(cSoot, cRed, smoothstep(0.05, 0.34, flame));
+            col = mix(col, cGold, smoothstep(0.32, 0.72, flame));
+            col = mix(col, cWhite, smoothstep(0.70, 0.98, flame) * (1.0 - uLayer * 0.78));
+            col = 1.0 - exp(-col * 0.96);
+            float inten = uLayer > 0.75 ? 0.78 : (uLayer > 0.25 ? 0.32 : 0.46);
             float alpha = flame * beamMask * tipFade * inten;
             if (alpha < 0.005) discard;
             gl_FragColor = uLayer > 0.75 ? vec4(col, alpha) : vec4(col * alpha, alpha);
@@ -2283,20 +2287,20 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       mesh.renderOrder = 23;
       return mesh;
     }
-    // Slimmer, razor-focused 3-shell flame jet!
-    incendioGroup.add(buildIncFlameShell(0.015, 0.11, 40, 14, 0.0));
-    incendioGroup.add(buildIncFlameShell(0.032, 0.25, 40, 16, 0.5));
-    incendioGroup.add(buildIncFlameShell(0.052, 0.42, 40, 16, 1.0));
+    // Pinpoint wand-tip origin (4mm..12mm) -> convex trumpet bloom (12cm..48cm)!
+    incendioGroup.add(buildIncFlameShell(0.004, 0.12, 44, 14, 0.0));
+    incendioGroup.add(buildIncFlameShell(0.008, 0.28, 44, 16, 0.5));
+    incendioGroup.add(buildIncFlameShell(0.012, 0.48, 44, 16, 1.0));
 
     function buildIncHelix(phaseOff, turns, rMult) {
       const segs = 56, pos = [], uv = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const ang = t * Math.PI * 2 * turns + phaseOff;
-        const r = (0.035 + Math.pow(t, 0.7) * 0.28) * rMult;
-        const archY = Math.sin(t * Math.PI) * 0.16;
+        const r = (0.006 + Math.pow(t, 1.45) * 0.30) * rMult;
+        const archY = Math.sin(t * Math.PI) * 0.14 * Math.pow(t, 0.8);
         const cx = Math.cos(ang) * r, cy = Math.sin(ang) * r + archY;
-        const w = 0.032 + 0.048 * Math.sin(t * Math.PI);
+        const w = 0.008 + 0.044 * Math.pow(t, 1.15);
         const px = -Math.sin(ang) * w, py = Math.cos(ang) * w;
         pos.push(cx - px, cy - py, t, cx + px, cy + py, t);
         uv.push(t, 0, t, 1);
@@ -2796,10 +2800,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       if (incRightTmp.lengthSq() < 1e-4) incRightTmp.set(1, 0, 0);
       else incRightTmp.normalize();
       incUpTmp.crossVectors(incRightTmp, lastCamFwd).normalize();
+      // Pinpoint white-hot muzzle flash locked onto the exact wand tip (+0.05, -0.005, +0.80 in camera space)!
       incOrigTmp.copy(lastCamPos)
-        .addScaledVector(lastCamFwd, 0.62)
-        .addScaledVector(incRightTmp, 0.20)
-        .addScaledVector(incUpTmp, -0.15);
+        .addScaledVector(lastCamFwd, 0.80)
+        .addScaledVector(incRightTmp, 0.05)
+        .addScaledVector(incUpTmp, -0.01);
       if (targetPos && targetPos.isVector3) {
         incTargetTmp.copy(targetPos);
       } else {
@@ -3117,8 +3122,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             for (let ri = 0; ri < incShockRings.length; ri++) {
               const r = incShockRings[ri];
               const rp = Math.max(0, Math.min(1, (it - r.userData.delay) / 0.42));
-              r.position.set(0, Math.sin(rp * Math.PI) * 0.16, rp);
-              const sc = 0.14 + rp * 0.64;
+              r.position.set(0, Math.sin(rp * Math.PI) * 0.14 * Math.pow(rp, 0.8), rp);
+              const sc = 0.05 + Math.pow(rp, 1.35) * 0.68;
               r.scale.set(sc, sc, 1);
             }
           }
