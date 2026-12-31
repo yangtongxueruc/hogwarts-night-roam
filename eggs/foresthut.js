@@ -47,6 +47,8 @@
     const BREATH_COUNT = 150;
 
     let hatched = false;
+    let pendingHatch = false;
+    let pendingDelay = 0;
     let stageTime = 0;
     let steamTimer = 0;
     let breathTimer = 0;
@@ -763,11 +765,9 @@
 
     function triggerIncendio() {
       ensureBuilt();
-      if (!hatched) {
-        hatched = true;
-        stageTime = 0;
-        nextAutoBreath = 3.8;
-        playAudio('incendio');
+      if (!hatched && !pendingHatch) {
+        pendingHatch = true;
+        pendingDelay = 1.05; // ignites right when the post-△ flame jet impacts the brazier!
         return 'hatch';
       } else {
         breathTimer = 1.65;
@@ -778,7 +778,9 @@
     }
 
     function triggerAguamenti() {
-      if (!hatched) return false;
+      if (!hatched && !pendingHatch) return false;
+      pendingHatch = false;
+      pendingDelay = 0;
       hatched = false;
       breathTimer = 0;
       steamTimer = 2.6;
@@ -806,6 +808,16 @@
       lastClock = clock;
       sharedUniforms.uTime.value = clock;
 
+      if (pendingHatch) {
+        pendingDelay -= dt;
+        if (pendingDelay <= 0) {
+          pendingHatch = false;
+          hatched = true;
+          stageTime = 0;
+          nextAutoBreath = 3.8;
+          playAudio('incendio');
+        }
+      }
       if (hatched) stageTime += dt;
       else stageTime = Math.max(0, stageTime - dt * 2.2);
 

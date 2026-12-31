@@ -2218,9 +2218,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
       geo.setIndex(idx);
+      const isOuter = layer > 0.75;
       const mat = new THREE.ShaderMaterial({
         uniforms: { uTime: incUniforms.uTime, uProg: incUniforms.uProg, uLayer: { value: layer } },
-        transparent: true, depthTest: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        transparent: true, depthTest: true, depthWrite: false, side: THREE.DoubleSide,
+        blending: isOuter ? THREE.NormalBlending : THREE.AdditiveBlending,
         vertexShader: `
           uniform float uTime; uniform float uLayer;
           varying vec2 vUv;
@@ -2229,9 +2231,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             vec3 p = position;
             float t = uv.x;
             float a = uv.y * 6.283185;
-            float swayX = sin(t * 7.5 - uTime * 14.0) * 0.085 * sin(t * 3.14159);
-            float swayY = cos(t * 6.2 - uTime * 12.5) * 0.065 * sin(t * 3.14159);
-            float turb = sin(t * 18.0 - uTime * 22.0 + a * 3.0) * 0.048 * (0.3 + 0.7 * t) * (1.0 + uLayer * 0.45);
+            float swayX = sin(t * 9.5 - uTime * 14.0) * 0.08 * sin(t * 3.14159);
+            float swayY = cos(t * 8.0 - uTime * 12.5) * 0.06 * sin(t * 3.14159);
+            float turb = sin(t * 24.0 - uTime * 24.0 + a * 3.0) * 0.052 * (0.25 + 0.75 * t) * (1.0 + uLayer * 0.45);
             p.x += swayX + cos(a) * turb;
             p.y += swayY + sin(a) * turb;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -2256,20 +2258,23 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             float tail = smoothstep(0.62, 0.96, uProg);
             float beamMask = smoothstep(tail - 0.08, tail + 0.10, t) * (1.0 - smoothstep(head - 0.06, head + 0.04, t));
             if (beamMask < 0.005) discard;
-            vec2 q = vec2(vUv.y * 5.0 + t * 1.4, t * 6.5 - uTime * 9.0);
-            float n = fbm(q) * 0.72 + fbm(q * 2.1 + vec2(3.1, -uTime * 4.0)) * 0.28;
-            float thresh = uLayer > 0.5 ? (0.34 + 0.22 * t) : 0.18;
-            float flame = smoothstep(thresh, thresh + 0.42, n);
-            float tipFade = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.92, 1.0, t));
-            vec3 cWhite = vec3(1.0, 0.97, 0.78);
-            vec3 cGold  = vec3(1.0, 0.60, 0.12);
-            vec3 cRed   = vec3(0.92, 0.16, 0.02);
-            vec3 col = mix(cRed, cGold, smoothstep(0.15, 0.65, flame));
-            col = mix(col, cWhite, smoothstep(0.55, 0.95, flame) * (1.0 - uLayer * 0.55));
-            float inten = uLayer < 0.5 ? 0.88 : 0.48;
+            // High-frequency crisp FBM flame tongues across full 12m cast distance
+            vec2 q = vec2(vUv.y * 6.0 + t * 2.4, t * 13.5 - uTime * 12.0);
+            float n = fbm(q) * 0.68 + fbm(q * 2.2 + vec2(3.1, -uTime * 5.0)) * 0.32;
+            float thresh = uLayer > 0.75 ? (0.36 + 0.18 * t) : (uLayer > 0.25 ? 0.28 : 0.20);
+            float flame = smoothstep(thresh, thresh + 0.36, n);
+            float tipFade = smoothstep(0.0, 0.04, t) * (1.0 - smoothstep(0.92, 1.0, t));
+            // Bloom-safe rich blackbody palette (preserves deep crimson/orange detail without white-out!)
+            vec3 cWhite = vec3(1.0, 0.90, 0.58);
+            vec3 cGold  = vec3(0.98, 0.46, 0.06);
+            vec3 cRed   = vec3(0.68, 0.10, 0.015);
+            vec3 col = mix(cRed, cGold, smoothstep(0.12, 0.62, flame));
+            col = mix(col, cWhite, smoothstep(0.62, 0.96, flame) * (1.0 - uLayer * 0.72));
+            col = 1.0 - exp(-col * 0.95);
+            float inten = uLayer > 0.75 ? 0.72 : (uLayer > 0.25 ? 0.32 : 0.44);
             float alpha = flame * beamMask * tipFade * inten;
             if (alpha < 0.005) discard;
-            gl_FragColor = vec4(col * alpha * 1.12, alpha);
+            gl_FragColor = uLayer > 0.75 ? vec4(col, alpha) : vec4(col * alpha, alpha);
           }
         `
       });
@@ -2314,11 +2319,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             float tail = smoothstep(0.60, 0.94, uProg);
             float mask = smoothstep(tail - 0.06, tail + 0.08, t) * (1.0 - smoothstep(head - 0.06, head + 0.04, t));
             float edge = 1.0 - abs(vUv.y - 0.5) * 2.0;
-            float streak = 0.55 + 0.45 * sin(t * 28.0 - uTime * 22.0);
-            float a = pow(edge, 1.8) * mask * streak * 0.78;
+            float streak = 0.55 + 0.45 * sin(t * 34.0 - uTime * 24.0);
+            float a = pow(edge, 1.8) * mask * streak * 0.46;
             if (a < 0.005) discard;
-            vec3 col = mix(vec3(1.0, 0.42, 0.06), vec3(1.0, 0.94, 0.62), edge);
-            gl_FragColor = vec4(col * a * 1.2, a);
+            vec3 col = mix(vec3(0.95, 0.34, 0.04), vec3(1.0, 0.84, 0.42), edge);
+            gl_FragColor = vec4(col * a * 0.95, a);
           }
         `
       });
@@ -2355,9 +2360,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
             if (p <= 0.001 || p >= 0.999) discard;
             float band = 1.0 - abs(vUv.y - 0.5) * 2.0;
             float flick = 0.65 + 0.35 * sin(vUv.x * 32.0 + uTime * 16.0);
-            float a = pow(band, 1.6) * sin(p * 3.14159) * flick * 0.85;
-            vec3 col = mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.92, 0.56), band);
-            gl_FragColor = vec4(col * a * 1.15, a);
+            float a = pow(band, 1.6) * sin(p * 3.14159) * flick * 0.56;
+            vec3 col = mix(vec3(0.98, 0.34, 0.04), vec3(1.0, 0.84, 0.44), band);
+            gl_FragColor = vec4(col * a * 0.95, a);
           }
         `
       });
@@ -2413,8 +2418,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           }
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           float dist = max(0.8, -mv.z);
-          float baseSz = isImp > 0.5 ? (0.34 + 0.38 * aMeta.x) : (0.14 + 0.14 * aMeta.x);
-          gl_PointSize = vAlpha < 0.01 ? 0.0 : clamp(projectionMatrix[1][1] * pixels * baseSz / dist, 2.0, 56.0);
+          float baseSz = isImp > 0.5 ? (0.15 + 0.18 * aMeta.x) : (0.11 + 0.11 * aMeta.x);
+          gl_PointSize = vAlpha < 0.01 ? 0.0 : clamp(projectionMatrix[1][1] * pixels * baseSz / dist, 2.0, 32.0);
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -2424,9 +2429,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           if (vAlpha < 0.01) discard;
           float d = length(gl_PointCoord - 0.5) * 2.0;
           if (d > 1.0) discard;
-          float g = exp(-d * d * 4.5) * (1.0 - smoothstep(0.55, 1.0, d));
-          vec3 col = mix(vec3(1.0, 0.30, 0.03), vec3(1.0, 0.92, 0.48), vHot);
-          gl_FragColor = vec4(col * 1.15, g * vAlpha * 0.90);
+          float g = exp(-d * d * 5.6) * (1.0 - smoothstep(0.50, 1.0, d));
+          vec3 col = mix(vec3(0.96, 0.24, 0.02), vec3(1.0, 0.76, 0.28), vHot);
+          gl_FragColor = vec4(col * 0.46, g * vAlpha * 0.44);
         }
       `
     });
@@ -2784,17 +2789,17 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     }
 
     function castIncendio() {
-      startGesture('incendio', 0.96, [1.0, 0.44, 0.10]);
+      startGesture('incendio', 0.88, [1.0, 0.44, 0.10]);
       const targetPos = spellHooks?.onIncendio?.(lastClock, lastCamPos);
-      // Launch Slim Style A 3D Volumetric Flame Jet directly from foreground wand tip!
+      // Launch Slim Style A 3D Volumetric Flame Jet RIGHT at the final downward flick of the △ gesture!
       incRightTmp.set(lastCamFwd.y, -lastCamFwd.x, 0);
       if (incRightTmp.lengthSq() < 1e-4) incRightTmp.set(1, 0, 0);
       else incRightTmp.normalize();
       incUpTmp.crossVectors(incRightTmp, lastCamFwd).normalize();
       incOrigTmp.copy(lastCamPos)
-        .addScaledVector(lastCamFwd, 0.88)
-        .addScaledVector(incRightTmp, 0.24)
-        .addScaledVector(incUpTmp, -0.18);
+        .addScaledVector(lastCamFwd, 0.62)
+        .addScaledVector(incRightTmp, 0.20)
+        .addScaledVector(incUpTmp, -0.15);
       if (targetPos && targetPos.isVector3) {
         incTargetTmp.copy(targetPos);
       } else {
@@ -2805,7 +2810,8 @@ if(candleFloat>0.01&&aCandle.y>0.0){
       incendioGroup.up.set(0, 0, 1);
       incendioGroup.lookAt(incTargetTmp);
       incendioGroup.scale.set(1, 1, jetLen);
-      incendioAnim = { start: lastClock + 0.26, duration: 2.05 };
+      // Fire erupts right as the wand finishes the △ triangle gesture (0.80s)!
+      incendioAnim = { start: lastClock + 0.80, duration: 2.05 };
       if (!targetPos) {
         window.__HOGWARTS_UI__?.toast('✦ Incendio · 火焰熊熊！炽热火焰流自魔杖尖端喷涌而出！');
       }
