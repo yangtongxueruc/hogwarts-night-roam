@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>分院帽 · 大礼堂 3D 预览 Demo (The Sorting Hat)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #090b12; font-family: "Georgia", "PingFang SC", "Microsoft YaHei", serif; color: #f3e6c8; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  #hud-top {
+    position: fixed; top: 18px; left: 22px; z-index: 10;
+    pointer-events: none;
+  }
+  #hud-top h1 {
+    font-size: 20px; letter-spacing: 2px; color: #f6dca0;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.85);
+    font-weight: 600;
+  }
+  #hud-top .sub {
+    margin-top: 4px; font-size: 12px; color: rgba(235, 218, 185, 0.72);
+    letter-spacing: 1px;
+  }
+
+  /* 分院台词字幕区 */
+  #dialogue-box {
+    position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%);
+    z-index: 12; pointer-events: none; text-align: center;
+    max-width: 640px; width: 88%;
+    opacity: 0; transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+  #dialogue-box.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #dialogue-house {
+    font-size: 28px; font-weight: 700; letter-spacing: 5px;
+    margin-bottom: 6px; text-shadow: 0 0 24px rgba(0,0,0,0.9);
+    display: none;
+  }
+  #dialogue-text {
+    display: inline-block;
+    padding: 10px 22px; border-radius: 999px;
+    background: rgba(12, 13, 20, 0.78);
+    border: 1px solid rgba(224, 188, 114, 0.35);
+    backdrop-filter: blur(8px);
+    font-size: 15px; line-height: 1.5; color: #f7ebd2;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.55);
+  }
+
+  /* 底部控制条 */
+  #controls {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    z-index: 15; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    padding: 10px 14px; border-radius: 14px;
+    background: rgba(13, 15, 24, 0.82);
+    border: 1px solid rgba(224, 188, 114, 0.28);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 32px rgba(0,0,0,0.6);
+    max-width: 96vw;
+  }
+  .btn-group { display: flex; gap: 6px; align-items: center; }
+  .divider { width: 1px; height: 22px; background: rgba(224, 188, 114, 0.25); margin: 0 4px; }
+  button {
+    appearance: none; cursor: pointer;
+    border: 1px solid rgba(224, 188, 114, 0.36);
+    background: rgba(34, 30, 26, 0.78);
+    color: #f4e4be; font-size: 12.5px; padding: 6px 12px; border-radius: 8px;
+    transition: all 0.2s ease; font-family: inherit; white-space: nowrap;
+  }
+  button:hover {
+    background: rgba(78, 60, 34, 0.9);
+    border-color: rgba(246, 214, 138, 0.8);
+    transform: translateY(-1px);
+  }
+  button.primary {
+    background: linear-gradient(135deg, #6d4a1b, #9c6b27);
+    border-color: #f0cb78; color: #fff8e6; font-weight: 600;
+  }
+  button.primary:hover {
+    background: linear-gradient(135deg, #865b22, #b88132);
+    box-shadow: 0 0 16px rgba(240, 198, 102, 0.4);
+  }
+  button.h-gryf { border-color: rgba(214, 62, 52, 0.7); }
+  button.h-gryf:hover { background: rgba(138, 28, 24, 0.85); }
+  button.h-rav  { border-color: rgba(66, 132, 224, 0.7); }
+  button.h-rav:hover  { background: rgba(24, 58, 128, 0.85); }
+  button.h-huf  { border-color: rgba(232, 184, 52, 0.7); }
+  button.h-huf:hover  { background: rgba(132, 98, 18, 0.85); }
+  button.h-sly  { border-color: rgba(46, 178, 98, 0.7); }
+  button.h-sly:hover  { background: rgba(20, 96, 52, 0.85); }
+  button.active-cam {
+    background: rgba(218, 174, 88, 0.25);
+    border-color: #f2cf7e; color: #fff4d2;
+  }
+
+  #hint {
+    position: fixed; top: 18px; right: 22px; z-index: 10;
+    font-size: 12px; color: rgba(235, 218, 185, 0.65);
+    text-align: right; line-height: 1.6; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <div id="hud-top">
+    <h1>霍格沃茨 · 分院帽</h1>
+    <div class="sub">THE SORTING HAT · 大礼堂彩蛋 3D 预览 DEMO</div>
+  </div>
+  <div id="hint">
+    左键拖动旋转 · 滚轮缩放 · 右键平移<br/>
+    按 <strong style="color:#f5d588">K</strong> 或点击下方按钮触发分院仪式
+  </div>
+
+  <div id="dialogue-box">
+    <div id="dialogue-house"></div>
+    <div id="dialogue-text"></div>
+  </div>
+
+  <div id="controls">
+    <div class="btn-group">
+      <button id="btn-sort" class="primary">✦ 开始分院 (K)</button>
+      <button id="btn-gryf" class="h-gryf">格兰芬多</button>
+      <button id="btn-rav"  class="h-rav">拉文克劳</button>
+      <button id="btn-huf"  class="h-huf">赫奇帕奇</button>
+      <button id="btn-sly"  class="h-sly">斯莱特林</button>
+    </div>
+    <div class="divider"></div>
+    <div class="btn-group">
+      <button id="cam-front" class="active-cam">正面特写</button>
+      <button id="cam-side">侧面补丁</button>
+      <button id="cam-hall">礼堂全景</button>
+      <button id="cam-top">俯视帽檐</button>
+    </div>
+  </div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+
+// ============================================================
+// 严格遵循主游戏 game.js 的 Z-UP 坐标系与 Three.js 白名单：
+// 仅使用 BufferGeometry / Float32BufferAttribute / ShaderMaterial
+// / Mesh / Object3D / Points / PlaneGeometry / CanvasTexture / Color / Vector3
+// ============================================================
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x090b14, 1);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 80);
+camera.up.set(0, 0, 1); // Z-UP 与主游戏完全一致
+camera.position.set(0.18, 2.25, 1.32);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 0.75;
+controls.maxDistance = 8.5;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.target.set(0, 0, 1.04);
+controls.update();
+
+// ============================================================
+// 四学院数据（配色、台词、院徽贴图）
+// ============================================================
+const HOUSES = [
+  {
+    id: 'gryffindor',
+    name: '格兰芬多！',
+    en: 'GRYFFINDOR',
+    colorHex: '#e63b2e',
+    c1: new THREE.Color(0.92, 0.14, 0.11),
+    c2: new THREE.Color(0.98, 0.76, 0.22),
+    crest: './assets/crest_gryffindor.jpg',
+    thinkLine: '“嗯……很难决定啊……充满勇气，头脑也不错，还有一颗渴望证明自己的心……”',
+    shoutLine: '“你的胆识与骑士精神无与伦比——那么，去 格兰芬多 吧！”'
+  },
+  {
+    id: 'ravenclaw',
+    name: '拉文克劳！',
+    en: 'RAVENCLAW',
+    colorHex: '#4d94ff',
+    c1: new THREE.Color(0.12, 0.36, 0.94),
+    c2: new THREE.Color(0.82, 0.64, 0.36),
+    crest: './assets/crest_ravenclaw.jpg',
+    thinkLine: '“噢，真有意思……多么敏锐而求知若渴的头脑，智慧的火花在闪烁……”',
+    shoutLine: '“过人的才智是人类最大的财富——去 拉文克劳 吧！”'
+  },
+  {
+    id: 'hufflepuff',
+    name: '赫奇帕奇！',
+    en: 'HUFFLEPUFF',
+    colorHex: '#f5c542',
+    c1: new THREE.Color(0.96, 0.76, 0.12),
+    c2: new THREE.Color(0.28, 0.24, 0.16),
+    crest: './assets/crest_hufflepuff.jpg',
+    thinkLine: '“啊……我看到了正直、忠诚与不畏辛劳的耐心，真是一颗金子般的心……”',
+    shoutLine: '“忠厚诚实、勤勉坚韧——最适合你的归宿是 赫奇帕奇！”'
+  },
+  {
+    id: 'slytherin',
+    name: '斯莱特林！',
+    en: 'SLYTHERIN',
+    colorHex: '#35d073',
+    c1: new THREE.Color(0.08, 0.74, 0.34),
+    c2: new THREE.Color(0.76, 0.84, 0.82),
+    crest: './assets/crest_slytherin.jpg',
+    thinkLine: '“唔……颇具野心，足智多谋，绝不轻易屈服……或许它能助你成就伟业……”',
+    shoutLine: '“精明与雄心将引领你走向辉煌——去 斯莱特林 吧！”'
+  }
+];
+
+// 预加载四学院院徽贴图（通过 Image + CanvasTexture，兼容主游戏无 TextureLoader 的白名单）
+const crestTextures = {};
+for (const h of HOUSES) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#181410';
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  crestTextures[h.id] = tex;
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    ctx.clearRect(0, 0, 256, 256);
+    // 居中裁切绘制
+    const s = Math.min(img.width, img.height);
+    const sx = (img.width - s) * 0.5;
+    const sy = (img.height - s) * 0.5;
+    ctx.drawImage(img, sx, sy, s, s, 0, 0, 256, 256);
+    tex.needsUpdate = true;
+  };
+  img.src = h.crest;
+}
+
+// ============================================================
+// 通用几何体构造工具（纯 JS，严格遵守主游戏白名单）
+// ============================================================
+function makeLatheZ(profile, segs = 32, capBottom = true, capTop = true) {
+  // profile: Array of [radius, z]
+  const pos = [], norm = [], uvs = [], idx = [];
+  const rows = profile.length;
+  for (let r = 0; r < rows; r++) {
+    const [rad, z] = profile[r];
+    const rPrev = profile[Math.max(0, r - 1)];
+    const rNext = profile[Math.min(rows - 1, r + 1)];
+    const dr = rNext[0] - rPrev[0];
+    const dz = rNext[1] - rPrev[1];
+    // 外法线 (dz, -dr)
+    const nl = Math.hypot(dz, dr) || 1;
+    const nr = dz / nl;
+    const nz = -dr / nl;
+    const v = r / (rows - 1);
+    for (let s = 0; s <= segs; s++) {
+      const u = s / segs;
+      const a = u * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(ca * rad, sa * rad, z);
+      norm.push(ca * nr, sa * nr, nz);
+      uvs.push(u, v);
+    }
+  }
+  const stride = segs + 1;
+  for (let r = 0; r < rows - 1; r++) {
+    for (let s = 0; s < segs; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = (r + 1) * stride + s;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+  if (capBottom && profile[0][0] > 1e-4) {
+    const [rad, z] = profile[0];
+    const centerIdx = pos.length / 3;
+    pos.push(0, 0, z); norm.push(0, 0, -1); uvs.push(0.5, 0.5);
+    const ringStart = pos.length / 3;
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      pos.push(Math.cos(a) * rad, Math.sin(a) * rad, z);
+      norm.push(0, 0, -1);
+      uvs.push(0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a));
+    }
+    for (let s = 0; s < segs; s++) {
+      idx.push(centerIdx, ringStart + s + 1, ringStart + s);
+    }
+  }
+  if (capTop && profile[rows - 1][0] > 1e-4) {
+    const [rad, z] = profile[rows - 1];
+    const centerIdx = pos.length / 3;
+    pos.push(0, 0, z); norm.push(0, 0, 1); uvs.push(0.5, 0.5);
+    const ringStart = pos.length / 3;
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      pos.push(Math.cos(a) * rad, Math.sin(a) * rad, z);
+      norm.push(0, 0, 1);
+      uvs.push(0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a));
+    }
+    for (let s = 0; s < segs; s++) {
+      idx.push(centerIdx, ringStart + s, ringStart + s + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+// 构造两点之间的圆柱/车削柱体（用于四脚凳腿与横撑，严格连接无悬空）
+function makeStrut(p0, p1, r0, r1, segs = 14, rings = 6, bulgeFn = null) {
+  const dir = new THREE.Vector3().subVectors(p1, p0);
+  const len = dir.length();
+  const zAxis = dir.clone().normalize();
+  const ref = Math.abs(zAxis.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+  const xAxis = new THREE.Vector3().crossVectors(ref, zAxis).normalize();
+  const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+
+  const pos = [], norm = [], uvs = [], idx = [];
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    const baseR = r0 + (r1 - r0) * t;
+    const rad = bulgeFn ? baseR * bulgeFn(t) : baseR;
+    const cx = p0.x + dir.x * t;
+    const cy = p0.y + dir.y * t;
+    const cz = p0.z + dir.z * t;
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = xAxis.x * ca + yAxis.x * sa;
+      const ny = xAxis.y * ca + yAxis.y * sa;
+      const nz = xAxis.z * ca + yAxis.z * sa;
+      pos.push(cx + nx * rad, cy + ny * rad, cz + nz * rad);
+      norm.push(nx, ny, nz);
+      uvs.push(s / segs, t);
+    }
+  }
+  const stride = segs + 1;
+  for (let i = 0; i < rings; i++) {
+    for (let s = 0; s < segs; s++) {
+      const a = i * stride + s;
+      const b = a + 1;
+      const c = (i + 1) * stride + s;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+// ============================================================
+// 1. 大礼堂古旧橡木四脚高凳（Four-Legged Wooden Stool）
+// ============================================================
+const STOOL_HEIGHT = 0.78;
+const stoolGroup = new THREE.Object3D();
+scene.add(stoolGroup);
+
+const woodMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMagicColor: { value: new THREE.Color(1.0, 0.78, 0.42) },
+    uMagicGlow: { value: 0.0 }
+  },
+  vertexShader: `
+    varying vec3 vWPos;
+    varying vec3 vWNorm;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWPos = wp.xyz;
+      vWNorm = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 uMagicColor;
+    uniform float uMagicGlow;
+    varying vec3 vWPos;
+    varying vec3 vWNorm;
+    varying vec2 vUv;
+
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+
+    void main() {
+      vec3 N = normalize(vWNorm);
+      vec3 V = normalize(cameraPosition - vWPos);
+
+      // 古旧橡木木纹
+      float grain = sin((vWPos.x * 16.0 + vWPos.y * 9.0 + noise(vWPos.xy * 8.0) * 3.5) * 3.14159);
+      float fine = noise(vec2(vWPos.x * 32.0 + vWPos.z * 20.0, vWPos.y * 32.0));
+      float woodTone = 0.5 + 0.5 * grain;
+      vec3 darkOak = vec3(0.11, 0.065, 0.038);
+      vec3 warmOak = vec3(0.24, 0.145, 0.082);
+      vec3 baseCol = mix(darkOak, warmOak, woodTone * 0.65 + fine * 0.35);
+
+      // 凳面中心被分院帽长期压着，边缘磨损略亮
+      float radial = length(vWPos.xy);
+      float topAO = smoothstep(0.05, 0.25, radial);
+      if (N.z > 0.7) {
+        baseCol *= mix(0.62, 1.08, topAO);
+      }
+
+      // 暖烛光主光源 + 冷月光背光
+      vec3 L1 = normalize(vec3(0.55, 0.85, 0.95));
+      vec3 L2 = normalize(vec3(-0.7, -0.5, 0.55));
+      float diff1 = max(dot(N, L1), 0.0);
+      float diff2 = max(dot(N, L2), 0.0);
+      vec3 H1 = normalize(L1 + V);
+      float spec = pow(max(dot(N, H1), 0.0), 22.0) * 0.22;
+
+      vec3 col = baseCol * (vec3(0.24, 0.20, 0.18) + vec3(1.15, 0.86, 0.54) * diff1 + vec3(0.32, 0.42, 0.64) * diff2);
+      col += vec3(0.95, 0.75, 0.48) * spec;
+
+      // 分院魔法微光反射
+      float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+      col += uMagicColor * (uMagicGlow * (0.14 + 0.35 * rim + 0.22 * max(N.z, 0.0)));
+
+      // Bloom-safe rolloff
+      col = 1.0 - exp(-col * 1.15);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+
+// 凳面：厚实圆盘带倒角与下裙边
+const seatProfile = [
+  [0.215, STOOL_HEIGHT - 0.068],
+  [0.222, STOOL_HEIGHT - 0.058],
+  [0.222, STOOL_HEIGHT - 0.044],
+  [0.245, STOOL_HEIGHT - 0.042],
+  [0.262, STOOL_HEIGHT - 0.032],
+  [0.266, STOOL_HEIGHT - 0.014],
+  [0.258, STOOL_HEIGHT - 0.003],
+  [0.242, STOOL_HEIGHT],
+];
+stoolGroup.add(new THREE.Mesh(makeLatheZ(seatProfile, 40, true, true), woodMat));
+
+// 4 条向外微撇的车削木凳腿 + 4 根底横撑
+const legTopR = 0.175;
+const legBotR = 0.255;
+const legAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+const legTopPts = [], legBotPts = [];
+
+for (let i = 0; i < 4; i++) {
+  const a = legAngles[i];
+  const pTop = new THREE.Vector3(Math.cos(a) * legTopR, Math.sin(a) * legTopR, STOOL_HEIGHT - 0.045);
+  const pBot = new THREE.Vector3(Math.cos(a) * legBotR, Math.sin(a) * legBotR, 0.0);
+  legTopPts.push(pTop);
+  legBotPts.push(pBot);
+
+  // 车削木腿装饰轮廓（顶部略粗，中间有古典车削环，底部微收）
+  const legGeo = makeStrut(pBot, pTop, 0.021, 0.031, 14, 18, (t) => {
+    let f = 1.0;
+    f += 0.16 * Math.exp(-Math.pow((t - 0.78) / 0.055, 2));
+    f += 0.14 * Math.exp(-Math.pow((t - 0.28) / 0.05, 2));
+    f -= 0.12 * Math.exp(-Math.pow((t - 0.68) / 0.04, 2));
+    return f;
+  });
+  stoolGroup.add(new THREE.Mesh(legGeo, woodMat));
+}
+
+// 4 根横撑精准连接相邻两条凳腿（t = 0.28 与 t = 0.74 两层，稳固古典）
+for (let i = 0; i < 4; i++) {
+  const j = (i + 1) % 4;
+  for (const tH of [0.27, 0.74]) {
+    const a0 = new THREE.Vector3().lerpVectors(legBotPts[i], legTopPts[i], tH);
+    const a1 = new THREE.Vector3().lerpVectors(legBotPts[j], legTopPts[j], tH);
+    const rad = tH < 0.5 ? 0.0155 : 0.017;
+    const rung = makeStrut(a0, a1, rad, rad, 10, 6, (t) => 1.0 + 0.12 * Math.sin(t * Math.PI));
+    stoolGroup.add(new THREE.Mesh(rung, woodMat));
+  }
+}
+
+// ============================================================
+// 2. 分院帽本体（高精度连续网格 + 面部褶皱雕刻 + 顶点实时张嘴/皱眉/甩尖动画）
+// ============================================================
+const hatRoot = new THREE.Object3D();
+hatRoot.position.set(0, 0, STOOL_HEIGHT);
+scene.add(hatRoot);
+
+function buildSortingHatGeometry() {
+  // 参数化连续网格：
+  // v ∈ [0, 1]：
+  //   0.00 ~ 0.08 : 帽檐内折下缘（收口，保证仰视也有厚度不露空）
+  //   0.08 ~ 0.30 : 宽大波浪形卷曲帽檐（从外缘向内收拢到帽冠根部）
+  //   0.30 ~ 0.96 : 歪斜皱褶的圆锥帽冠（正面带雕刻眉骨、眼窝、鼻梁褶、宽大裂口嘴）
+  //   0.96 ~ 1.00 : 尖端弯钩收口
+  const U_SEGS = 96;
+  const V_SEGS = 84;
+
+  const pos = [];
+  const uvs = [];
+  const faceMask = []; // vec4: x=mouthUpper, y=mouthLower, z=browAmt, w=tipWeight
+  const creaseAO = []; // 预计算的褶皱凹陷度 (0=深暗褶皱, 1=外凸受光)
+
+  function smoothstep(e0, e1, x) {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  // 中心脊线（让帽冠从根部向上自然歪斜、在顶部向右后方垂坠）
+  function spineOffset(h) {
+    // h ∈ [0, 1] 为帽冠高度比例
+    // 经典电影造型：中段略向右倾，上段向后右折弯，帽尖微下垂
+    const bend1 = Math.pow(h, 1.85);
+    const bend2 = Math.pow(Math.max(0, h - 0.38) / 0.62, 2.2);
+    const ox = 0.055 * bend1 + 0.145 * bend2;
+    const oy = -0.025 * bend1 - 0.115 * bend2;
+    const zDrop = -0.155 * Math.pow(Math.max(0, h - 0.52) / 0.48, 2.35);
+    return { ox, oy, zDrop };
+  }
+
+  for (let iv = 0; iv <= V_SEGS; iv++) {
+    const v = iv / V_SEGS;
+
+    for (let iu = 0; iu <= U_SEGS; iu++) {
+      const u = iu / U_SEGS;
+      // angle = 0 设为正面 (+Y)，方便计算面部对称特征
+      // 设 theta = (u - 0.5) * 2*PI，其中 theta = 0 为正面 (+Y)
+      const theta = (u - 0.5) * Math.PI * 2.0;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      // 映射到世界 XY：正面朝 +Y，右侧朝 +X
+      const dirX = sinT;
+      const dirY = cosT;
+
+      let x = 0, y = 0, z = 0;
+      let mUpper = 0, mLower = 0, browW = 0, tipW = 0;
+      let ao = 1.0;
+
+      if (v <= 0.30) {
+        // ---------- 帽檐区域（含厚度下唇） ----------
+        let tBrim; // 0 = 外沿, 1 = 帽冠根部
+        let isUnder = 0;
+        if (v < 0.08) {
+          isUnder = 1;
+          const k = v / 0.08;
+          tBrim = 1.0 - k;
+        } else {
+          tBrim = (v - 0.08) / 0.22;
+        }
+
+        // 不对称宽大帽檐半径（略椭，边缘有机波浪起伏）
+        const outerR = 0.325
+          + 0.028 * Math.cos(theta - 0.4)
+          + 0.018 * Math.cos(2.0 * theta + 0.7)
+          + 0.012 * Math.sin(3.0 * theta - 0.3);
+        const innerR = 0.168 + 0.010 * Math.cos(2.0 * theta);
+
+        // 外沿微微下垂与波浪翻卷（绝不穿进 z < 0.002 的凳面！）
+        const edgeWeight = Math.pow(1.0 - tBrim, 1.35);
+        const waveZ = (0.028 * Math.sin(2.0 * theta + 0.5)
+                     + 0.016 * Math.cos(3.0 * theta - 0.9)
+                     + 0.012 * Math.sin(theta + 1.1)) * edgeWeight;
+
+        if (isUnder) {
+          const k = v / 0.08;
+          const rad = innerR * 0.88 + (outerR - innerR * 0.88) * k;
+          const baseZ = 0.004 + 0.018 * k + waveZ * k;
+          const thick = -0.009 * Math.sin(k * Math.PI);
+          x = dirX * rad;
+          y = dirY * rad;
+          z = Math.max(0.002, baseZ + thick);
+          ao = 0.35 + 0.35 * k;
+        } else {
+          const curve = smoothstep(0.0, 1.0, tBrim);
+          const rad = outerR + (innerR - outerR) * curve;
+          const baseZ = 0.022 + 0.026 * Math.pow(curve, 1.6) + waveZ;
+          const brimFold = 0.005 * Math.sin(theta * 7.0 + tBrim * 3.0) * (1.0 - curve * 0.5);
+          x = dirX * rad;
+          y = dirY * rad;
+          z = Math.max(0.004, baseZ + brimFold);
+          ao = 0.88 - 0.22 * smoothstep(0.72, 1.0, tBrim);
+        }
+      } else {
+        // ---------- 帽冠主体（v ∈ (0.30, 1.00]） ----------
+        const h = (v - 0.30) / 0.70;
+        const crownHeight = 0.64;
+
+        let rBase = 0.168 * Math.pow(1.0 - h, 0.82);
+        rBase += 0.026 * Math.sin(h * Math.PI) * (1.0 - smoothstep(0.55, 0.9, h));
+        rBase = Math.max(0.0025, rBase);
+
+        let r = rBase * (1.0 + 0.06 * Math.cos(2.0 * theta) + 0.04 * Math.sin(3.0 * theta + h * 4.5));
+
+        const sagWave = Math.sin(h * 15.0 + 0.4 * Math.cos(theta * 2.0)) * 0.009 * (1.0 - h * 0.55);
+        const sideCrease = Math.cos(theta * 4.0 + h * 5.2) * 0.0065 * Math.sin(h * Math.PI);
+        r += sagWave + sideCrease;
+
+        let localZ = 0.048 + h * crownHeight;
+
+        const absT = Math.abs(theta);
+        const frontFace = Math.exp(-Math.pow(theta / 0.85, 2));
+
+        // 1) 宽大裂口嘴巴
+        const mouthCenterH = 0.195 - 0.028 * Math.cos(theta * 2.2) * smoothstep(0.0, 0.8, absT);
+        const mouthHalfSpan = 0.72;
+        const mouthHoriz = smoothstep(mouthHalfSpan + 0.18, mouthHalfSpan - 0.22, absT);
+        const dMouth = h - mouthCenterH;
+
+        const mouthCavity = Math.exp(-Math.pow(dMouth / 0.026, 2)) * mouthHoriz;
+        const upperLip = Math.exp(-Math.pow((dMouth - 0.042) / 0.032, 2)) * mouthHoriz;
+        const lowerLip = Math.exp(-Math.pow((dMouth + 0.038) / 0.028, 2)) * mouthHoriz;
+
+        r -= 0.046 * mouthCavity;
+        r += 0.024 * upperLip;
+        r += 0.018 * lowerLip;
+        ao -= 0.76 * mouthCavity;
+        ao += 0.12 * upperLip;
+
+        mUpper = smoothstep(0.0, 0.025, dMouth) * Math.exp(-Math.pow((dMouth - 0.04) / 0.095, 2)) * mouthHoriz;
+        mLower = smoothstep(0.0, 0.025, -dMouth) * Math.exp(-Math.pow((dMouth + 0.035) / 0.07, 2)) * mouthHoriz;
+
+        // 2) 两个深邃眼窝
+        const eyeH = 0.375;
+        const eyeLeft  = Math.exp(-Math.pow((theta - 0.37) / 0.20, 2) - Math.pow((h - eyeH) / 0.052, 2));
+        const eyeRight = Math.exp(-Math.pow((theta + 0.37) / 0.20, 2) - Math.pow((h - eyeH) / 0.052, 2));
+        const eyeHollow = Math.max(eyeLeft, eyeRight);
+
+        r -= 0.038 * eyeHollow;
+        ao -= 0.68 * eyeHollow;
+
+        // 3) 浓重八字眉骨褶皱
+        const browHLeft  = 0.435 + 0.055 * (absT - 0.28);
+        const browBand   = Math.exp(-Math.pow((h - browHLeft) / 0.036, 2));
+        const browHoriz  = smoothstep(0.06, 0.20, absT) * smoothstep(0.86, 0.56, absT);
+        const browRidge  = browBand * browHoriz;
+
+        r += 0.030 * browRidge;
+        ao += 0.14 * browRidge;
+        browW = browRidge;
+
+        // 4) 眉心垂直“川”字思考褶 & 鼻梁折痕
+        const bridgeCrease = Math.exp(-Math.pow(theta / 0.10, 2)) *
+                             smoothstep(0.24, 0.32, h) * smoothstep(0.56, 0.44, h);
+        r += 0.015 * bridgeCrease;
+        const frownLine = Math.exp(-Math.pow(theta / 0.045, 2)) *
+                          Math.exp(-Math.pow((h - 0.445) / 0.042, 2));
+        r -= 0.016 * frownLine;
+        ao -= 0.42 * frownLine;
+
+        // 5) 帽冠中段深斜褶
+        const bendCreaseH = 0.58 + 0.06 * Math.sin(theta - 0.6);
+        const bendCrease = Math.exp(-Math.pow((h - bendCreaseH) / 0.032, 2)) *
+                           (0.5 + 0.5 * Math.sin(theta + 0.8));
+        r -= 0.016 * bendCrease * (1.0 - 0.4 * frontFace);
+        ao -= 0.36 * bendCrease;
+
+        const sp = spineOffset(h);
+        x = dirX * r + sp.ox;
+        y = dirY * r + sp.oy;
+        z = localZ + sp.zDrop;
+
+        tipW = Math.pow(smoothstep(0.22, 1.0, h), 1.45);
+      }
+
+      pos.push(x, y, z);
+      uvs.push(u, v);
+      faceMask.push(mUpper, mLower, browW, tipW);
+      creaseAO.push(Math.max(0.12, Math.min(1.15, ao)));
+    }
+  }
+
+  const idx = [];
+  const stride = U_SEGS + 1;
+  for (let iv = 0; iv < V_SEGS; iv++) {
+    for (let iu = 0; iu < U_SEGS; iu++) {
+      const a = iv * stride + iu;
+      const b = a + 1;
+      const c = (iv + 1) * stride + iu;
+      const d = c + 1;
+      idx.push(a, c, d, a, d, b);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aFaceMask', new THREE.Float32BufferAttribute(faceMask, 4));
+  geo.setAttribute('aCreaseAO', new THREE.Float32BufferAttribute(creaseAO, 1));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const hatGeo = buildSortingHatGeometry();
+
+const hatUniforms = {
+  uTime: { value: 0 },
+  uMouthOpen: { value: 0.08 },
+  uBrowFurrow: { value: 0.0 },
+  uTipSwayX: { value: 0.0 },
+  uTipSwayY: { value: 0.0 },
+  uMagicColor: { value: new THREE.Color(1.0, 0.78, 0.38) },
+  uMagicGlow: { value: 0.0 }
+};
+
+const hatMat = new THREE.ShaderMaterial({
+  uniforms: hatUniforms,
+  side: THREE.DoubleSide,
+  vertexShader: `
+    attribute vec4 aFaceMask;
+    attribute float aCreaseAO;
+
+    uniform float uTime;
+    uniform float uMouthOpen;
+    uniform float uBrowFurrow;
+    uniform float uTipSwayX;
+    uniform float uTipSwayY;
+
+    varying vec3 vWPos;
+    varying vec3 vLPos;
+    varying vec3 vWNorm;
+    varying vec2 vUv;
+    varying float vAO;
+    varying float vMouthCavity;
+
+    void main() {
+      vUv = uv;
+      vAO = aCreaseAO;
+
+      vec3 p = position;
+      vec3 n = normal;
+
+      float mUpper = aFaceMask.x;
+      float mLower = aFaceMask.y;
+      float browW  = aFaceMask.z;
+      float tipW   = aFaceMask.w;
+
+      float breath = sin(uTime * 1.9) * 0.0045 * smoothstep(0.05, 0.45, p.z);
+      p.xy *= (1.0 + breath * 1.8);
+      p.z  += breath;
+
+      p.z += mUpper * uMouthOpen * 0.052;
+      p.y += mUpper * uMouthOpen * 0.022;
+      p.z -= mLower * uMouthOpen * 0.024;
+      p.y += mLower * uMouthOpen * 0.010;
+
+      p.z -= browW * uBrowFurrow * 0.024;
+      p.y += browW * abs(uBrowFurrow) * 0.010;
+
+      p.x += tipW * uTipSwayX;
+      p.y += tipW * uTipSwayY;
+      p.z -= tipW * (uTipSwayX * uTipSwayX + uTipSwayY * uTipSwayY) * 0.35;
+
+      vMouthCavity = clamp((1.0 - aCreaseAO) * (mUpper + mLower + 0.35), 0.0, 1.0);
+
+      vLPos = p;
+      vec4 wp = modelMatrix * vec4(p, 1.0);
+      vWPos = wp.xyz;
+      vWNorm = normalize(mat3(modelMatrix) * n);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform float uMouthOpen;
+    uniform vec3 uMagicColor;
+    uniform float uMagicGlow;
+
+    varying vec3 vWPos;
+    varying vec3 vLPos;
+    varying vec3 vWNorm;
+    varying vec2 vUv;
+    varying float vAO;
+    varying float vMouthCavity;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p *= 2.07;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    vec2 evalPatch(vec2 uv, vec2 center, vec2 halfSize, float rot) {
+      vec2 d = uv - center;
+      if (d.x > 0.5) d.x -= 1.0;
+      if (d.x < -0.5) d.x += 1.0;
+      float c = cos(rot), s = sin(rot);
+      vec2 r = vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+      float jitter = (noise(r * 38.0 + center * 19.0) - 0.5) * 0.006;
+      vec2 q = abs(r) - halfSize + jitter;
+      float sdf = max(q.x, q.y);
+      float mask = 1.0 - smoothstep(-0.002, 0.003, sdf);
+      float borderBand = smoothstep(0.007, 0.002, abs(sdf + 0.0025));
+      float perim = (abs(q.x) > abs(q.y)) ? r.y : r.x;
+      float dash = smoothstep(0.15, 0.55, sin(perim * 260.0));
+      float stitch = borderBand * dash;
+      return vec2(mask, stitch);
+    }
+
+    void main() {
+      vec3 N = normalize(vWNorm);
+      if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(cameraPosition - vWPos);
+
+      vec2 leatherUV = vec2(vUv.x * 10.0, vUv.y * 8.0);
+      float grainBig  = fbm(leatherUV * 1.4);
+      float grainFine = noise(leatherUV * 18.0);
+      float crackNoise = abs(noise(leatherUV * 7.5 + grainBig * 2.0) - 0.5);
+      float cracks = 1.0 - smoothstep(0.0, 0.075, crackNoise);
+
+      vec3 deepLeather = vec3(0.115, 0.072, 0.044);
+      vec3 midLeather  = vec3(0.245, 0.158, 0.095);
+      vec3 wornLeather = vec3(0.355, 0.245, 0.155);
+
+      vec3 colBase = mix(deepLeather, midLeather, grainBig * 0.8 + grainFine * 0.2);
+      float wear = smoothstep(0.62, 1.02, vAO) * 0.45 + cracks * 0.18;
+      colBase = mix(colBase, wornLeather, clamp(wear, 0.0, 0.55));
+
+      vec2 p1 = evalPatch(vUv, vec2(0.36, 0.66), vec2(0.055, 0.048), 0.28);
+      vec2 p2 = evalPatch(vUv, vec2(0.69, 0.52), vec2(0.068, 0.052), -0.35);
+      vec2 p3 = evalPatch(vUv, vec2(0.14, 0.24), vec2(0.058, 0.036), 0.15);
+
+      colBase = mix(colBase, vec3(0.29, 0.185, 0.108) * (0.85 + 0.3 * grainFine), p1.x * 0.85);
+      colBase = mix(colBase, vec3(0.16, 0.098, 0.062) * (0.85 + 0.3 * grainFine), p2.x * 0.85);
+      colBase = mix(colBase, vec3(0.26, 0.175, 0.115) * (0.85 + 0.3 * grainFine), p3.x * 0.80);
+
+      float stitch = clamp(p1.y + p2.y + p3.y, 0.0, 1.0);
+      float bandLine = smoothstep(0.012, 0.002, abs(vUv.y - 0.315)) * smoothstep(0.1, 0.6, sin(vUv.x * 320.0));
+      stitch = max(stitch, bandLine * 0.75);
+      colBase = mix(colBase, vec3(0.48, 0.38, 0.24), stitch * 0.78);
+
+      vec3 dPdx = dFdx(vWPos);
+      vec3 dPdy = dFdy(vWPos);
+      float bump = (grainBig * 0.65 + grainFine * 0.35 - 0.5) * 0.04;
+      vec3 bumpN = normalize(N - (dPdx * dFdx(bump) + dPdy * dFdy(bump)) * 3.5);
+      N = normalize(mix(N, bumpN, 0.35));
+
+      vec3 L1 = normalize(vec3(0.48, 0.82, 0.88));
+      vec3 L2 = normalize(vec3(-0.72, 0.35, 0.45));
+      vec3 L3 = normalize(vec3(-0.25, -0.85, 0.72));
+
+      float d1 = max(dot(N, L1), 0.0);
+      float d2 = max(dot(N, L2), 0.0);
+      float d3 = max(dot(N, L3), 0.0);
+
+      float ndv = max(dot(N, V), 0.0);
+      float sheen = pow(1.0 - ndv, 3.2) * 0.28;
+      vec3 H1 = normalize(L1 + V);
+      float spec = pow(max(dot(N, H1), 0.0), 18.0) * 0.16 * vAO;
+
+      float aoFactor = clamp(vAO - vMouthCavity * uMouthOpen * 0.42, 0.06, 1.15);
+
+      vec3 ambient = vec3(0.26, 0.20, 0.16) * aoFactor;
+      vec3 diffuse = (vec3(1.22, 0.88, 0.52) * d1
+                    + vec3(0.55, 0.38, 0.22) * d2
+                    + vec3(0.32, 0.44, 0.68) * d3) * aoFactor;
+
+      vec3 col = colBase * (ambient + diffuse);
+      col += vec3(0.88, 0.66, 0.40) * spec;
+      col += vec3(0.52, 0.40, 0.28) * sheen * aoFactor;
+
+      float magicRim = pow(1.0 - ndv, 2.2);
+      col += uMagicColor * (uMagicGlow * (0.10 + 0.58 * magicRim) * (0.45 + 0.55 * aoFactor));
+
+      float mouthInner = smoothstep(0.45, 0.92, vMouthCavity) * uMouthOpen * uMagicGlow;
+      col += uMagicColor * mouthInner * 0.32;
+
+      col = 1.0 - exp(-col * 1.18);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+
+const hatMesh = new THREE.Mesh(hatGeo, hatMat);
+hatRoot.add(hatMesh);
+
+// ============================================================
+// 3. 分院仪式特效：学院立体魔法光柱 + 悬浮院徽徽章 + 满场星火
+// ============================================================
+const vfxGroup = new THREE.Object3D();
+scene.add(vfxGroup);
+
+// 3a) 3D 体积旋转魔法光丝柱（带法线 + 菲涅尔边缘羽化，彻底消除硬筒边）
+function makeAuraCylinder(rBot, rTop, height, segs = 40) {
+  const pos = [], norm = [], uvs = [], idx = [];
+  for (let iy = 0; iy <= 24; iy++) {
+    const v = iy / 24;
+    const z = v * height;
+    const r = rBot + (rTop - rBot) * Math.pow(v, 0.85) + 0.04 * Math.sin(v * Math.PI);
+    for (let ix = 0; ix <= segs; ix++) {
+      const u = ix / segs;
+      const a = u * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(ca * r, sa * r, z);
+      norm.push(ca, sa, 0);
+      uvs.push(u, v);
+    }
+  }
+  const stride = segs + 1;
+  for (let iy = 0; iy < 24; iy++) {
+    for (let ix = 0; ix < segs; ix++) {
+      const a = iy * stride + ix;
+      const b = a + 1;
+      const c = (iy + 1) * stride + ix;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+const auraUniforms = {
+  uTime: { value: 0 },
+  uIntensity: { value: 0.0 },
+  uColor1: { value: new THREE.Color(0.95, 0.72, 0.25) },
+  uColor2: { value: new THREE.Color(0.92, 0.14, 0.11) }
+};
+
+const auraMat = new THREE.ShaderMaterial({
+  uniforms: auraUniforms,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+  vertexShader: `
+    varying vec2 vUv;
+    varying vec3 vWPos;
+    varying vec3 vWNorm;
+    void main() {
+      vUv = uv;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWPos = wp.xyz;
+      vWNorm = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform float uIntensity;
+    uniform vec3 uColor1;
+    uniform vec3 uColor2;
+    varying vec2 vUv;
+    varying vec3 vWPos;
+    varying vec3 vWNorm;
+
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+
+    void main() {
+      if (uIntensity < 0.005) discard;
+      float v = vUv.y;
+      // 底部与顶部平滑渐隐
+      float vFade = smoothstep(0.0, 0.20, v) * (1.0 - smoothstep(0.58, 1.0, v));
+
+      // 柱面左右轮廓菲涅尔羽化，彻底消除硬直边
+      vec3 V = normalize(cameraPosition - vWPos);
+      float edgeSoft = pow(abs(dot(normalize(vWNorm), V)), 1.85);
+
+      // 螺旋上升的魔法光带
+      float spiral1 = sin((vUv.x * 6.28318 * 3.0) + v * 10.0 - uTime * 3.2);
+      float spiral2 = sin((vUv.x * 6.28318 * 5.0) - v * 7.5 - uTime * 2.1);
+      float ribbon = smoothstep(0.20, 0.95, spiral1 * 0.6 + spiral2 * 0.4);
+
+      float n = noise(vec2(vUv.x * 12.0 + uTime * 0.4, v * 6.0 - uTime * 1.4));
+      float alpha = vFade * edgeSoft * (0.18 + 0.68 * ribbon * n) * uIntensity;
+
+      vec3 col = mix(uColor1, uColor2, 0.35 + 0.35 * sin(v * 6.0 - uTime * 2.0));
+      col = 1.0 - exp(-col * 1.25);
+      gl_FragColor = vec4(col * alpha * 0.95, alpha);
+    }
+  `
+});
+
+const auraMesh = new THREE.Mesh(makeAuraCylinder(0.36, 0.62, 2.35, 44), auraMat);
+auraMesh.position.set(0, 0, 0.12);
+vfxGroup.add(auraMesh);
+
+// 3b) 悬浮发光学院院徽（在宣布学院时浮现于分院帽上方，高斯柔光边缘 + 学院主色外环）
+const crestUniforms = {
+  uTime: { value: 0 },
+  uAlpha: { value: 0.0 },
+  uMap: { value: crestTextures.gryffindor },
+  uColor1: { value: new THREE.Color(0.92, 0.14, 0.11) },
+  uColor2: { value: new THREE.Color(0.98, 0.76, 0.22) }
+};
+
+const crestMat = new THREE.ShaderMaterial({
+  uniforms: crestUniforms,
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.NormalBlending,
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform float uAlpha;
+    uniform sampler2D uMap;
+    uniform vec3 uColor1;
+    uniform vec3 uColor2;
+    varying vec2 vUv;
+
+    void main() {
+      if (uAlpha < 0.005) discard;
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+
+      // 柔和圆形魔法徽章遮罩 + 发光外环
+      float innerMask = 1.0 - smoothstep(0.58, 0.78, r);
+      float ring = smoothstep(0.84, 0.74, r) * smoothstep(0.64, 0.72, r);
+      float halo = exp(-r * r * 2.6) * 0.45;
+
+      // 轻微高斯柔化采样（4向偏移平均，让院徽更具魔法全息质感）
+      float off = 0.006;
+      vec3 tex = (
+        texture2D(uMap, vUv).rgb * 0.44 +
+        texture2D(uMap, vUv + vec2(off, 0.0)).rgb * 0.14 +
+        texture2D(uMap, vUv - vec2(off, 0.0)).rgb * 0.14 +
+        texture2D(uMap, vUv + vec2(0.0, off)).rgb * 0.14 +
+        texture2D(uMap, vUv - vec2(0.0, off)).rgb * 0.14
+      );
+
+      // 徽章外环旋转微光
+      float ang = atan(p.y, p.x);
+      float shimmer = 0.7 + 0.3 * sin(ang * 6.0 - uTime * 3.0);
+
+      vec3 col = tex * innerMask * 1.15 + mix(uColor1, uColor2, shimmer) * (ring * 1.25 + halo * 0.65);
+      col = 1.0 - exp(-col * 1.25);
+
+      float a = clamp(innerMask * 0.92 + ring * 0.85 + halo * 0.55, 0.0, 1.0) * uAlpha;
+      gl_FragColor = vec4(col, a);
+    }
+  `
+});
+
+const crestGeo = new THREE.PlaneGeometry(0.76, 0.76);
+// PlaneGeometry 默认在 XY 平面，绕 X 转 90° 使其垂直面向 +Y
+crestGeo.rotateX(Math.PI * 0.5);
+const crestMesh = new THREE.Mesh(crestGeo, crestMat);
+crestMesh.position.set(0, 0, 1.98);
+vfxGroup.add(crestMesh);
+
+// 3c) 学院星尘/火花粒子系统（思考时为暖金旋转星尘，宣读时爆发出学院双色星火雨）
+const SPARK_COUNT = 220;
+const sparkSeeds = new Float32Array(SPARK_COUNT * 4); // x: angle, y: radius, z: phase, w: speed
+const sparkPos = new Float32Array(SPARK_COUNT * 3);
+for (let i = 0; i < SPARK_COUNT; i++) {
+  sparkSeeds[i * 4 + 0] = Math.random() * Math.PI * 2;
+  sparkSeeds[i * 4 + 1] = 0.24 + Math.random() * 0.88;
+  sparkSeeds[i * 4 + 2] = Math.random();
+  sparkSeeds[i * 4 + 3] = 0.55 + Math.random() * 0.95;
+  sparkPos[i * 3 + 0] = 0;
+  sparkPos[i * 3 + 1] = 0;
+  sparkPos[i * 3 + 2] = 0.8;
+}
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(sparkPos, 3));
+sparkGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(sparkSeeds, 4));
+
+const sparkUniforms = {
+  uTime: { value: 0 },
+  uIntensity: { value: 0.18 }, // 待机时保留一点点大礼堂微尘
+  uBurst: { value: 0.0 },
+  uColor1: { value: new THREE.Color(1.0, 0.82, 0.42) },
+  uColor2: { value: new THREE.Color(1.0, 0.92, 0.68) }
+};
+
+const sparkMat = new THREE.ShaderMaterial({
+  uniforms: sparkUniforms,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute vec4 aSeed;
+    uniform float uTime;
+    uniform float uIntensity;
+    uniform float uBurst;
+    varying float vLife;
+    varying float vMix;
+    void main() {
+      float life = fract(aSeed.z + uTime * (0.14 + uBurst * 0.24) * aSeed.w);
+      vLife = life;
+      vMix = fract(aSeed.x * 3.17);
+
+      float ang = aSeed.x + uTime * (0.45 + uBurst * 0.85) * (0.6 + 0.4 * aSeed.w);
+      float rad = aSeed.y * (0.65 + 0.75 * life + uBurst * 0.45 * sin(life * 3.14159));
+      vec3 p = vec3(
+        cos(ang) * rad,
+        sin(ang) * rad,
+        0.55 + life * (1.55 + uBurst * 1.05)
+      );
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float sz = (12.0 + 18.0 * uBurst) * (0.55 + 0.45 * sin(life * 3.14159)) / max(1.0, -mv.z);
+      gl_PointSize = clamp(sz, 2.0, 26.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uIntensity;
+    uniform vec3 uColor1;
+    uniform vec3 uColor2;
+    varying float vLife;
+    varying float vMix;
+    void main() {
+      vec2 d = gl_PointCoord - 0.5;
+      float r2 = dot(d, d);
+      if (r2 > 0.25) discard;
+      float soft = exp(-r2 * 14.0);
+      float fade = smoothstep(0.0, 0.16, vLife) * (1.0 - smoothstep(0.68, 1.0, vLife));
+      vec3 col = mix(uColor1, uColor2, vMix);
+      gl_FragColor = vec4(col * soft * fade * uIntensity, soft * fade * uIntensity);
+    }
+  `
+});
+vfxGroup.add(new THREE.Points(sparkGeo, sparkMat));
+
+// ============================================================
+// 4. 大礼堂沉浸式背景（石板礼台 + 悬浮蜡烛群 + 夜空星光）
+// ============================================================
+// 石质圆台地面
+const floorGeo = new THREE.PlaneGeometry(14, 14);
+const floorMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMagicColor: { value: new THREE.Color(1.0, 0.78, 0.42) },
+    uMagicGlow: { value: 0.0 }
+  },
+  vertexShader: `
+    varying vec3 vWPos;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWPos = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 uMagicColor;
+    uniform float uMagicGlow;
+    varying vec3 vWPos;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main() {
+      float r = length(vWPos.xy);
+      // 石板网格
+      vec2 tile = floor(vWPos.xy * 1.6);
+      vec2 f = fract(vWPos.xy * 1.6);
+      float seam = smoothstep(0.02, 0.06, f.x) * smoothstep(0.02, 0.06, f.y)
+                 * smoothstep(0.02, 0.06, 1.0 - f.x) * smoothstep(0.02, 0.06, 1.0 - f.y);
+      float tone = 0.85 + 0.3 * hash(tile);
+      vec3 stone = vec3(0.07, 0.075, 0.095) * tone * (0.65 + 0.35 * seam);
+
+      // 木凳正下方接触阴影
+      float stoolShadow = smoothstep(0.22, 0.56, r);
+      stone *= mix(0.32, 1.0, stoolShadow);
+
+      // 暖烛光中心晕染 + 学院魔法地板倒影
+      float centerGlow = exp(-r * r * 0.45);
+      vec3 col = stone + vec3(0.14, 0.09, 0.045) * centerGlow;
+      col += uMagicColor * (uMagicGlow * 0.24 * exp(-r * r * 0.65));
+
+      // 边缘融入大礼堂深蓝夜色
+      float vig = 1.0 - smoothstep(2.6, 6.8, r);
+      col = mix(vec3(0.035, 0.043, 0.078), col, vig);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+scene.add(floorMesh);
+
+// 大礼堂经典悬浮蜡烛（营造礼堂氛围，仅作背景衬托）
+const candleGroup = new THREE.Object3D();
+scene.add(candleGroup);
+const candleStickGeo = makeLatheZ([[0.018, 0.0], [0.016, 0.16]], 8, true, true);
+const candleWaxMat = new THREE.ShaderMaterial({
+  vertexShader: `
+    varying float vH;
+    void main() {
+      vH = position.z / 0.16;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    varying float vH;
+    void main() {
+      vec3 col = mix(vec3(0.32, 0.28, 0.24), vec3(0.88, 0.72, 0.46), vH * vH);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+const flameGeo = new THREE.PlaneGeometry(0.11, 0.16);
+flameGeo.rotateX(Math.PI * 0.5);
+const flameMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 } },
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      // Billboard 朝向镜头
+      vec4 mvCenter = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      mvCenter.x += (uv.x - 0.5) * 0.12;
+      mvCenter.y += (uv.y - 0.35) * 0.18;
+      gl_Position = projectionMatrix * mvCenter;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    varying vec2 vUv;
+    void main() {
+      vec2 p = (vUv - vec2(0.5, 0.35)) * vec2(2.4, 1.6);
+      float r = length(p);
+      float core = exp(-r * r * 12.0);
+      float halo = exp(-r * r * 2.8) * 0.45;
+      float flick = 0.88 + 0.12 * sin(uTime * 11.0);
+      vec3 col = (vec3(1.0, 0.92, 0.65) * core + vec3(1.0, 0.58, 0.18) * halo) * flick;
+      float a = clamp(core + halo, 0.0, 1.0);
+      gl_FragColor = vec4(col, a);
+    }
+  `
+});
+
+const candles = [];
+for (let i = 0; i < 24; i++) {
+  const ang = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+  const dist = 2.1 + Math.random() * 2.8;
+  const baseZ = 1.65 + Math.random() * 1.65;
+  const cObj = new THREE.Object3D();
+  cObj.position.set(Math.cos(ang) * dist, Math.sin(ang) * dist, baseZ);
+  cObj.add(new THREE.Mesh(candleStickGeo, candleWaxMat));
+  const fl = new THREE.Mesh(flameGeo, flameMat);
+  fl.position.z = 0.19;
+  cObj.add(fl);
+  candleGroup.add(cObj);
+  candles.push({ obj: cObj, baseZ, phase: Math.random() * Math.PI * 2, speed: 0.7 + Math.random() * 0.6 });
+}
+
+// ============================================================
+// 5. 分院仪式状态机（Idle -> Thinking -> Announce -> Return）
+// ============================================================
+const dlgBox = document.getElementById('dialogue-box');
+const dlgHouse = document.getElementById('dialogue-house');
+const dlgText = document.getElementById('dialogue-text');
+
+const state = {
+  phase: 'idle',      // 'idle' | 'thinking' | 'announce'
+  phaseTime: 0,
+  house: HOUSES[0],
+  lastHouseIdx: -1
+};
+
+function startSorting(forcedHouseId = null) {
+  let chosen;
+  if (forcedHouseId) {
+    chosen = HOUSES.find(h => h.id === forcedHouseId) || HOUSES[0];
+  } else {
+    let idx = Math.floor(Math.random() * HOUSES.length);
+    if (idx === state.lastHouseIdx) idx = (idx + 1) % HOUSES.length;
+    state.lastHouseIdx = idx;
+    chosen = HOUSES[idx];
+  }
+  state.house = chosen;
+  state.phase = 'thinking';
+  state.phaseTime = 0;
+
+  // 更新台词 UI
+  dlgHouse.style.display = 'none';
+  dlgText.textContent = chosen.thinkLine;
+  dlgBox.classList.add('show');
+
+  // 绑定对应院徽贴图
+  crestUniforms.uMap.value = crestTextures[chosen.id];
+}
+
+// ============================================================
+// 6. 视角预设平滑切换 & UI 绑定
+// ============================================================
+const CAM_PRESETS = {
+  front: { pos: new THREE.Vector3(0.14, 2.05, 1.28), target: new THREE.Vector3(0.02, 0.0, 1.06) },
+  side:  { pos: new THREE.Vector3(1.85, 0.85, 1.32), target: new THREE.Vector3(0.04, 0.0, 1.04) },
+  hall:  { pos: new THREE.Vector3(0.55, 3.35, 1.68), target: new THREE.Vector3(0.0, 0.0, 1.18) },
+  top:   { pos: new THREE.Vector3(0.25, 1.35, 2.55), target: new THREE.Vector3(0.0, 0.0, 0.92) }
+};
+
+let camTween = null;
+function setCamPreset(key, btnId) {
+  const p = CAM_PRESETS[key];
+  if (!p) return;
+  camTween = {
+    t: 0,
+    fromPos: camera.position.clone(),
+    toPos: p.pos.clone(),
+    fromTgt: controls.target.clone(),
+    toTgt: p.target.clone()
+  };
+  document.querySelectorAll('#controls button[id^="cam-"]').forEach(b => b.classList.remove('active-cam'));
+  const activeBtn = document.getElementById(btnId);
+  if (activeBtn) activeBtn.classList.add('active-cam');
+}
+
+document.getElementById('btn-sort').addEventListener('click', () => startSorting(null));
+document.getElementById('btn-gryf').addEventListener('click', () => startSorting('gryffindor'));
+document.getElementById('btn-rav').addEventListener('click',  () => startSorting('ravenclaw'));
+document.getElementById('btn-huf').addEventListener('click',  () => startSorting('hufflepuff'));
+document.getElementById('btn-sly').addEventListener('click',  () => startSorting('slytherin'));
+
+document.getElementById('cam-front').addEventListener('click', () => setCamPreset('front', 'cam-front'));
+document.getElementById('cam-side').addEventListener('click',  () => setCamPreset('side',  'cam-side'));
+document.getElementById('cam-hall').addEventListener('click',  () => setCamPreset('hall',  'cam-hall'));
+document.getElementById('cam-top').addEventListener('click',   () => setCamPreset('top',   'cam-top'));
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyK' || e.code === 'KeyV') startSorting(null);
+});
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ============================================================
+// 7. 主渲染循环
+// ============================================================
+let prevTime = performance.now() * 0.001;
+const curMagicCol = new THREE.Color(1.0, 0.78, 0.38);
+const goldCol = new THREE.Color(1.0, 0.78, 0.36);
+
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now() * 0.001;
+  const dt = Math.min(0.05, Math.max(0.001, now - prevTime));
+  prevTime = now;
+
+  // 相机预设平滑插值
+  if (camTween) {
+    camTween.t = Math.min(1, camTween.t + dt * 2.2);
+    const k = camTween.t * camTween.t * (3 - 2 * camTween.t);
+    camera.position.lerpVectors(camTween.fromPos, camTween.toPos, k);
+    controls.target.lerpVectors(camTween.fromTgt, camTween.toTgt, k);
+    if (camTween.t >= 1) camTween = null;
+  }
+  controls.update();
+
+  // 更新背景悬浮蜡烛
+  flameMat.uniforms.uTime.value = now;
+  for (const c of candles) {
+    c.obj.position.z = c.baseZ + Math.sin(now * c.speed + c.phase) * 0.06;
+  }
+
+  // 更新分院状态机
+  state.phaseTime += dt;
+  let targetMouth = 0.06;
+  let targetBrow = 0.0;
+  let targetSwayX = Math.sin(now * 0.85) * 0.014;
+  let targetSwayY = Math.cos(now * 0.65) * 0.008;
+  let targetHoverZ = 0.0;
+  let targetTiltX = 0.0;
+  let targetTiltY = 0.0;
+  let targetMagicGlow = 0.0;
+  let targetAura = 0.0;
+  let targetCrestAlpha = 0.0;
+  let targetSparkInt = 0.16;
+  let targetBurst = 0.0;
+
+  if (state.phase === 'idle') {
+    // 偶尔好奇地挑挑眉、动动嘴角
+    const quirk = Math.sin(now * 0.42);
+    if (quirk > 0.72) {
+      const q = (quirk - 0.72) / 0.28;
+      targetBrow = -0.35 * Math.sin(q * Math.PI);
+      targetMouth = 0.06 + 0.14 * Math.sin(q * Math.PI);
+      targetSwayX += 0.03 * Math.sin(q * Math.PI);
+    }
+    curMagicCol.lerp(goldCol, dt * 2.5);
+  } else if (state.phase === 'thinking') {
+    const t = state.phaseTime;
+    targetHoverZ = 0.055 * Math.sin(Math.min(1, t / 0.6) * Math.PI * 0.5) + 0.015 * Math.sin(t * 4.5);
+    targetBrow = 0.88 + 0.15 * Math.sin(t * 5.0);
+    const syllable = Math.max(0, Math.sin(t * 9.5) * 0.6 + Math.sin(t * 15.2) * 0.4);
+    targetMouth = 0.15 + 0.62 * syllable;
+    targetSwayX = Math.sin(t * 3.1) * 0.068;
+    targetSwayY = Math.cos(t * 2.4) * 0.035;
+    targetTiltY = Math.sin(t * 2.2) * 0.09;
+    targetTiltX = -0.06 + Math.sin(t * 3.5) * 0.04;
+
+    targetMagicGlow = 0.55;
+    targetAura = 0.35 * Math.min(1, t / 0.8);
+    targetSparkInt = 0.65;
+    targetBurst = 0.35;
+    curMagicCol.lerp(goldCol, dt * 4.0);
+
+    if (t >= 2.65) {
+      state.phase = 'announce';
+      state.phaseTime = 0;
+      dlgHouse.textContent = `${state.house.name}  ${state.house.en}`;
+      dlgHouse.style.color = state.house.colorHex;
+      dlgHouse.style.display = 'block';
+      dlgText.textContent = state.house.shoutLine;
+    }
+  } else if (state.phase === 'announce') {
+    const t = state.phaseTime;
+    curMagicCol.lerp(state.house.c1, dt * 5.5);
+
+    if (t < 1.35) {
+      const shoutEnv = Math.sin(Math.min(1, t / 1.15) * Math.PI);
+      targetHoverZ = 0.12 + 0.04 * shoutEnv;
+      targetTiltX = 0.16 * shoutEnv;
+      targetBrow = -0.95 * shoutEnv;
+      targetMouth = 0.25 + 0.85 * Math.pow(shoutEnv, 0.65);
+      targetSwayY = -0.075 * shoutEnv;
+      targetSwayX = Math.sin(t * 8.0) * 0.04 * shoutEnv;
+    } else if (t < 5.6) {
+      const settle = Math.min(1, (t - 1.35) / 1.2);
+      targetHoverZ = 0.12 * (1.0 - settle * 0.55) + 0.015 * Math.sin(t * 2.5);
+      targetMouth = 0.12 + 0.18 * Math.max(0, Math.sin(t * 4.2));
+      targetBrow = -0.25;
+      targetSwayX = Math.sin(t * 1.8) * 0.025;
+      targetSwayY = Math.sin(t * 3.0) * 0.02;
+    } else {
+      const fadeOut = Math.min(1, (t - 5.6) / 1.4);
+      targetHoverZ = 0.05 * (1.0 - fadeOut);
+      if (fadeOut >= 1) {
+        state.phase = 'idle';
+        state.phaseTime = 0;
+        dlgBox.classList.remove('show');
+      }
+    }
+
+    const celebFade = t < 5.4 ? Math.min(1, t / 0.45) : Math.max(0, 1.0 - (t - 5.4) / 1.5);
+    targetMagicGlow = 0.95 * celebFade;
+    targetAura = 0.92 * celebFade;
+    targetCrestAlpha = 0.96 * celebFade;
+    targetSparkInt = 0.16 + 0.95 * celebFade;
+    targetBurst = 0.95 * celebFade;
+  }
+
+  // 平滑插值到 Uniforms 与姿态
+  const lerpK = Math.min(1, dt * 8.5);
+  hatUniforms.uTime.value = now;
+  hatUniforms.uMouthOpen.value  += (targetMouth - hatUniforms.uMouthOpen.value) * Math.min(1, dt * 14.0);
+  hatUniforms.uBrowFurrow.value += (targetBrow  - hatUniforms.uBrowFurrow.value) * lerpK;
+  hatUniforms.uTipSwayX.value   += (targetSwayX - hatUniforms.uTipSwayX.value) * lerpK;
+  hatUniforms.uTipSwayY.value   += (targetSwayY - hatUniforms.uTipSwayY.value) * lerpK;
+  hatUniforms.uMagicGlow.value  += (targetMagicGlow - hatUniforms.uMagicGlow.value) * lerpK;
+  hatUniforms.uMagicColor.value.copy(curMagicCol);
+
+  hatRoot.position.z += (STOOL_HEIGHT + targetHoverZ - hatRoot.position.z) * lerpK;
+  hatRoot.rotation.x += (targetTiltX - hatRoot.rotation.x) * lerpK;
+  hatRoot.rotation.y += (targetTiltY - hatRoot.rotation.y) * lerpK;
+
+  woodMat.uniforms.uMagicGlow.value = hatUniforms.uMagicGlow.value;
+  woodMat.uniforms.uMagicColor.value.copy(curMagicCol);
+  floorMat.uniforms.uMagicGlow.value = hatUniforms.uMagicGlow.value;
+  floorMat.uniforms.uMagicColor.value.copy(curMagicCol);
+
+  // 更新光柱、院徽、星火
+  auraUniforms.uTime.value = now;
+  auraUniforms.uIntensity.value += (targetAura - auraUniforms.uIntensity.value) * lerpK;
+  auraUniforms.uColor1.value.copy(curMagicCol);
+  auraUniforms.uColor2.value.copy(state.phase === 'announce' ? state.house.c2 : goldCol);
+
+  crestUniforms.uTime.value = now;
+  crestUniforms.uAlpha.value += (targetCrestAlpha - crestUniforms.uAlpha.value) * Math.min(1, dt * 5.0);
+  crestUniforms.uColor1.value.copy(state.house.c1);
+  crestUniforms.uColor2.value.copy(state.house.c2);
+  // 院徽在帽子上方缓慢漂浮并轻微朝向镜头
+  crestMesh.position.z = 1.94 + Math.sin(now * 2.1) * 0.045;
+  crestMesh.rotation.z = Math.sin(now * 0.8) * 0.14;
+
+  sparkUniforms.uTime.value = now;
+  sparkUniforms.uIntensity.value += (targetSparkInt - sparkUniforms.uIntensity.value) * lerpK;
+  sparkUniforms.uBurst.value += (targetBurst - sparkUniforms.uBurst.value) * lerpK;
+  sparkUniforms.uColor1.value.copy(curMagicCol);
+  sparkUniforms.uColor2.value.copy(state.phase === 'announce' ? state.house.c2 : goldCol);
+
+  renderer.render(scene, camera);
+}
+
+animate();
+</script>
+</body>
+</html>

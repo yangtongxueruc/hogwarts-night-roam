@@ -12267,8 +12267,9 @@ if(candleFloat>0.01&&aCandle.y>0.0){
         { key: 'T', label: '减震止速 · Arresto', action: () => lumos.castArresto() },
       ],
       greathall: [
-        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
+        { key: 'K', label: '分院仪式 · Sorting Hat', action: () => lumos.castRevelio() },
         { key: 'V', label: '悬浮咒 · Wingardium Leviosa', action: () => lumos.castLeviosa() },
+        { key: 'L', label: '荧光闪烁 · Lumos', action: () => lumos.toggle() },
       ],
       fireflies: [
         { key: 'I', label: '火焰熊熊 · Incendio', action: () => lumos.castIncendio() },
@@ -12344,6 +12345,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
     init({ scene, camera, shader, chunks, flames, uniforms, THREE }) {
       const stagAssets = createStagAssetManager(THREE);
       const greatHall = createGreatHallEasterEgg(THREE, scene, shader, chunks, flames, uniforms);
+      const sortingHat = window.HOGWARTS_EGGS?.createSortingHatEasterEgg?.(THREE, scene, uniforms) || null;
       const aurora = createAstronomyAuroraEasterEgg(THREE, scene, uniforms);
       const patronus = createBlackLakePatronusEasterEgg(THREE, scene, uniforms, stagAssets);
       const snitch = window.__HOGWARTS_EGGS__?.createQuidditchPitchEasterEgg?.(THREE, scene, uniforms)
@@ -12612,6 +12614,11 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           return false;
         },
         onRevelio(clock, camPos) {
+          if (latestInHall && sortingHat) {
+            sortingHat.triggerSort();
+            notifyDiscovery('greathall', '大礼堂 · 分院帽与悬浮烛海', onAllSecretsFound);
+            return true;
+          }
           if (wingedKeys?.isNear(camPos, latestCamForward)) {
             const summoned = wingedKeys.triggerAccio();
             notifyDiscovery('wingedkeys', '塔内环廊 · 飞天钥匙群', onAllSecretsFound);
@@ -12710,6 +12717,7 @@ if(candleFloat>0.01&&aCandle.y>0.0){
           );
           const outdoorEnabled = enabled && !inEnclosedIndoor;
           const inHall = greatHall.update(clock, camPos, reflecting, enabled);
+          if (sortingHat) sortingHat.update(clock, camPos, reflecting, enabled);
           const atTower = aurora.update(clock, camPos, reflecting, outdoorEnabled);
           const atLake = patronus.update(clock, camPos, reflecting, outdoorEnabled);
           const atPitch = snitch.update(clock, camPos, camForward, reflecting, outdoorEnabled);
